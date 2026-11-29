@@ -1,523 +1,220 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import {
-  AlertTriangle,
-  CircleDollarSign,
-  Plus,
-  Trash2,
-  TrendingDown,
-  TrendingUp,
-} from "lucide-react";
+import { useState } from 'react';
+import { Calculator, Plus, Trash2 } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { allocateExposure, calculateEarlyPayoutCover, effectiveOdd, evaluateScenarios, type ScenarioLeg } from '@/lib/scenario-calculator';
+import { cn } from '@/lib/utils';
 
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { cn } from "@/lib/utils";
-
-type FreebetCondition = "win" | "loss";
-
-interface CalculatorLeg {
-  id: string;
-  bookmaker: string;
-  amount: number;
-  oddBack: number;
-  isLay: boolean;
-  oddLay: number;
-  commission: number;
-  createsFreebet: boolean;
-  freebetValue: number;
-  freebetCondition: FreebetCondition;
-}
-
-interface ScenarioResult {
-  legId: string;
-  bookmaker: string;
-  returnValue: number;
-  freebetCredit: number;
-  profit: number;
-}
-
-const moneyFormatter = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
+const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format;
+const number = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 4 }).format;
+const createLeg = (i: number) => ({
+  id: String(i), bookmaker: `Resultado ${i}`, amount: '', oddBack: '', isLay: false, oddLay: '',
+  commission: '0', createsFreebet: false, freebetValue: '', freebetCondition: 'loss' as 'win' | 'loss',
+  cashbackPercent: '', cashbackCap: '',
 });
+type DraftLeg = ReturnType<typeof createLeg>;
+const decimal = (raw: string) => /^\d+(?:[.,]\d+)?$/.test(raw.trim()) ? Number(raw.trim().replace(',', '.')) : raw.trim() === '' ? 0 : NaN;
 
-const percentFormatter = new Intl.NumberFormat("pt-BR", {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
-const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
-const truncate3 = (value: number) => Math.trunc(value * 1000) / 1000;
-const formatMoney = (value: number) => moneyFormatter.format(Number.isFinite(value) ? value : 0);
-const formatPercent = (value: number) => `${percentFormatter.format(Number.isFinite(value) ? value : 0)}%`;
-
-function layToBackOdd(oddLay: number, commission = 0) {
-  if (oddLay <= 1 || !Number.isFinite(oddLay)) return 0;
-  const commissionDecimal = Math.min(Math.max(commission, 0), 100) / 100;
-  return truncate3((oddLay - commissionDecimal) / (oddLay - 1));
-}
-
-function applyBackCommission(oddBack: number, commission = 0) {
-  if (oddBack <= 1 || !Number.isFinite(oddBack)) return 0;
-  const commissionDecimal = Math.min(Math.max(commission, 0), 100) / 100;
-  return truncate3(1 + (oddBack - 1) * (1 - commissionDecimal));
-}
-
-function getEffectiveOdd(leg: CalculatorLeg) {
-  if (leg.isLay) return layToBackOdd(leg.oddLay, leg.commission);
-  if (leg.oddBack <= 1 || !Number.isFinite(leg.oddBack)) return 0;
-  return applyBackCommission(leg.oddBack, leg.commission);
-}
-
-function getLegReturn(leg: CalculatorLeg) {
-  return round2(leg.amount * getEffectiveOdd(leg));
-}
-
-function calculateAutoAmounts(legs: CalculatorLeg[], totalInvestment: number) {
-  const effectiveOdds = legs.map(getEffectiveOdd);
-  if (totalInvestment <= 0 || effectiveOdds.some((odd) => odd <= 1)) return null;
-
-  const inverseSum = effectiveOdds.reduce((sum, odd) => sum + 1 / odd, 0);
-  if (inverseSum <= 0) return null;
-
-  const rawAmounts = effectiveOdds.map((odd) => totalInvestment / (odd * inverseSum));
-  const amounts = rawAmounts.map(round2);
-  const diff = round2(totalInvestment - amounts.reduce((sum, amount) => sum + amount, 0));
-  amounts[amounts.length - 1] = round2(amounts[amounts.length - 1] + diff);
-
-  return amounts;
-}
-
-const createLeg = (index: number): CalculatorLeg => ({
-  id: `leg-${index}`,
-  bookmaker: `Casa ${index}`,
-  amount: 0,
-  oddBack: index === 1 ? 3 : index === 2 ? 3.5 : 3.9,
-  isLay: false,
-  oddLay: 0,
-  commission: 0,
-  createsFreebet: false,
-  freebetValue: 0,
-  freebetCondition: "loss",
-});
-
-export function AdvancedSurebetCalculator() {
-  const [legs, setLegs] = useState<CalculatorLeg[]>([createLeg(1), createLeg(2)]);
-  const [calculationMode, setCalculationMode] = useState<"auto" | "manual">("auto");
-  const [totalInvestment, setTotalInvestment] = useState(200);
-
-  const calculatedLegs = useMemo(() => {
-    if (calculationMode === "manual") return legs;
-
-    const amounts = calculateAutoAmounts(legs, totalInvestment);
-    if (!amounts) return legs;
-
-    return legs.map((leg, index) => ({
-      ...leg,
-      amount: amounts[index] ?? 0,
-    }));
-  }, [calculationMode, legs, totalInvestment]);
-
-  const result = useMemo(() => {
-    const validLegs = calculatedLegs.filter((leg) => getEffectiveOdd(leg) > 1 && leg.amount > 0);
-    const total = round2(validLegs.reduce((sum, leg) => sum + leg.amount, 0));
-    const inverseSum = validLegs.reduce((sum, leg) => sum + 1 / getEffectiveOdd(leg), 0);
-
-    const scenarios: ScenarioResult[] = validLegs.map((winner) => {
-      const returnValue = getLegReturn(winner);
-      const freebetCredit = validLegs.reduce((sum, leg) => {
-        if (!leg.createsFreebet || leg.freebetValue <= 0) return sum;
-        const conditionWasMet =
-          (leg.freebetCondition === "win" && leg.id === winner.id) ||
-          (leg.freebetCondition === "loss" && leg.id !== winner.id);
-        return conditionWasMet ? sum + leg.freebetValue : sum;
-      }, 0);
-
-      return {
-        legId: winner.id,
-        bookmaker: winner.bookmaker,
-        returnValue,
-        freebetCredit: round2(freebetCredit),
-        profit: round2(returnValue + freebetCredit - total),
-      };
-    });
-
-    const minProfit = scenarios.length ? Math.min(...scenarios.map((scenario) => scenario.profit)) : 0;
-    const maxProfit = scenarios.length ? Math.max(...scenarios.map((scenario) => scenario.profit)) : 0;
-    const minReturn = scenarios.length ? Math.min(...scenarios.map((scenario) => scenario.returnValue + scenario.freebetCredit)) : 0;
-    const roi = total > 0 ? round2((minProfit / total) * 100) : 0;
-
-    return {
-      total,
-      inverseSum,
-      isSurebet: inverseSum > 0 && inverseSum < 1,
-      scenarios,
-      minProfit: round2(minProfit),
-      maxProfit: round2(maxProfit),
-      minReturn: round2(minReturn),
-      roi,
-    };
-  }, [calculatedLegs]);
-
-  const updateLeg = <K extends keyof CalculatorLeg>(id: string, field: K, value: CalculatorLeg[K]) => {
-    setLegs((current) =>
-      current.map((leg) => {
-        if (leg.id !== id) return leg;
-
-        if (field === "isLay") {
-          const isLay = Boolean(value);
-          const nextLayOdd = isLay ? (leg.oddLay > 1 ? leg.oddLay : leg.oddBack) : 0;
-          return {
-            ...leg,
-            isLay,
-            oddLay: nextLayOdd,
-          };
-        }
-
-        if (field === "oddLay") {
-          const oddLay = Number(value);
-          return {
-            ...leg,
-            oddLay,
-          };
-        }
-
-        if (field === "commission") {
-          const commission = Number(value);
-          return {
-            ...leg,
-            commission,
-          };
-        }
-
-        if (field === "oddBack") {
-          return {
-            ...leg,
-            oddBack: Number(value),
-          };
-        }
-
-        return { ...leg, [field]: value };
-      })
-    );
-  };
-
-  const addLeg = () => {
-    if (legs.length >= 3) return;
-    setLegs((current) => {
-      const usedIndexes = new Set(current.map((leg) => Number(leg.id.replace("leg-", ""))));
-      const nextIndex = [1, 2, 3].find((index) => !usedIndexes.has(index)) ?? current.length + 1;
-      return [...current, createLeg(nextIndex)];
-    });
-  };
-
-  const removeLeg = (id: string) => {
-    if (legs.length <= 2) return;
-    setLegs((current) => current.filter((leg) => leg.id !== id));
-  };
-
+function Numeric({ id, label, value, onChange, placeholder = '0', readOnly = false }: {
+  id: string; label: string; value: string; onChange?: (value: string) => void; placeholder?: string; readOnly?: boolean;
+}) {
   return (
-    <div className="mx-auto max-w-6xl space-y-3 sm:space-y-4">
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="space-y-4">
-          <Card>
-            <CardContent className="grid gap-3 p-3 sm:grid-cols-[auto_180px_auto] sm:items-end sm:p-4">
-              <div className="space-y-2">
-                <Label>Modo de calculo</Label>
-                <div className="grid grid-cols-2 rounded-md border border-border p-1">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={calculationMode === "auto" ? "default" : "ghost"}
-                    onClick={() => setCalculationMode("auto")}
-                  >
-                    Auto
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={calculationMode === "manual" ? "default" : "ghost"}
-                    onClick={() => setCalculationMode("manual")}
-                  >
-                    Manual
-                  </Button>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="total-investment">Investimento total</Label>
-                <Input
-                  id="total-investment"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={totalInvestment}
-                  disabled={calculationMode === "manual"}
-                  onChange={(event) => setTotalInvestment(Number(event.target.value))}
-                  className="text-right font-semibold"
-                />
-              </div>
-
-              <Button type="button" variant="outline" onClick={addLeg} disabled={legs.length >= 3} className="w-full">
-                <Plus className="mr-2 h-4 w-4" />
-                Adicionar casa
-              </Button>
-            </CardContent>
-          </Card>
-
-          <div className="space-y-3">
-            {calculatedLegs.map((leg, index) => {
-              const scenario = result.scenarios.find((item) => item.legId === leg.id);
-              
-              return (
-              <Card key={leg.id} className="overflow-hidden border-l-4 border-l-primary">
-                <CardHeader className="flex-row items-center justify-between space-y-0 px-3 py-2.5 sm:px-4">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <CardTitle className="truncate text-base">{leg.bookmaker || `Casa ${index + 1}`}</CardTitle>
-                    {leg.isLay && <Badge variant="secondary">LAY</Badge>}
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 text-destructive"
-                    onClick={() => removeLeg(leg.id)}
-                    disabled={legs.length <= 2}
-                    aria-label="Remover casa"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </CardHeader>
-                <CardContent className="space-y-3 px-3 pb-3 sm:px-4 sm:pb-4">
-                  <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-6">
-                    <div className="space-y-2">
-                      <Label htmlFor={`bookmaker-${leg.id}`}>Casa</Label>
-                      <Input
-                        id={`bookmaker-${leg.id}`}
-                        value={leg.bookmaker}
-                        onChange={(event) => updateLeg(leg.id, "bookmaker", event.target.value)}
-                      />
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label htmlFor={`amount-${leg.id}`}>Valor R$</Label>
-                      <Input
-                        id={`amount-${leg.id}`}
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={leg.amount}
-                        disabled={calculationMode === "auto"}
-                        onChange={(event) => updateLeg(leg.id, "amount", Number(event.target.value))}
-                        className="text-right font-semibold"
-                      />
-                      {leg.isLay && <p className="text-xs text-amber-500">Use o valor do risco.</p>}
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label htmlFor={`odd-${leg.id}`}>ODD</Label>
-                      <Input
-                        id={`odd-${leg.id}`}
-                        type="number"
-                        min="1"
-                        step="0.001"
-                        value={leg.isLay ? leg.oddLay : leg.oddBack}
-                        onChange={(event) =>
-                          updateLeg(leg.id, leg.isLay ? "oddLay" : "oddBack", Number(event.target.value))
-                        }
-                        className="text-right font-semibold"
-                      />
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label>Tipo</Label>
-                      <div className="grid h-10 grid-cols-2 overflow-hidden rounded-md border border-input bg-background">
-                        <Button
-                          type="button"
-                          variant={!leg.isLay ? "default" : "ghost"}
-                          className="h-full rounded-none"
-                          onClick={() => updateLeg(leg.id, "isLay", false)}
-                          aria-pressed={!leg.isLay}
-                        >
-                          Back
-                        </Button>
-                        <Button
-                          type="button"
-                          variant={leg.isLay ? "default" : "ghost"}
-                          className="h-full rounded-none"
-                          onClick={() => updateLeg(leg.id, "isLay", true)}
-                          aria-pressed={leg.isLay}
-                        >
-                          Lay
-                        </Button>
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label htmlFor={`commission-${leg.id}`}>Comissao %</Label>
-                      <Input
-                        id={`commission-${leg.id}`}
-                        type="number"
-                        min="0"
-                        max="100"
-                        step="0.01"
-                        value={leg.commission}
-                        onChange={(event) => updateLeg(leg.id, "commission", Number(event.target.value))}
-                        className="text-right font-semibold"
-                      />
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label>{leg.isLay ? "Odd convertida" : "Odd efetiva"}</Label>
-                      <div className="flex h-10 items-center justify-end rounded-md border border-input px-3 font-semibold text-green-500">
-                        {getEffectiveOdd(leg).toFixed(3)}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid gap-3 md:grid-cols-[150px_1fr_170px]">
-                    <div className="space-y-2">
-                      <Label>Gera freebet</Label>
-                      <div className="flex h-10 items-center gap-3 rounded-md border border-input px-3">
-                        <Switch
-                          checked={leg.createsFreebet}
-                          onCheckedChange={(checked) => updateLeg(leg.id, "createsFreebet", checked)}
-                          aria-label="Alternar freebet"
-                        />
-                        <span className="text-sm font-medium">{leg.createsFreebet ? "Sim" : "Nao"}</span>
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label htmlFor={`freebet-value-${leg.id}`}>Valor Freebet</Label>
-                      <Input
-                        id={`freebet-value-${leg.id}`}
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={leg.freebetValue}
-                        disabled={!leg.createsFreebet}
-                        onChange={(event) => updateLeg(leg.id, "freebetValue", Number(event.target.value))}
-                        className="text-right font-semibold"
-                      />
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label>Ganha ao</Label>
-                      <Select
-                        value={leg.freebetCondition}
-                        disabled={!leg.createsFreebet}
-                        onValueChange={(value: FreebetCondition) => updateLeg(leg.id, "freebetCondition", value)}
-                      >
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="loss">Perder</SelectItem>
-                          <SelectItem value="win">Ganhar</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-
-                  <div className="grid gap-2 border-t border-border pt-3 sm:grid-cols-3">
-                    <Metric label={leg.isLay ? "Risco sugerido" : "Stake sugerida"} value={formatMoney(leg.amount)} />
-                    <Metric label="Retorno liquido" value={formatMoney(getLegReturn(leg))} />
-                    <Metric label="Lucro no cenario" value={formatMoney(scenario?.profit ?? 0)} />
-                  </div>
-                </CardContent>
-              </Card>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="space-y-4 xl:sticky xl:top-4 xl:self-start">
-          <Card className={cn("border-2", result.minProfit >= 0 ? "border-green-500" : "border-red-500")}>
-            <CardHeader className="p-3 pb-2 sm:p-6 sm:pb-2">
-              <CardTitle className="flex items-center gap-2 text-lg">
-                {result.minProfit >= 0 ? (
-                  <TrendingUp className="h-5 w-5 text-green-500" />
-                ) : (
-                  <TrendingDown className="h-5 w-5 text-red-500" />
-                )}
-                Resultado
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3 p-3 pt-1 sm:p-6 sm:pt-2">
-              <div>
-                <p className="text-xs text-muted-foreground">Lucro garantido</p>
-                <p className={cn("text-2xl font-bold", result.minProfit >= 0 ? "text-green-500" : "text-red-500")}>
-                  {formatMoney(result.minProfit)}
-                </p>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <Metric label="ROI" value={formatPercent(result.roi)} />
-                <Metric label="Investido" value={formatMoney(result.total)} />
-                <Metric label="Menor retorno" value={formatMoney(result.minReturn)} />
-                <Metric label="Maior lucro" value={formatMoney(result.maxProfit)} />
-              </div>
-              <Badge variant={result.isSurebet ? "default" : "secondary"} className="w-full justify-center">
-                {result.isSurebet ? "Surebet" : "Nao e surebet"}
-              </Badge>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="p-3 pb-2 sm:p-6 sm:pb-2">
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <CircleDollarSign className="h-5 w-5 text-primary" />
-                Cenarios
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2 p-3 pt-1 sm:p-6 sm:pt-2">
-              {result.scenarios.map((scenario) => (
-                <div key={scenario.legId} className="rounded-md border border-border p-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-sm font-semibold">{scenario.bookmaker}</span>
-                    <span className={cn("font-bold", scenario.profit >= 0 ? "text-green-500" : "text-red-500")}>
-                      {formatMoney(scenario.profit)}
-                    </span>
-                  </div>
-                  <div className="mt-2 grid grid-cols-1 gap-1 text-xs text-muted-foreground sm:grid-cols-2 sm:gap-2">
-                    <span>Retorno: {formatMoney(scenario.returnValue)}</span>
-                    <span>Freebet: {formatMoney(scenario.freebetCredit)}</span>
-                  </div>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-
-          {result.scenarios.length < 2 && (
-            <Alert>
-              <AlertTriangle className="h-4 w-4" />
-              <AlertDescription>Preencha pelo menos duas odds validas para calcular.</AlertDescription>
-            </Alert>
-          )}
-        </div>
-      </div>
+    <div className="min-w-0 space-y-1.5">
+      <Label htmlFor={id} className="text-xs">{label}</Label>
+      <Input id={id} type="text" inputMode="decimal" autoComplete="off" value={value} placeholder={placeholder} readOnly={readOnly} onChange={event => onChange?.(event.target.value)} className="h-11 tabular-nums read-only:bg-muted/60" />
     </div>
   );
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
+export function AdvancedSurebetCalculator() {
+  const [screen, setScreen] = useState<'arbitrage' | 'early'>('arbitrage');
   return (
-    <div className="rounded-md border border-border bg-muted/30 p-2.5">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-1 text-sm font-bold">{value}</p>
+    <div className="space-y-4">
+      <div role="group" aria-label="Simulador" className="flex flex-wrap gap-2">
+        <Button variant={screen === 'arbitrage' ? 'default' : 'outline'} aria-pressed={screen === 'arbitrage'} onClick={() => setScreen('arbitrage')}>Arbitragem</Button>
+        <Button variant={screen === 'early' ? 'default' : 'outline'} aria-pressed={screen === 'early'} onClick={() => setScreen('early')}>Cobertura P.A.</Button>
+      </div>
+      <div hidden={screen !== 'arbitrage'}><ArbitrageCalculator /></div>
+      <div hidden={screen !== 'early'}><EarlyPayoutCalculator /></div>
+    </div>
+  );
+}
+
+function EarlyPayoutCalculator() {
+  const [payout, setPayout] = useState('');
+  const [original, setOriginal] = useState('');
+  const [odd, setOdd] = useState('');
+  const [commission, setCommission] = useState('0');
+  const result = calculateEarlyPayoutCover({ payout: decimal(payout), original: decimal(original), odd: decimal(odd), commission: decimal(commission) });
+  return (
+    <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
+      <Card className="space-y-4 rounded-xl p-4 sm:p-5">
+        <div>
+          <h2 className="font-semibold">Pagamento antecipado já creditado</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Informe o pagamento bruto (incluindo o valor apostado), o custo da aposta original e a odd da cobertura a favor.</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Numeric id="pa-payout" label="Pagamento bruto recebido (R$)" value={payout} onChange={setPayout} />
+          <Numeric id="pa-original" label="Valor da aposta original (R$)" value={original} onChange={setOriginal} />
+          <Numeric id="pa-odd" label="Odd da cobertura (Back)" value={odd} onChange={setOdd} />
+          <Numeric id="pa-commission" label="Comissão da cobertura (%)" value={commission} onChange={setCommission} />
+        </div>
+        <p className="text-xs text-muted-foreground">A simulação calcula um valor de cobertura cujo retorno bruto líquido de comissão aproxima o valor já creditado. Não inclui outras apostas da operação ou taxas não informadas.</p>
+      </Card>
+      <Card className="min-w-0 rounded-xl p-4 sm:p-5">
+        <h2 className="font-semibold">Resultado simulado</h2>
+        {result ? <div className="mt-3 space-y-3" aria-live="polite">
+          <div>
+            <p className="text-xs text-muted-foreground">Valor calculado da cobertura</p>
+            <p className="text-3xl font-semibold tabular-nums">{money(result.cover)}</p>
+            <p className="text-xs text-muted-foreground">Retorno da cobertura se ganhar: {money(result.returnFromCover)}</p>
+          </div>
+          <dl className="space-y-2 border-t pt-3 text-sm">
+            {([
+              ['P.A. mantido · cobertura perde', result.keptAndCoverLoses],
+              ['P.A. mantido · cobertura ganha', result.keptAndCoverWins],
+              ['P.A. estornado · cobertura ganha', result.reversedAndCoverWins],
+              ['P.A. estornado · cobertura perde', result.bothAbsent],
+            ] as const).map(([label, value]) => <div key={label} className="flex flex-wrap justify-between gap-1">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className={cn('font-medium tabular-nums', value < 0 && 'text-rose-300')}>{money(value)}</dd>
+            </div>)}
+          </dl>
+        </div> : <p className="mt-3 text-sm text-muted-foreground">Informe valores positivos, odd acima de 1 e comissão de 0% a menos de 100%.</p>}
+        <p className="mt-4 border-t pt-3 text-xs text-muted-foreground">Todos os cenários descontam a aposta original e a cobertura. Não é garantia de lucro e não envia apostas.</p>
+      </Card>
+    </div>
+  );
+}
+
+function ArbitrageCalculator() {
+  const [legs, setLegs] = useState(() => [createLeg(1), createLeg(2)]);
+  const [mode, setMode] = useState<'total' | 'fixed' | 'manual'>('total');
+  const [total, setTotal] = useState('');
+  const [fixedId, setFixedId] = useState('1');
+  const [fixedAmount, setFixedAmount] = useState('');
+  const parsed: ScenarioLeg[] = legs.map(leg => ({
+    ...leg, amount: decimal(leg.amount), oddBack: decimal(leg.oddBack), oddLay: decimal(leg.oddLay),
+    commission: decimal(leg.commission), cashbackPercent: decimal(leg.cashbackPercent),
+    cashbackCap: decimal(leg.cashbackCap), freebetValue: decimal(leg.freebetValue),
+  }));
+  const split = mode === 'manual' ? null : allocateExposure(parsed, decimal(total),
+    mode === 'fixed' ? { id: fixedId, amount: decimal(fixedAmount) } : undefined);
+  const result = mode === 'manual' || split ? evaluateScenarios(parsed.map((leg, i) =>
+    split ? { ...leg, amount: split[i] } : leg)) : null;
+  const update = <K extends keyof DraftLeg>(id: string, key: K, value: DraftLeg[K]) =>
+    setLegs(current => current.map(leg => leg.id === id ? { ...leg, [key]: value } : leg));
+  const setCalculationMode = (next: typeof mode) => {
+    if (next === 'manual' && split) setLegs(current => current.map((leg, i) => ({ ...leg, amount: String(split[i]) })));
+    setMode(next);
+  };
+
+  return (
+    <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
+      <div className="min-w-0 space-y-4">
+        <Card className="space-y-4 rounded-xl p-4 sm:p-5">
+          <div>
+            <h2 className="font-semibold">Valores da simulação</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Use resultados opostos do mesmo mercado e com as mesmas regras.</p>
+          </div>
+          <div className="flex flex-wrap gap-2" aria-label="Modo de cálculo" role="group">
+            {([['total','Dividir total'],['fixed','Fixar um valor'],['manual','Manual']] as const).map(([value, label]) => (
+              <Button key={value} type="button" variant={mode === value ? 'default' : 'outline'} aria-pressed={mode === value} size="sm" onClick={() => setCalculationMode(value)}>{label}</Button>
+            ))}
+          </div>
+          {mode === 'total' && <Numeric id="scenario-total" label="Exposição total (R$)" placeholder="Ex.: 100,00" value={total} onChange={setTotal} />}
+          {mode === 'fixed' && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="fixed-leg" className="text-xs">Resultado fixado</Label>
+                <select id="fixed-leg" value={fixedId} onChange={e => setFixedId(e.target.value)} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm">
+                  {legs.map(leg => <option key={leg.id} value={leg.id}>{leg.bookmaker || `Resultado ${leg.id}`}</option>)}
+                </select>
+              </div>
+              <Numeric id="scenario-fixed" label={legs.find(l => l.id === fixedId)?.isLay ? 'Responsabilidade fixa (R$)' : 'Valor fixo (R$)'} placeholder="Ex.: 50,00" value={fixedAmount} onChange={setFixedAmount} />
+            </div>
+          )}
+        </Card>
+
+        {legs.map((leg, index) => {
+          const odd = effectiveOdd(parsed[index]);
+          const amount = mode === 'manual' ? decimal(leg.amount) : split?.[index];
+          return (
+            <Card key={leg.id} className="min-w-0 space-y-4 rounded-xl p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-semibold">Resultado {index + 1}</h2>
+                {legs.length > 2 && <Button type="button" size="icon" variant="ghost" aria-label={`Remover resultado ${index + 1}`}
+                  onClick={() => {
+                    const filtered = legs.filter(item => item.id !== leg.id);
+                    setLegs(filtered);
+                    if (fixedId === leg.id) setFixedId(filtered[0].id);
+                  }}><Trash2 aria-hidden="true" /></Button>}
+              </div>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-3">
+                <div className="col-span-2 min-w-0 space-y-1.5 sm:col-span-1">
+                  <Label htmlFor={`name-${leg.id}`} className="text-xs">Nome ou casa</Label>
+                  <Input id={`name-${leg.id}`} value={leg.bookmaker} onChange={e => update(leg.id,'bookmaker',e.target.value)} className="h-11" maxLength={50} />
+                </div>
+                <div className="col-span-2 min-w-0 space-y-1.5 sm:col-span-1">
+                  <Label htmlFor={`side-${leg.id}`} className="text-xs">Tipo de aposta</Label>
+                  <select id={`side-${leg.id}`} value={leg.isLay ? 'lay' : 'back'} onChange={e => update(leg.id,'isLay',e.target.value === 'lay')} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm">
+                    <option value="back">A favor (Back)</option><option value="lay">Contra (Lay)</option>
+                  </select>
+                </div>
+                <Numeric id={`odd-${leg.id}`} label={leg.isLay ? 'Odd Lay' : 'Odd Back'} value={leg.isLay ? leg.oddLay : leg.oddBack} onChange={v => update(leg.id, leg.isLay ? 'oddLay' : 'oddBack', v)} placeholder="Ex.: 2,10" />
+                <Numeric id={`commission-${leg.id}`} label="Comissão (%)" value={leg.commission} onChange={v => update(leg.id,'commission',v)} />
+                <Numeric id={`amount-${leg.id}`} label={leg.isLay ? 'Responsabilidade (R$)' : 'Valor (R$)'} value={mode === 'manual' ? leg.amount : amount === undefined ? '' : amount.toFixed(2).replace('.', ',')} onChange={v => update(leg.id,'amount',v)} readOnly={mode !== 'manual'} />
+                <div className="min-w-0 pt-1 text-xs leading-relaxed text-muted-foreground">
+                  <p>Odd efetiva: {odd ? number(odd) : '—'}</p>
+                  {leg.isLay && <p>Valor Lay: {amount !== undefined && odd && Number.isFinite(amount) ? money(amount / (parsed[index].oddLay - 1)) : '—'}</p>}
+                </div>
+              </div>
+              <details className="rounded-lg border p-3">
+                <summary className="cursor-pointer text-sm font-medium">Cashback e freebet</summary>
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                  <Numeric id={`refund-${leg.id}`} label="Cashback em dinheiro na perda (%)" value={leg.cashbackPercent} onChange={v => update(leg.id,'cashbackPercent',v)} />
+                  <Numeric id={`cap-${leg.id}`} label="Limite do cashback (R$)" value={leg.cashbackCap} onChange={v => update(leg.id,'cashbackCap',v)} placeholder="Sem limite" />
+                  <label className="col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={leg.createsFreebet} onChange={e => update(leg.id,'createsFreebet',e.target.checked)} /> Gera crédito de freebet</label>
+                  {leg.createsFreebet && <>
+                    <Numeric id={`credit-${leg.id}`} label="Crédito (R$)" value={leg.freebetValue} onChange={v => update(leg.id,'freebetValue',v)} />
+                    <div className="space-y-1.5">
+                      <Label htmlFor={`condition-${leg.id}`} className="text-xs">Recebe crédito ao</Label>
+                      <select id={`condition-${leg.id}`} value={leg.freebetCondition} onChange={e => update(leg.id,'freebetCondition',e.target.value === 'win' ? 'win' : 'loss')} className="h-11 w-full rounded-md border border-input bg-background px-2 text-sm"><option value="loss">Perder</option><option value="win">Ganhar</option></select>
+                    </div>
+                  </>}
+                </div>
+              </details>
+            </Card>
+          );
+        })}
+        {legs.length < 3 && <Button type="button" variant="outline" onClick={() => setLegs(current => current.length >= 3 ? current : [...current, createLeg([1,2,3].find(n => !current.some(l => l.id === String(n)))!)])}><Plus aria-hidden="true" /> Adicionar resultado</Button>}
+      </div>
+
+      <Card className="min-w-0 self-start rounded-xl p-4 sm:p-5 lg:sticky lg:top-24">
+        <h2 className="flex items-center gap-2 font-semibold"><Calculator aria-hidden="true" className="size-4 text-primary" /> Resultado simulado</h2>
+        {result ? (
+          <div className="mt-4 space-y-4" aria-live="polite">
+            <div className="space-y-1">
+              <p className="text-xs text-muted-foreground">Pior cenário em dinheiro</p>
+              <p className={cn('text-3xl font-semibold tabular-nums', result.minProfit < 0 ? 'text-rose-300' : result.minProfit > 0 ? 'text-emerald-300' : '')}>{money(result.minProfit)}</p>
+              <p className="text-xs text-muted-foreground">ROI no pior cenário: {number(result.roi)}% · Exposição: {money(result.total)}</p>
+            </div>
+            <ul className="space-y-2">
+              {result.scenarios.map((scenario,i) => <li className="space-y-1 break-words rounded-lg border p-3" key={scenario.legId}>
+                <div className="flex flex-wrap justify-between gap-x-2 text-sm font-medium"><span className="min-w-0">{scenario.bookmaker || `Resultado ${i + 1}`}</span><span className="tabular-nums">{money(scenario.profit)}</span></div>
+                <p className="text-xs text-muted-foreground">Retorno: {money(scenario.returnValue)} · Cashback: {money(scenario.cashback)}</p>
+                {scenario.freebetCredit > 0 && <Badge variant="secondary">Crédito separado: {money(scenario.freebetCredit)}</Badge>}
+              </li>)}
+            </ul>
+          </div>
+        ) : <p className="mt-4 text-sm text-muted-foreground">Preencha todos os valores e odds acima de 1. As comissões devem ficar entre 0% e menos de 100%; cashback, entre 0% e 100%.</p>}
+        <p className="mt-4 border-t pt-4 text-xs leading-relaxed text-muted-foreground">A divisão automática equilibra o retorno antes das promoções. Cashback só conta como dinheiro se for pago em dinheiro; freebet fica separada. Cotações, limites e regras podem mudar. Nenhuma aposta é enviada.</p>
+      </Card>
     </div>
   );
 }

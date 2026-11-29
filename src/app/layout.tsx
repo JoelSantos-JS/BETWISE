@@ -5,8 +5,8 @@ import { AuthProvider } from '@/context/auth-context';
 import { BetProvider } from '@/context/bet-provider';
 
 export const metadata: Metadata = {
-  title: 'BetWise Dashboard',
-  description: 'An intelligent dashboard for tracking and analyzing your betting performance.',
+  title: 'BetWise | Controle de apostas',
+  description: 'Registre apostas e acompanhe suas bancas e resultados.',
 };
 
 export default function RootLayout({
@@ -15,12 +15,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark" suppressHydrationWarning>
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-      </head>
+    <html lang="pt-BR" className="dark" suppressHydrationWarning>
       <body suppressHydrationWarning className="font-body antialiased bg-background">
         <AuthProvider>
           <BetProvider>

@@ -6,8 +6,6 @@ import { cn } from "@/lib/utils";
 import {
   LayoutDashboard,
   Calculator,
-  Layers,
-  Sparkles,
   Settings2,
 } from "lucide-react";
 
@@ -20,27 +18,15 @@ export function MainNav({
   const routes = [
     {
       href: `/dashboard`,
-      label: "Dashboard",
+      label: "Visão geral",
       icon: LayoutDashboard,
       active: pathname === `/dashboard`,
-    },
-    {
-      href: `/dashboard/ai-insights`,
-      label: "AI Insights",
-      icon: Sparkles,
-      active: pathname === `/dashboard/ai-insights`,
     },
     {
       href: `/dashboard/calculadora-surebet`,
       label: "Calculadora",
       icon: Calculator,
       active: pathname === `/dashboard/calculadora-surebet`,
-    },
-    {
-      href: `/dashboard/casas-clones`,
-      label: "Casas e Clones",
-      icon: Layers,
-      active: pathname === `/dashboard/casas-clones`,
     },
     {
       href: `/dashboard/configuracoes`,
@@ -53,7 +39,7 @@ export function MainNav({
   return (
     <nav
       className={cn(
-        "flex min-w-0 items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:gap-4 lg:gap-6",
+        "flex min-w-0 flex-wrap items-center gap-1",
         className
       )}
       {...props}
@@ -62,14 +48,15 @@ export function MainNav({
         <Link
           key={route.href}
           href={route.href}
+          aria-current={route.active ? "page" : undefined}
           className={cn(
-            "flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-xs font-medium transition-colors hover:text-primary md:rounded-none md:px-0 md:py-0 md:text-sm",
+            "flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-2 sm:px-3 sm:text-sm",
             route.active
-              ? "bg-primary text-primary-foreground md:bg-transparent md:text-primary md:dark:text-white"
+              ? "bg-accent text-accent-foreground"
               : "text-muted-foreground"
           )}
         >
-          <route.icon className="h-4 w-4" />
+          <route.icon aria-hidden="true" className="size-4 shrink-0" />
           {route.label}
         </Link>
       ))}

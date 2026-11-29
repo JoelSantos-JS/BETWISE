@@ -2,87 +2,60 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  font-family: Arial, Helvetica, sans-serif;
-}
-
 @layer base {
   :root {
-    --background: 231 81% 8%; /* #020626 */
-    --foreground: 220 20% 98%; /* Bright White */
-    --card: 231 50% 12%;
-    --card-foreground: 220 20% 98%;
-    --popover: 231 50% 12%;
-    --popover-foreground: 220 20% 98%;
-    --primary: 220 100% 70%; /* Bright Blue */
-    --primary-foreground: 231 81% 8%;
-    --secondary: 225 30% 20%;
-    --secondary-foreground: 220 20% 98%;
-    --muted: 225 30% 20%;
-    --muted-foreground: 220 20% 80%;
-    --accent: 260 100% 75%; /* Purple Accent */
-    --accent-foreground: 0 0% 9%;
-    --destructive: 0 63% 40%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 225 30% 25%;
-    --input: 225 30% 25%;
-    --ring: 220 100% 70%;
-    --chart-1: 220 100% 70%;
-    --chart-2: 260 100% 75%;
-    --chart-3: 190 100% 65%;
-    --chart-4: 280 80% 70%;
-    --chart-5: 320 80% 70%;
-    --sidebar-background: 231 50% 12%;
-    --sidebar-foreground: 220 20% 98%;
-    --sidebar-primary: 220 100% 70%;
-    --sidebar-primary-foreground: 231 81% 8%;
-    --sidebar-accent: 225 30% 20%;
-    --sidebar-accent-foreground: 220 20% 98%;
-    --sidebar-border: 225 30% 25%;
-    --sidebar-ring: 220 100% 70%;
-    --radius: 0.5rem;
+    color-scheme: dark;
+    --background: 214 26% 8%;
+    --foreground: 168 24% 95%;
+    --card: 213 21% 12%;
+    --card-foreground: 168 24% 95%;
+    --popover: 213 21% 14%;
+    --popover-foreground: 168 24% 95%;
+    --primary: 157 72% 66%;
+    --primary-foreground: 158 43% 9%;
+    --secondary: 213 18% 18%;
+    --secondary-foreground: 168 24% 95%;
+    --muted: 213 18% 17%;
+    --muted-foreground: 211 15% 71%;
+    --accent: 160 25% 19%;
+    --accent-foreground: 157 65% 85%;
+    --destructive: 0 67% 50%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 211 17% 23%;
+    --input: 211 17% 35%;
+    --ring: 157 72% 66%;
+    --chart-1: 157 72% 66%;
+    --chart-2: 203 79% 69%;
+    --chart-3: 40 86% 67%;
+    --chart-4: 263 76% 76%;
+    --chart-5: 0 77% 69%;
+    --sidebar-background: 213 21% 12%;
+    --sidebar-foreground: 168 24% 95%;
+    --sidebar-primary: 157 72% 66%;
+    --sidebar-primary-foreground: 158 43% 9%;
+    --sidebar-accent: 160 25% 19%;
+    --sidebar-accent-foreground: 157 65% 85%;
+    --sidebar-border: 211 17% 23%;
+    --sidebar-ring: 157 72% 66%;
+    --radius: 0.75rem;
   }
-  .dark {
-    --background: 231 81% 8%; /* #020626 */
-    --foreground: 220 20% 98%; /* Bright White */
-    --card: 231 50% 12%;
-    --card-foreground: 220 20% 98%;
-    --popover: 231 50% 12%;
-    --popover-foreground: 220 20% 98%;
-    --primary: 220 100% 70%; /* Bright Blue */
-    --primary-foreground: 231 81% 8%;
-    --secondary: 225 30% 20%;
-    --secondary-foreground: 220 20% 98%;
-    --muted: 225 30% 20%;
-    --muted-foreground: 220 20% 80%;
-    --accent: 260 100% 75%; /* Purple Accent */
-    --accent-foreground: 0 0% 9%;
-    --destructive: 0 63% 40%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 225 30% 25%;
-    --input: 225 30% 25%;
-    --ring: 220 100% 70%;
-    --chart-1: 220 100% 70%;
-    --chart-2: 260 100% 75%;
-    --chart-3: 190 100% 65%;
-    --chart-4: 280 80% 70%;
-    --chart-5: 320 80% 70%;
-    --sidebar-background: 231 50% 12%;
-    --sidebar-foreground: 220 20% 98%;
-    --sidebar-primary: 220 100% 70%;
-    --sidebar-primary-foreground: 231 81% 8%;
-    --sidebar-accent: 225 30% 20%;
-    --sidebar-accent-foreground: 220 20% 98%;
-    --sidebar-border: 225 30% 25%;
-    --sidebar-ring: 220 100% 70%;
-  }
+
+  * { @apply border-border; }
+  body { @apply bg-background text-foreground; }
+  ::selection { @apply bg-primary text-primary-foreground; }
 }
 
-@layer base {
-  * {
-    @apply border-border;
+@layer components {
+  .betwise-hero {
+    background-color: hsl(var(--card));
+    background-image:
+      radial-gradient(ellipse at 93% 0%, hsl(160 51% 28% / .6), transparent 68%),
+      linear-gradient(hsl(var(--border) / .30) 1px, transparent 1px),
+      linear-gradient(90deg, hsl(var(--border) / .30) 1px, transparent 1px);
+    background-size: auto, 30px 30px, 30px 30px;
   }
-  body {
-    @apply bg-background text-foreground;
+
+  .betwise-eyebrow {
+    @apply text-xs font-semibold uppercase tracking-[0.15em] text-primary;
   }
 }

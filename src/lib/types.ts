@@ -1,6 +1,7 @@
 export interface SubBet {
     id: string;
-    bookmaker: string; // Casa de apostas
+    bookmaker: string; // Nome exibido no histórico
+    bookmakerId?: string | null;
     betType: string;
     odds: number;
     stake: number;
@@ -16,6 +17,8 @@ export interface Bookmaker {
     id: string;
     name: string;
     initialBankroll: number;
+    url?: string | null;
+    directoryActive?: boolean;
     currentBalance?: number | null;
     bankrollResetAt?: Date | string | null;
 }
@@ -31,6 +34,8 @@ export type OutcomeScenario = 'standard' | 'double_green' | 'pa_hedge';
 export interface FreeSpin {
   id: string;
   bookmaker: string;
+  bookmakerId?: string | null;
+  bankrollTracked?: boolean;
   spinsCount: number;
   wonAmount: number;
   date: Date;
@@ -49,6 +54,10 @@ export interface Bet {
   earnedFreebetValue?: number | null; // Valor da freebet ganha com esta aposta
   realizedProfit?: number | null; // Lucro final real inserido manualmente
   outcomeScenario?: OutcomeScenario | null; // Cenário de resolução da aposta
+
+  bankrollTracked?: boolean;
+  houseReturns?: number[] | null; // Créditos em dinheiro por perna, na ordem de subBets.
+  bookmakerId?: string | null;
 
   // For 'single' bets
   bookmaker?: string | null; // Associated bookmaker
