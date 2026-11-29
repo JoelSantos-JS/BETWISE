@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import {
   LayoutDashboard,
+  ListChecks,
+  PlusCircle,
   Calculator,
   Settings2,
 } from "lucide-react";
@@ -21,6 +23,18 @@ export function MainNav({
       label: "Visão geral",
       icon: LayoutDashboard,
       active: pathname === `/dashboard`,
+    },
+    {
+      href: "/dashboard/add-bet",
+      label: "Registrar aposta",
+      icon: PlusCircle,
+      active: pathname === "/dashboard/add-bet",
+    },
+    {
+      href: "/dashboard/minhas-apostas",
+      label: "Minhas apostas",
+      icon: ListChecks,
+      active: pathname === "/dashboard/minhas-apostas",
     },
     {
       href: `/dashboard/calculadora-surebet`,
@@ -63,5 +77,3 @@ export function MainNav({
     </nav>
   );
 }
-
-    
