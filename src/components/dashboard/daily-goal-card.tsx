@@ -11,10 +11,11 @@ import { cn, formatBRL } from "@/lib/utils";
 interface DailyGoalCardProps {
   goal: number;
   todayProfit: number;
-  onSaveGoal: (value: number) => Promise<void> | void;
+  todayForecast: number;
+  onSaveGoal: (value: number) => Promise<boolean | undefined>;
 }
 
-export function DailyGoalCard({ goal, todayProfit, onSaveGoal }: DailyGoalCardProps) {
+export function DailyGoalCard({ goal, todayProfit, todayForecast, onSaveGoal }: DailyGoalCardProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(goal ? String(goal) : "");
   const [isSaving, setIsSaving] = useState(false);
@@ -31,18 +32,17 @@ export function DailyGoalCard({ goal, todayProfit, onSaveGoal }: DailyGoalCardPr
     if (!Number.isFinite(value) || value < 0) return;
     setIsSaving(true);
     try {
-      await onSaveGoal(value);
-      setIsEditing(false);
+      if (await onSaveGoal(value)) setIsEditing(false);
     } finally {
       setIsSaving(false);
     }
   };
 
   return (
-    <Card className={cn("border-l-4", hit ? "border-l-green-500 bg-green-500/5" : "border-l-primary")}>
+    <Card className={cn("border-t-2 bg-gradient-to-br from-primary/10 via-card to-card", hit ? "border-t-emerald-400" : "border-t-primary/60")}>
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
         <CardTitle className="flex items-center gap-2 text-sm font-medium">
-          <Target className="h-4 w-4 text-primary" /> Meta do Dia
+          <Target className="h-4 w-4 text-primary" /> Meta diária
         </CardTitle>
         {!isEditing && (
           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setIsEditing(true)}>
@@ -76,19 +76,21 @@ export function DailyGoalCard({ goal, todayProfit, onSaveGoal }: DailyGoalCardPr
           <>
             <div className="flex items-end justify-between gap-2">
               <div>
-                <p className={cn("text-2xl font-bold", todayProfit >= 0 ? "text-green-500" : "text-destructive")}>
+                <p className={cn("text-3xl font-semibold tracking-tight tabular-nums", todayProfit >= 0 ? "text-green-500" : "text-destructive")}>
                   {formatBRL(todayProfit)}
                 </p>
-                <p className="text-xs text-muted-foreground">de {formatBRL(goal)} da meta</p>
+                <p className="text-xs text-muted-foreground">Realizado hoje · meta de {formatBRL(goal)}</p>
               </div>
               <p className={cn("text-lg font-bold", hit ? "text-green-500" : "text-muted-foreground")}>
                 {percent.toFixed(0)}%
               </p>
             </div>
             <Progress value={Math.min(100, percent)} className={cn(hit && "[&>div]:bg-green-500")} />
+            <p className="text-xs text-muted-foreground">{hit ? "Meta atingida com resultados confirmados." : `Faltam ${formatBRL(Math.max(0, goal - todayProfit))} para a meta.`}</p>
+            {todayForecast !== 0 && <p className="text-xs text-amber-200">Cenário das pendentes de hoje: {formatBRL(todayForecast)} · não entra no progresso</p>}
             {hit && (
               <p className="flex items-center gap-1 text-xs font-semibold text-green-500">
-                <TrendingUp className="h-3.5 w-3.5" /> Meta batida hoje!
+                <TrendingUp className="h-3.5 w-3.5" /> Meta atingida
               </p>
             )}
           </>

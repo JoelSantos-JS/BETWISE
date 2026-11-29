@@ -7,13 +7,14 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { AuthShell } from '@/components/layout/auth-shell';
 import { useAuth } from '@/context/auth-context';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader } from '@/components/ui/card';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
-import { Loader2, ShieldCheck } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 
 const formSchema = z.object({
   email: z.string().email({ message: 'Por favor, insira um email válido.' }),
@@ -73,30 +74,11 @@ export default function SignUpPage() {
   };
 
   return (
-    <div className="w-full min-h-screen lg:grid lg:grid-cols-2">
-      <div className="relative hidden flex-col items-center justify-center bg-muted p-10 text-white lg:flex">
-        <div className="absolute inset-0 bg-zinc-900" />
-        <div className="relative z-20 flex items-center text-lg font-medium">
-             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" className="mr-2 h-6 w-6">
-                <rect width="256" height="256" fill="none"></rect>
-                <path d="M144,16.8,32.3,108.5a8,8,0,0,0,4.3,14.2l20.6,3.4a8,8,0,0,1,6.5,6.5l3.4,20.6a8,8,0,0,0,14.2,4.3L193.2,48A112,112,0,0,0,48,193.2L157.5,83.7a8,8,0,0,0,4.3,14.2l20.6,3.4a8,8,0,0,1,6.5,6.5l3.4,20.6a8,8,0,0,0,14.2,4.3L239.2,112A112.2,112.2,0,0,0,144,16.8Z" fill="currentColor"></path>
-            </svg>
-            BetWise
-        </div>
-        <div className="relative z-20 mt-auto">
-          <blockquote className="space-y-2">
-            <p className="text-lg">
-              &ldquo;Bem-vindo ao futuro das apostas inteligentes. Analise, gerencie e maximize seus resultados com nossas ferramentas de ponta.&rdquo;
-            </p>
-            <footer className="text-sm">Equipe BetWise</footer>
-          </blockquote>
-        </div>
-      </div>
-      <div className="flex min-h-screen items-center justify-center p-4">
-        <Card className="w-full max-w-md">
+    <AuthShell>
+        <Card className="rounded-2xl shadow-xl">
             <CardHeader className="space-y-1">
-            <CardTitle className="text-2xl">Crie sua Conta</CardTitle>
-            <CardDescription>Comece a gerenciar suas apostas de forma inteligente.</CardDescription>
+            <h1 className="text-3xl font-semibold tracking-tight">Criar conta</h1>
+            <CardDescription>Crie seu acesso para organizar o histórico e acompanhar a banca.</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4">
                 <Form {...form}>
@@ -108,7 +90,7 @@ export default function SignUpPage() {
                         <FormItem>
                             <FormLabel>Email</FormLabel>
                             <FormControl>
-                            <Input type="email" placeholder="seu@email.com" {...field} />
+                            <Input type="email" autoComplete="email" placeholder="seu@email.com" {...field} />
                             </FormControl>
                             <FormMessage />
                         </FormItem>
@@ -121,7 +103,7 @@ export default function SignUpPage() {
                         <FormItem>
                             <FormLabel>Senha</FormLabel>
                             <FormControl>
-                            <Input type="password" placeholder="Mínimo 6 caracteres" {...field} />
+                            <Input type="password" autoComplete="new-password" placeholder="Mínimo 6 caracteres" {...field} />
                             </FormControl>
                             <FormMessage />
                         </FormItem>
@@ -134,14 +116,14 @@ export default function SignUpPage() {
                         <FormItem>
                             <FormLabel>Confirmar Senha</FormLabel>
                             <FormControl>
-                            <Input type="password" placeholder="Confirme sua senha" {...field} />
+                            <Input type="password" autoComplete="new-password" placeholder="Confirme sua senha" {...field} />
                             </FormControl>
                             <FormMessage />
                         </FormItem>
                         )}
                     />
-                    <Button type="submit" className="w-full" disabled={isLoading}>
-                        {isLoading ? <Loader2 className="animate-spin" /> : "Criar Conta Grátis"}
+                    <Button type="submit" className="h-11 w-full" disabled={isLoading}>
+                        {isLoading ? <Loader2 className="animate-spin" /> : "Criar conta"}
                     </Button>
                     </form>
                 </Form>
@@ -155,7 +137,6 @@ export default function SignUpPage() {
                 </p>
             </CardFooter>
         </Card>
-      </div>
-    </div>
+    </AuthShell>
   );
 }

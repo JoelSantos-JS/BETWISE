@@ -23,13 +23,13 @@ export function SummaryCard({ title, value, icon: Icon, isCurrency = false, isPe
         : value.toString();
     
     return (
-        <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">{title}</CardTitle>
-                <Icon className={cn("h-4 w-4 text-muted-foreground", className)} />
+        <Card className="min-w-0 rounded-xl">
+            <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 px-3 pb-2 pt-3 sm:px-5 sm:pt-5">
+                <CardTitle className="min-w-0 text-xs font-medium leading-snug text-muted-foreground sm:text-sm">{title}</CardTitle>
+                <Icon aria-hidden="true" className={cn("h-4 w-4 shrink-0 text-primary", className)} />
             </CardHeader>
-            <CardContent>
-                <div className={cn("text-2xl font-bold", valueClassName)}>
+            <CardContent className="px-3 pb-3 sm:px-5 sm:pb-5">
+                <div className={cn("break-words text-base font-semibold tabular-nums tracking-tight sm:text-2xl", valueClassName)}>
                     {formattedValue}
                 </div>
             </CardContent>

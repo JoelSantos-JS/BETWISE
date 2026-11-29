@@ -9,6 +9,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ArrowLeft, DollarSign, GitCommitHorizontal, Loader2, TrendingDown, TrendingUp } from "lucide-react";
 import { cn, formatBRL } from "@/lib/utils";
+import { HouseReturns, parseReturns } from "./house-returns";
+import { needsHouseReturns, refundedStakes } from "@/lib/bankroll";
 import { calculateSurebet } from "@/lib/surebet-calculator";
 
 type ResolveStatus = "won" | "lost" | "cashed_out" | "void";
@@ -22,7 +24,7 @@ const scenarioOptions: Record<OutcomeScenario, string> = {
 interface QuickResolveDialogProps {
   bet: Bet | null;
   onOpenChange: (open: boolean) => void;
-  onConfirm: (update: { status: ResolveStatus; realizedProfit?: number | null; outcomeScenario?: OutcomeScenario }) => Promise<void> | void;
+  onConfirm: (update: { status: ResolveStatus; realizedProfit?: number | null; outcomeScenario?: OutcomeScenario; houseReturns?: number[] }) => Promise<void> | void;
 }
 
 // Quanto a aposta renderia se fosse resolvida com este status, pra pré-preencher
@@ -45,6 +47,7 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
   const [status, setStatus] = useState<ResolveStatus | null>(null);
   const [realizedProfit, setRealizedProfit] = useState("");
   const [outcomeScenario, setOutcomeScenario] = useState<OutcomeScenario>("standard");
+  const [returns, setReturns] = useState<string[]>([]);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -52,15 +55,21 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
     setRealizedProfit("");
     setOutcomeScenario("standard");
     setIsSaving(false);
+    setReturns([]);
   }, [bet]);
 
   if (!bet) return null;
 
-  const needsProfitInput = status === "won" || status === "cashed_out";
+  const byHouse = Boolean(bet.bankrollTracked && status && needsHouseReturns(bet, status) && status !== "void");
+  const payouts = byHouse ? parseReturns(returns, bet.subBets?.length ?? 0) : null;
+  const needsProfitInput = !byHouse && (status === "won" || status === "cashed_out");
+  const missingProfit = needsProfitInput && (realizedProfit === "" || !Number.isFinite(Number(realizedProfit)) ||
+    (bet.bankrollTracked && bet.type === "single" && Number(realizedProfit) < -(bet.stake ?? 0)));
   const showScenario = status === "won" && bet.type === "pa_surebet";
 
   const handlePickStatus = (next: ResolveStatus) => {
     setStatus(next);
+    setReturns([]);
     setRealizedProfit(projectedProfit(bet, next).toFixed(2));
   };
 
@@ -71,6 +80,7 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
         status: finalStatus,
         realizedProfit: needsProfitInput ? (realizedProfit === "" ? null : Number(realizedProfit)) : null,
         outcomeScenario: showScenario ? outcomeScenario : undefined,
+        houseReturns: payouts ?? (finalStatus === 'void' && bet.bankrollTracked && bet.type !== 'single' ? refundedStakes(bet) : undefined),
       });
     } finally {
       setIsSaving(false);
@@ -79,7 +89,7 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
 
   return (
     <Dialog open={!!bet} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md" onInteractOutside={(e) => e.preventDefault()}>
+      <DialogContent className="max-h-[92svh] max-w-md overflow-y-auto" onInteractOutside={(e) => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle className="line-clamp-2">Finalizar aposta</DialogTitle>
           <DialogDescription className="line-clamp-2">{bet.event}</DialogDescription>
@@ -135,7 +145,7 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
             {needsProfitInput && (
               <div className="space-y-2">
                 <Label htmlFor="quick-resolve-profit">
-                  {status === "cashed_out" ? "Valor recebido no Cash Out (lucro/prejuízo)" : "Lucro final (R$)"}
+                  {status === "cashed_out" ? "Lucro ou prejuízo do Cash Out (R$)" : "Lucro final (R$)"}
                 </Label>
                 <Input
                   id="quick-resolve-profit"
@@ -151,7 +161,11 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
               </div>
             )}
 
-            {!needsProfitInput && (
+            {byHouse && <HouseReturns prefix="resolve" names={(bet.subBets ?? []).map(l => l.bookmaker)} values={returns} onChange={(index, value) => setReturns(old => {
+              const next = [...old]; next[index] = value; return next;
+            })} />}
+
+            {!needsProfitInput && !byHouse && (
               <p className={cn("text-sm", status === "lost" ? "text-destructive" : "text-muted-foreground")}>
                 {status === "lost"
                   ? `Prejuízo: ${formatBRL(projectedProfit(bet, status))}`
@@ -170,7 +184,7 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
             <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancelar</Button>
           )}
           {status !== null && (
-            <Button onClick={() => handleConfirm(status)} disabled={isSaving}>
+            <Button onClick={() => handleConfirm(status)} disabled={isSaving || (byHouse && !payouts) || missingProfit}>
               {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Confirmar
             </Button>

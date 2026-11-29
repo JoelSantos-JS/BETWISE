@@ -5,6 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Loader2 } from "lucide-react";
 
+import { safeHouseUrl } from "@/lib/bankroll";
 import type { Bookmaker } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,13 +13,12 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 
 const bookmakerSchema = z.object({
-  name: z.string().min(2, "O nome deve ter pelo menos 2 caracteres."),
-  initialBankroll: z.coerce.number().min(0, "A banca inicial nao pode ser negativa."),
-  currentBalance: z.coerce.number().min(0, "O saldo atual nao pode ser negativo."),
+  name: z.string().trim().min(2, "O nome deve ter pelo menos 2 caracteres."),
+  url: z.string().trim().refine(v => !v || !!safeHouseUrl(v), 'Use um link com https:// ou http://.'),
 });
 
 interface BookmakerFormProps {
-  onSave: (bookmaker: Omit<Bookmaker, "id">) => void;
+  onSave: (bookmaker: Pick<Bookmaker, "name" | "url">) => Promise<void> | void;
   bookmakerToEdit?: Bookmaker | null;
   onCancel: () => void;
 }
@@ -29,13 +29,11 @@ export function BookmakerForm({ onSave, bookmakerToEdit, onCancel }: BookmakerFo
     defaultValues: bookmakerToEdit
       ? {
           name: bookmakerToEdit.name,
-          initialBankroll: bookmakerToEdit.initialBankroll,
-          currentBalance: bookmakerToEdit.currentBalance ?? bookmakerToEdit.initialBankroll,
+          url: bookmakerToEdit.url ?? "",
         }
       : {
           name: "",
-          initialBankroll: 0,
-          currentBalance: 0,
+          url: "",
         },
   });
 
@@ -45,16 +43,14 @@ export function BookmakerForm({ onSave, bookmakerToEdit, onCancel }: BookmakerFo
     formState: { isSubmitting },
   } = form;
 
-  const onSubmit = (data: z.infer<typeof bookmakerSchema>) => {
-    onSave(data);
-  };
+  const onSubmit = (data: z.infer<typeof bookmakerSchema>) => onSave({ name: data.name, url: safeHouseUrl(data.url) });
 
   return (
     <>
       <DialogHeader className="p-6 pb-4">
         <DialogTitle>{bookmakerToEdit ? "Editar Casa de Apostas" : "Adicionar Nova Casa"}</DialogTitle>
         <DialogDescription>
-          Gerencie suas bancas individualmente para cada casa de apostas.
+          O nome do cadastro é usado para vincular as pernas da aposta ao ID correto.
         </DialogDescription>
       </DialogHeader>
       <Form {...form}>
@@ -73,39 +69,20 @@ export function BookmakerForm({ onSave, bookmakerToEdit, onCancel }: BookmakerFo
                 </FormItem>
               )}
             />
-            <FormField
-              control={control}
-              name="initialBankroll"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Banca Inicial (R$)</FormLabel>
-                  <FormControl>
-                    <Input type="number" step="0.01" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={control}
-              name="currentBalance"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Saldo Atual (R$)</FormLabel>
-                  <FormControl>
-                    <Input type="number" step="0.01" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+            <FormField control={control} name="url" render={({ field }) => (
+              <FormItem>
+                <FormLabel>Link da casa (opcional)</FormLabel>
+                <FormControl><Input type="url" placeholder="https://exemplo.com.br" {...field} /></FormControl>
+                <FormMessage />
+              </FormItem>
+            )} />
           </div>
           <DialogFooter className="p-6 pt-4 border-t">
             <Button type="button" variant="ghost" onClick={onCancel} disabled={isSubmitting}>
               Cancelar
             </Button>
             <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? <Loader2 className="animate-spin" /> : bookmakerToEdit ? "Salvar Alteracoes" : "Adicionar Casa"}
+              {isSubmitting ? <Loader2 className="animate-spin" /> : bookmakerToEdit ? "Salvar alterações" : "Adicionar Casa"}
             </Button>
           </DialogFooter>
         </form>

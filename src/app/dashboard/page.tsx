@@ -4,7 +4,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import type { Bet, Bookmaker as BookmakerType, FreeSpin } from '@/lib/types';
 import { Button } from '@/components/ui/button';
-import { PlusCircle, BarChart, AlertTriangle, Save, TrendingUp, TrendingDown, Calculator, Wallet, Landmark, Building, FileDown, Loader2, Calendar, Filter, Pencil, Eye, EyeOff, Zap } from 'lucide-react';
+import { PlusCircle, BarChart, AlertTriangle, TrendingUp, TrendingDown, Calculator, Wallet, Landmark, Building, FileDown, Loader2, Calendar, Filter, Zap } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { Skeleton } from '@/components/ui/skeleton';
 import { BetCard } from '@/components/bets/bet-card';
@@ -21,6 +21,8 @@ import {
 } from "@/components/ui/alert-dialog"
 import { BetForm } from '@/components/bets/bet-form';
 import { SummaryCard } from '@/components/dashboard/summary-card';
+import { normalizedHouse, recordedLegs, settledHouseProfit } from '@/lib/bankroll';
+import { conditionalProfit, buildDailyResults } from '@/lib/daily-results';
 import { DailyMonthResultChart } from '@/components/bets/daily-month-result-chart';
 import { BetStatusChart } from '@/components/bets/bet-status-chart';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -31,27 +33,20 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { startOfDay, startOfWeek, startOfMonth, endOfDay, endOfWeek, endOfMonth, isWithinInterval, format } from 'date-fns';
 import { db } from '@/lib/firebase';
-import { collection, getDocs, getDoc, doc, setDoc, deleteDoc, addDoc, Timestamp, writeBatch, deleteField } from 'firebase/firestore';
+import { collection, getDocs, getDoc, doc, setDoc, deleteDoc, addDoc, Timestamp } from 'firebase/firestore';
 import { useAuth } from '@/context/auth-context';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { BookmakerCard } from '@/components/bookmakers/bookmaker-card';
+import { DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { safeHouseUrl } from "@/lib/bankroll";
 import { BookmakerForm } from '@/components/bookmakers/bookmaker-form';
 import * as XLSX from 'xlsx';
 import { calculateSurebet } from '@/lib/surebet-calculator';
-import { formatDateSafe, getBetProfit, toValidDate } from '@/lib/utils';
+import { formatDateSafe, toValidDate } from '@/lib/utils';
 import { DailyGoalCard } from '@/components/dashboard/daily-goal-card';
 import { QuickResolveDialog } from '@/components/bets/quick-resolve-dialog';
-
-type ClosedMonthRecord = {
-    profit?: number;
-    targetBookmakerName?: string;
-    targetBefore?: number;
-    targetAfter?: number;
-    backupId?: string;
-    closedAt?: unknown;
-};
 
 const isSurebetType = (type: Bet['type'] | string | null | undefined) => {
     if (!type) return false;
@@ -61,6 +56,7 @@ const isSurebetType = (type: Bet['type'] | string | null | undefined) => {
 };
 
 const calcBetNet = (bet: Bet) => {
+    if (bet.status === 'pending' || bet.status === 'void') return 0;
     if (bet.realizedProfit !== null && bet.realizedProfit !== undefined) return bet.realizedProfit;
 
     if (bet.type === 'single') {
@@ -100,53 +96,6 @@ const calcBetStake = (bet: Bet) => {
     return 0;
 };
 
-const BANKROLL_REPORT_VALUES = [
-    { name: '7GAMES1', currentBalance: 233.27 },
-    { name: 'R71', currentBalance: 813.48 },
-    { name: '7K1', currentBalance: 25.13 },
-    { name: 'ESPORTIVA', currentBalance: 41.18 },
-    { name: '7K2', currentBalance: 34.09 },
-    { name: 'BET2', currentBalance: 1039.52 },
-    { name: 'BET3', currentBalance: 4302.07 },
-    { name: '7GAMES2', currentBalance: 290.98 },
-    { name: 'BETAO2', currentBalance: 107.76 },
-    { name: 'R72', currentBalance: 200.14 },
-    { name: 'SPORTIINGBET1', currentBalance: 2714.00, aliases: ['SPORTINGBETCONTA1'] },
-    { name: 'BETBRA', currentBalance: 618.46 },
-    { name: '9D', currentBalance: 95.00 },
-    { name: 'BETESPORTE3', currentBalance: 50.00 },
-    { name: 'BETVIP', currentBalance: 118.05 },
-    { name: 'BRASIL', currentBalance: 465.00 },
-    { name: 'BET1', currentBalance: 5671.36 },
-    { name: 'BETMG', currentBalance: 306.00 },
-    { name: 'BETNACIONAL', currentBalance: 42.68 },
-    { name: 'FULL+PINNACLE', currentBalance: 60.00 },
-    { name: 'SPORTY', currentBalance: 56.86 },
-    { name: 'JOGO DE OURO', currentBalance: 15.00 },
-    { name: 'BETSSON', currentBalance: 7.70 },
-    { name: 'BETANO', currentBalance: 4221.00 },
-    { name: 'MERIDIAN', currentBalance: 37.00 },
-    { name: 'ESTRELABET', currentBalance: 1354.00 },
-    { name: 'TIVOBET', currentBalance: 48.99 },
-    { name: 'BETESPORTE1', currentBalance: 34.09, aliases: ['BETESPORTE1'] },
-    { name: 'BETESPORTE2', currentBalance: 22.40 },
-    { name: 'APOSTABET', currentBalance: 696.58 },
-    { name: 'BET4', currentBalance: 728.87 },
-    { name: 'FAZOBET', currentBalance: 19.45 },
-    { name: 'BANCO', currentBalance: 4249.56 },
-];
-
-const BANKROLL_REPORT_TOTAL = 28719.67;
-
-const normalizeBookmakerName = (value: string) =>
-    value
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^a-zA-Z0-9]/g, '')
-        .toUpperCase();
-
-const roundCurrency = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
-
 export default function BetsPage() {
     const { user, loading: authLoading } = useAuth();
     const router = useRouter();
@@ -164,23 +113,12 @@ export default function BetsPage() {
     const [betToDelete, setBetToDelete] = useState<Bet | null>(null);
     const [betToResolve, setBetToResolve] = useState<Bet | null>(null);
     const [dailyGoal, setDailyGoal] = useState<number>(0);
+    const [showForecast, setShowForecast] = useState(false);
+    const [savingForecast, setSavingForecast] = useState(false);
+    const [historyQuery, setHistoryQuery] = useState('');
+    const [historyLayout, setHistoryLayout] = useState<'grid' | 'list'>('grid');
     const [isBookmakerFormOpen, setIsBookmakerFormOpen] = useState(false);
     const [bookmakerToEdit, setBookmakerToEdit] = useState<BookmakerType | null>(null);
-    const [bookmakerToDelete, setBookmakerToDelete] = useState<BookmakerType | null>(null);
-    const [isRecreateBookmakersOpen, setIsRecreateBookmakersOpen] = useState(false);
-    const [isRecreatingBookmakers, setIsRecreatingBookmakers] = useState(false);
-    const [isApplyBankrollReportOpen, setIsApplyBankrollReportOpen] = useState(false);
-    const [isApplyingBankrollReport, setIsApplyingBankrollReport] = useState(false);
-    const [bankrollReportApplied, setBankrollReportApplied] = useState(false);
-    const [isCloseMonthOpen, setIsCloseMonthOpen] = useState(false);
-    const [isClosingMonth, setIsClosingMonth] = useState(false);
-    const [closedMonths, setClosedMonths] = useState<Record<string, ClosedMonthRecord>>({});
-    // Totais: override e diálogo
-    const [isTotalsDialogOpen, setIsTotalsDialogOpen] = useState(false);
-    const [totalsOverride, setTotalsOverride] = useState<{ initial?: number; current?: number } | null>(null);
-    const [overrideInitial, setOverrideInitial] = useState<string>("");
-    const [overrideCurrent, setOverrideCurrent] = useState<string>("");
-
     // Filter states
     const [filterStatus, setFilterStatus] = useState<string>("all");
     const [dateFilter, setDateFilter] = useState<string>("today");
@@ -204,7 +142,7 @@ export default function BetsPage() {
     const [showAllRaw, setShowAllRaw] = useState<boolean>(false);
     const [lastSavedId, setLastSavedId] = useState<string | null>(null);
     const [lastSavedPresent, setLastSavedPresent] = useState<boolean | null>(null);
-    const [hideCurrentBalances, setHideCurrentBalances] = useState(false);
+    const [isHouseRegistryOpen, setIsHouseRegistryOpen] = useState(false);
     
     const { toast } = useToast();
 
@@ -298,18 +236,11 @@ export default function BetsPage() {
                 const settingsSnap = await getDoc(settingsDocRef);
                 if (settingsSnap.exists()) {
                     const data = settingsSnap.data() as any;
-                    setBankrollReportApplied(Boolean(data?.bankrollReportAppliedAt));
-                    setClosedMonths((data?.closedMonths ?? {}) as Record<string, ClosedMonthRecord>);
-                    if (data?.totalsOverride) {
-                        setTotalsOverride({
-                            initial: typeof data.totalsOverride.initial === 'number' ? data.totalsOverride.initial : undefined,
-                        });
-                    }
+                    setShowForecast(data?.showDailyForecast === true);
                     setDailyGoal(typeof data?.dailyProfitGoal === 'number' ? data.dailyProfitGoal : 0);
                 } else {
-                    setBankrollReportApplied(false);
-                    setClosedMonths({});
                     setDailyGoal(0);
+                    setShowForecast(false);
                 }
             } catch (e) {
                 console.warn('Falha ao carregar configurações do dashboard.', e);
@@ -335,35 +266,6 @@ export default function BetsPage() {
             router.replace('/login');
         }
     }, [user, authLoading, fetchUserData, router]);
-
-    useEffect(() => {
-        try {
-            setHideCurrentBalances(localStorage.getItem('betwise_hide_current_balances') === 'true');
-        } catch {}
-    }, []);
-
-    useEffect(() => {
-        try {
-            localStorage.setItem('betwise_hide_current_balances', String(hideCurrentBalances));
-        } catch {}
-    }, [hideCurrentBalances]);
-
-    useEffect(() => {
-        if (!user) return;
-
-        const clearCurrentTotalOverride = async () => {
-            try {
-                await setDoc(doc(db, 'users', user.uid, 'settings', 'dashboard'), {
-                    'totalsOverride.current': deleteField(),
-                }, { merge: true });
-                setTotalsOverride(prev => prev ? { initial: prev.initial } : null);
-            } catch (error) {
-                console.warn('Falha ao limpar override da Banca Atual Total.', error);
-            }
-        };
-
-        clearCurrentTotalOverride();
-    }, [user]);
 
     const betTypeLabels: Record<Bet['type'], string> = {
         single: 'Simples',
@@ -480,35 +382,6 @@ export default function BetsPage() {
         XLSX.writeFile(wb, filename);
     };
     
-    // Memoized calculations
-    const summaryStats = useMemo(() => {
-        const totalInitialBankroll = bookmakers.reduce((acc, b) => acc + b.initialBankroll, 0);
-
-        const betsProfit = bets.reduce((acc, bet) => {
-            // Ignorar pendentes e anuladas; considerar cashout via realizedProfit
-            if (bet.status === 'pending' || bet.status === 'void') return acc;
-
-            // Use recalculated values for all bets
-            return acc + calcBetNet(bet);
-        }, 0);
-
-        const freeSpinsProfit = freeSpins.reduce((acc, fs) => acc + (fs.wonAmount ?? 0), 0);
-        const allTimeProfit = betsProfit + freeSpinsProfit;
-
-        const currentBankroll = bookmakers.reduce(
-            (acc, b) => acc + (b.currentBalance ?? b.initialBankroll ?? 0),
-            0
-        );
-        
-        return {
-            totalInitialBankroll,
-            allTimeProfit,
-            currentBankroll,
-            totalBets: bets.length,
-            winRate: bets.length > 0 ? (bets.filter(b => b.status === 'won').length / bets.filter(b => ['won', 'lost'].includes(b.status)).length) * 100 : 0
-        }
-    }, [bets, bookmakers, freeSpins]);
-
     const monthlyProfitSummary = useMemo(() => {
         const calcProfit = (bet: Bet) => {
             if (bet.status === 'pending' || bet.status === 'void') return 0;
@@ -580,7 +453,19 @@ export default function BetsPage() {
         return bets.reduce((sum, bet) => {
             const d = toValidDate(bet.date);
             if (!d || !isWithinInterval(d, { start, end })) return sum;
-            return sum + (getBetProfit(bet) ?? 0);
+            return sum + calcBetNet(bet);
+        }, 0) + freeSpins.reduce((sum, spin) => {
+            const date = toValidDate(spin.date);
+            return date && isWithinInterval(date, { start, end }) ? sum + (spin.wonAmount ?? 0) : sum;
+        }, 0);
+    }, [bets, freeSpins]);
+
+    const todayForecast = useMemo(() => {
+        const start = startOfDay(new Date());
+        const end = endOfDay(start);
+        return bets.reduce((sum, bet) => {
+            const date = toValidDate(bet.date);
+            return date && isWithinInterval(date, { start, end }) ? sum + (conditionalProfit(bet) ?? 0) : sum;
         }, 0);
     }, [bets]);
 
@@ -599,108 +484,6 @@ export default function BetsPage() {
             description: `Lucro de ${todayProfit.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} hoje (meta: ${dailyGoal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}).`,
         });
     }, [user, dailyGoal, todayProfit, toast]);
-
-    const closeMonthSummary = useMemo(() => {
-        const now = new Date();
-        const selectedMonthMatch = /^(\d{4})-(\d{2})$/.exec(selectedMonth);
-        const baseDate = dateFilter === 'previous_month'
-            ? new Date(now.getFullYear(), now.getMonth() - 1, 1)
-            : dateFilter === 'specific_month' && selectedMonthMatch
-                ? new Date(Number(selectedMonthMatch[1]), Number(selectedMonthMatch[2]) - 1, 1)
-                : now;
-        const year = baseDate.getFullYear();
-        const monthIndex = baseDate.getMonth();
-        const monthKey = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
-        const monthNames = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
-
-        const betsProfit = bets.reduce((sum, bet) => {
-            if (bet.status === 'pending' || bet.status === 'void') return sum;
-            const d = new Date(bet.date);
-            if (d.getFullYear() !== year || d.getMonth() !== monthIndex) return sum;
-            return sum + calcBetNet(bet);
-        }, 0);
-
-        const freeSpinsProfit = freeSpins.reduce((sum, fs) => {
-            const d = new Date(fs.date);
-            if (d.getFullYear() !== year || d.getMonth() !== monthIndex) return sum;
-            return sum + (fs.wonAmount ?? 0);
-        }, 0);
-
-        const profit = roundCurrency(betsProfit + freeSpinsProfit);
-
-        return {
-            monthKey,
-            monthLabel: `${monthNames[monthIndex] ?? String(monthIndex + 1).padStart(2, '0')} ${year}`,
-            profit,
-            isClosed: Boolean(closedMonths[monthKey]),
-        };
-    }, [bets, closedMonths, dateFilter, freeSpins, selectedMonth]);
-
-    // Valores exibidos com possíveis overrides
-    const displayInitialTotal = totalsOverride?.initial ?? summaryStats.totalInitialBankroll;
-    // Se houver override explícito para 'current', obedecer; caso contrário, somar lucro ao inicial exibido
-    const displayCurrentTotal = summaryStats.currentBankroll;
-
-    const openTotalsDialog = () => {
-        setOverrideInitial(displayInitialTotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
-        setOverrideCurrent(displayCurrentTotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
-        setIsTotalsDialogOpen(true);
-    };
-
-    const formatCurrencyInput = (s: string) => {
-        const digits = s.replace(/\D/g, '');
-        if (!digits) return '';
-        const n = Number(digits) / 100;
-        return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-    };
-
-    // Converte string em formatos BR/US para número
-    const parseNumber = (s: string): number | undefined => {
-        if (!s) return undefined;
-        const raw = s.replace(/[^0-9.,]/g, '').trim();
-        if (!raw) return undefined;
-        const hasComma = raw.includes(',');
-        const hasDot = raw.includes('.');
-        if (hasComma) {
-            const normalized = raw.replace(/\./g, '').replace(',', '.');
-            const n = Number(normalized);
-            return isNaN(n) ? undefined : n;
-        }
-        if (hasDot) {
-            const n = Number(raw);
-            return isNaN(n) ? undefined : n;
-        }
-        const digits = raw.replace(/\D/g, '');
-        if (!digits) return undefined;
-        const integerPart = digits.slice(0, Math.max(0, digits.length - 2)) || '0';
-        const decimalPart = digits.slice(-2).padStart(2, '0');
-        const n = Number(`${integerPart}.${decimalPart}`);
-        return isNaN(n) ? undefined : n;
-    };
-
-    const handleSaveTotalsOverride = async () => {
-        if (!user) { toast({ variant: 'destructive', title: 'Erro', description: 'Você precisa estar logado.' }); return; }
-        const initialNum = parseNumber(overrideInitial);
-        const updateData: Record<string, any> = {};
-        updateData['totalsOverride.initial'] = (initialNum !== undefined) ? initialNum : deleteField();
-        updateData['totalsOverride.current'] = deleteField();
-        try {
-            const settingsDocRef = doc(db, 'users', user.uid, 'settings', 'dashboard');
-            await setDoc(settingsDocRef, updateData, { merge: true });
-            if (initialNum === undefined) {
-                setTotalsOverride(null);
-            } else {
-                setTotalsOverride({
-                    initial: initialNum,
-                });
-            }
-            toast({ title: 'Totais atualizados', description: 'Os valores foram ajustados com sucesso.' });
-            setIsTotalsDialogOpen(false);
-        } catch (error) {
-            console.error('Erro ao salvar overrides:', error);
-            toast({ variant: 'destructive', title: 'Erro ao salvar', description: 'Não foi possível salvar os novos valores.' });
-        }
-    };
 
     const monthFilterOptions = useMemo(() => {
         const monthNames = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
@@ -1375,151 +1158,18 @@ export default function BetsPage() {
         return byDay.filter(d => daysToShow.includes(d.day));
     }, [filteredBets, dayFilter]);
 
-    const monthDayStats = useMemo(() => {
-        if (dateFilter !== 'month' && dateFilter !== 'previous_month' && dateFilter !== 'specific_month') return [];
-
-        const base = (dateFilter === 'specific_month' && selectedMonth)
-            ? new Date(`${selectedMonth}-01T00:00:00`)
-            : dateFilter === 'previous_month'
-            ? new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1)
-            : new Date();
-
-        const year = base.getFullYear();
-        const month = base.getMonth();
-        const daysInMonth = endOfMonth(base).getDate();
-
-        const byDay = Array.from({ length: daysInMonth }, (_, i) => ({
-            key: `${year}-${String(month + 1).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`,
-            day: i + 1,
-            label: String(i + 1),
-            profit: 0,
-            totalStaked: 0,
-            betsCount: 0,
-            freeSpinsCount: 0,
-        }));
-
-        const calcProfit = (bet: Bet) => {
-            if (bet.status === 'pending' || bet.status === 'void') return 0;
-            if (bet.realizedProfit !== null && bet.realizedProfit !== undefined) return bet.realizedProfit;
-            if (bet.type === 'single') {
-                const stake = bet.stake ?? 0;
-                const odds = bet.odds ?? 0;
-                if (bet.status === 'won') return (stake * odds) - stake;
-                if (bet.status === 'lost') return -stake;
-                return 0;
-            }
-            if (bet.type === 'surebet' || bet.type === 'pa_surebet') {
-                if (bet.status === 'won') return (bet.guaranteedProfit ?? 0);
-                if (bet.status === 'lost') {
-                    const combinedPaidStake = bet.subBets
-                        ? (bet.subBets.reduce((s, sb) => s + ((sb.isFreebet ? 0 : (sb.stake ?? 0))), 0) ?? 0)
-                        : (bet.totalStake ?? 0);
-                    return -combinedPaidStake;
-                }
-                return 0;
-            }
-            return 0;
-        };
-
-        for (const bet of bets) {
-            const d = new Date(bet.date);
-            if (d.getFullYear() !== year || d.getMonth() !== month) continue;
-            const idx = d.getDate() - 1;
-            const bucket = byDay[idx];
-            if (!bucket) continue;
-
-            bucket.profit += calcProfit(bet);
-
-            if (bet.type === 'single') {
-                bucket.totalStaked += (bet.stake ?? 0);
-            } else if (bet.type === 'surebet' || bet.type === 'pa_surebet') {
-                const combinedPaidStake = bet.subBets
-                    ? (bet.subBets.reduce((s, sb) => s + ((sb.isFreebet ? 0 : (sb.stake ?? 0))), 0) ?? 0)
-                    : (bet.totalStake ?? 0);
-                bucket.totalStaked += combinedPaidStake;
-            }
-
-            bucket.betsCount += 1;
-        }
-
-        for (const fs of freeSpins) {
-            const d = new Date(fs.date);
-            if (d.getFullYear() !== year || d.getMonth() !== month) continue;
-            const idx = d.getDate() - 1;
-            const bucket = byDay[idx];
-            if (!bucket) continue;
-            bucket.profit += (fs.wonAmount ?? 0);
-            bucket.freeSpinsCount += 1;
-        }
-
-        return byDay;
-    }, [bets, freeSpins, dateFilter, selectedMonth]);
-
-    const monthCalendar = useMemo(() => {
-        if (dateFilter !== 'month' && dateFilter !== 'previous_month' && dateFilter !== 'specific_month') return null;
-        if (dateFilter === 'specific_month' && !selectedMonth) return null;
-        if (monthDayStats.length === 0) return null;
-
-        const base = (dateFilter === 'specific_month' && selectedMonth)
-            ? new Date(`${selectedMonth}-01T00:00:00`)
-            : dateFilter === 'previous_month'
-            ? new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1)
-            : new Date();
-
-        const year = base.getFullYear();
-        const month = base.getMonth();
-        const firstDow = new Date(year, month, 1).getDay(); // 0=Dom
-
-        const monthNames = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
-        const title = `${monthNames[month]} ${year}`;
-
-        const cells: Array<(typeof monthDayStats)[number] | null> = [];
-        for (let i = 0; i < firstDow; i += 1) cells.push(null);
-        for (const d of monthDayStats) cells.push(d);
-
-        const totalCells = Math.ceil(cells.length / 7) * 7;
-        while (cells.length < totalCells) cells.push(null);
-
-        return { title, cells };
-    }, [dateFilter, selectedMonth, monthDayStats]);
-
     const dailyMonthResultChart = useMemo(() => {
-        const base = (dateFilter === 'specific_month' && selectedMonth)
+        const now = new Date();
+        const base = (dateFilter === 'specific_month' && /^\d{4}-\d{2}$/.test(selectedMonth))
             ? new Date(`${selectedMonth}-01T00:00:00`)
-            : dateFilter === 'previous_month'
-            ? new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1)
-            : new Date();
-
-        const year = base.getFullYear();
-        const month = base.getMonth();
-        const daysInMonth = endOfMonth(base).getDate();
-        const monthNames = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
-
-        const data = Array.from({ length: daysInMonth }, (_, index) => ({
-            day: index + 1,
-            label: String(index + 1),
-            profit: 0,
-        }));
-
-        for (const bet of bets) {
-            const d = new Date(bet.date);
-            if (d.getFullYear() !== year || d.getMonth() !== month) continue;
-            const bucket = data[d.getDate() - 1];
-            if (!bucket) continue;
-            bucket.profit += calcBetNet(bet);
-        }
-
-        for (const fs of freeSpins) {
-            const d = new Date(fs.date);
-            if (d.getFullYear() !== year || d.getMonth() !== month) continue;
-            const bucket = data[d.getDate() - 1];
-            if (!bucket) continue;
-            bucket.profit += fs.wonAmount ?? 0;
-        }
-
+            : dateFilter === 'previous_month' ? new Date(now.getFullYear(), now.getMonth() - 1, 1) : now;
+        const month = Number.isFinite(base.getTime()) ? base : now;
+        const caption = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(month);
         return {
-            data,
-            monthLabel: `${monthNames[month]} ${year}`,
+            data: buildDailyResults(bets, freeSpins, month, now, calcBetNet),
+            monthLabel: caption[0].toUpperCase() + caption.slice(1),
+            firstWeekday: new Date(month.getFullYear(), month.getMonth(), 1).getDay(),
+            monthKey: format(month, 'yyyy-MM'),
         };
     }, [bets, freeSpins, dateFilter, selectedMonth]);
 
@@ -1653,7 +1303,7 @@ export default function BetsPage() {
         if (Array.isArray(input)) {
             return input.map(v => sanitizeForFirestore(v));
         }
-        if (input && typeof input === 'object' && !(input instanceof Date)) {
+        if (input && typeof input === 'object' && !(input instanceof Date) && !(input instanceof Timestamp)) {
             const out: Record<string, any> = {};
             for (const [k, v] of Object.entries(input)) {
                 const sv = sanitizeForFirestore(v as any);
@@ -1673,11 +1323,13 @@ export default function BetsPage() {
     }
 
     // Finalização rápida: atualiza só status/lucro/cenário, sem abrir o formulário inteiro.
-    const handleQuickResolve = async (update: { status: Bet['status']; realizedProfit?: number | null; outcomeScenario?: Bet['outcomeScenario'] }) => {
+    const handleQuickResolve = async (update: { status: Bet['status']; realizedProfit?: number | null; outcomeScenario?: Bet['outcomeScenario']; houseReturns?: number[] }) => {
         if (!user || !betToResolve) return;
         const partial = sanitizeForFirestore({
             status: update.status,
-            realizedProfit: update.realizedProfit ?? null,
+            realizedProfit: update.houseReturns && update.status !== 'void'
+                ? settledHouseProfit(betToResolve, update.houseReturns) : update.realizedProfit ?? null,
+            ...(update.houseReturns ? { houseReturns: update.houseReturns } : {}),
             ...(update.outcomeScenario ? { outcomeScenario: update.outcomeScenario } : {}),
         });
         try {
@@ -1691,21 +1343,38 @@ export default function BetsPage() {
         }
     };
 
+    const handleSaveForecast = async (value: boolean) => {
+        if (!user || savingForecast) return;
+        setSavingForecast(true);
+        try {
+            await setDoc(doc(db, 'users', user.uid, 'settings', 'dashboard'), { showDailyForecast: value }, { merge: true });
+            setShowForecast(value);
+        } catch (error) {
+            console.error('Error saving forecast preference:', error);
+            toast({ variant: 'destructive', title: 'Não foi possível salvar a preferência.' });
+        } finally {
+            setSavingForecast(false);
+        }
+    };
+
     const handleSaveDailyGoal = async (value: number) => {
         if (!user) return;
         try {
             await setDoc(doc(db, 'users', user.uid, 'settings', 'dashboard'), { dailyProfitGoal: value }, { merge: true });
             setDailyGoal(value);
+            return true;
         } catch (error) {
             console.error('Error saving daily goal:', error);
             toast({ variant: 'destructive', title: 'Erro ao salvar meta', description: 'Não foi possível salvar a meta diária.' });
+            return false;
         }
     };
 
     const handleSaveBet = async (betData: Omit<Bet, 'id'>) => {
          if (!user) { toast({ variant: 'destructive', title: 'Erro', description: 'Você precisa estar logado.' }); return; }
         const isEditing = !!betToEdit;
-        const betToSave = sanitizeForFirestore({ ...betData, date: Timestamp.fromDate(new Date(betData.date)) });
+        const savedFields = { ...betData, bankrollTracked: !isEditing || betToEdit?.bankrollTracked === true };
+        const betToSave = sanitizeForFirestore({ ...savedFields, date: Timestamp.fromDate(new Date(betData.date)) });
         const betsCollectionRef = collection(db, 'users', user.uid, 'bets');
 
         try {
@@ -1713,12 +1382,12 @@ export default function BetsPage() {
                 const betDocRef = doc(betsCollectionRef, betToEdit.id);
                 await setDoc(betDocRef, betToSave, { merge: true });
                 // @ts-ignore
-                setBets(bets.map(b => (b.id === betToEdit.id ? { ...betToSave, id: b.id, date: new Date(betData.date) } as Bet : b)));
+                setBets(prev => prev.map(b => (b.id === betToEdit.id ? { ...b, ...savedFields, date: new Date(betData.date) } : b)));
                 toast({ title: "Aposta Atualizada!", description: `A aposta no evento "${betData.event}" foi atualizada.` });
                 setLastSavedId(betToEdit.id);
             } else {
                 const newDocRef = await addDoc(betsCollectionRef, betToSave);
-                setBets(prev => [{...betData, id: newDocRef.id } as Bet, ...prev].sort((a,b) => new Date(b.date).getTime() - new Date(a.date).getTime()));
+                setBets(prev => [{...savedFields, id: newDocRef.id } as Bet, ...prev].sort((a,b) => new Date(b.date).getTime() - new Date(a.date).getTime()));
                 toast({ title: "Aposta Adicionada!", description: `Sua aposta em "${betData.event}" foi registrada.` });
                 setLastSavedId(newDocRef.id);
             }
@@ -1726,12 +1395,11 @@ export default function BetsPage() {
             await fetchUserData(user.uid);
             // Não mostrar tudo automaticamente após salvar
             setShowAllRaw(false);
+            setIsBetFormOpen(false);
+            setBetToEdit(null);
         } catch (error) {
             console.error("Error saving bet:", error);
             toast({ variant: 'destructive', title: 'Erro ao salvar', description: 'Não foi possível salvar a aposta no banco de dados.' });
-        } finally {
-            setIsBetFormOpen(false);
-            setBetToEdit(null);
         }
     };
 
@@ -1742,7 +1410,7 @@ export default function BetsPage() {
         
         try {
             await deleteDoc(doc(db, "users", user.uid, "bets", betId));
-            setBets(bets.filter(b => b.id !== betId));
+            setBets(prev => prev.filter(b => b.id !== betId));
             setBetToDelete(null);
             toast({ variant: 'destructive', title: "Aposta Excluída!", description: `A aposta em "${bet.event}" foi removida.` });
         } catch (error) {
@@ -1753,317 +1421,49 @@ export default function BetsPage() {
     
     // CRUD Handlers for Bookmakers
     const handleOpenBookmakerForm = (bookmaker: BookmakerType | null = null) => {
+        setIsHouseRegistryOpen(false);
         setBookmakerToEdit(bookmaker);
         setIsBookmakerFormOpen(true);
     };
 
-    const handleSaveBookmaker = async (bookmakerData: Omit<BookmakerType, 'id'>) => {
+    const handleSaveBookmaker = async (bookmakerData: Pick<BookmakerType, 'name' | 'url'>) => {
         if (!user) { toast({ variant: 'destructive', title: 'Erro', description: 'Você precisa estar logado.' }); return; }
-        const isEditing = !!bookmakerToEdit;
         const bookmakersCollectionRef = collection(db, 'users', user.uid, 'bookmakers');
+        const key = normalizedHouse(bookmakerData.name);
+        const existingHouse = bookmakerToEdit;
+        const alreadyActive = bookmakers.some(h => h.directoryActive === true && h.id !== existingHouse?.id && normalizedHouse(h.name) === key);
+        if (!key || alreadyActive) {
+            toast({ variant: 'destructive', title: 'Use um nome de casa válido e único no cadastro atual.' });
+            return;
+        }
+        const isEditing = !!existingHouse;
         const dataToSave = {
-            ...bookmakerData,
-            currentBalance: bookmakerData.currentBalance ?? bookmakerData.initialBankroll ?? 0,
+            ...(!isEditing ? { initialBankroll: 0, currentBalance: 0 } : {}),
+            name: bookmakerData.name,
+            url: bookmakerData.url ?? null,
+            directoryActive: true,
         };
 
         try {
             if (isEditing) {
-                const bookmakerDocRef = doc(bookmakersCollectionRef, bookmakerToEdit.id);
+                const bookmakerDocRef = doc(bookmakersCollectionRef, existingHouse.id);
                 await setDoc(bookmakerDocRef, dataToSave, { merge: true });
-                setBookmakers(bks => bks.map(b => b.id === bookmakerToEdit.id ? { ...b, ...dataToSave } : b));
+                setBookmakers(bks => bks.map(b => b.id === existingHouse.id ? { ...b, ...dataToSave } : b));
                 toast({ title: "Casa Atualizada!", description: `Os dados de "${dataToSave.name}" foram atualizados.` });
             } else {
                 const newDocRef = await addDoc(bookmakersCollectionRef, dataToSave);
-                setBookmakers(bks => [...bks, { ...dataToSave, id: newDocRef.id }]);
+                setBookmakers(bks => [...bks, { initialBankroll: 0, ...dataToSave, id: newDocRef.id }]);
                 toast({ title: "Casa Adicionada!", description: `A casa "${dataToSave.name}" foi registrada.` });
             }
         } catch (error) {
             console.error("Error saving bookmaker:", error);
             toast({ variant: 'destructive', title: 'Erro ao salvar', description: 'Não foi possível salvar a casa de apostas.' });
-        } finally {
-            setIsBookmakerFormOpen(false);
-            setBookmakerToEdit(null);
-        }
-    };
-
-    const handleDeleteBookmaker = async (bookmakerId: string) => {
-         if (!user) { toast({ variant: 'destructive', title: 'Erro', description: 'Você precisa estar logado.' }); return; }
-        const bookmaker = bookmakers.find(b => b.id === bookmakerId);
-        if (!bookmaker) return;
-        
-        // Find bets associated with this bookmaker
-        const associatedBets = bets.filter(bet => {
-            if(bet.type === 'single') return bet.bookmaker === bookmaker.name;
-            if(bet.type === 'surebet' || bet.type === 'pa_surebet') return bet.subBets?.some(sb => sb.bookmaker === bookmaker.name);
-            return false;
-        });
-        
-        // Só bloquear se houver apostas PENDENTES associadas a esta casa
-        const hasPendingAssociatedBets = associatedBets.some(b => b.status === 'pending');
-        if (hasPendingAssociatedBets) {
-            toast({ variant: 'destructive', title: 'Ação Bloqueada', description: 'Não é possível excluir uma casa que possui apostas pendentes.' });
-            setBookmakerToDelete(null);
             return;
         }
-
-        try {
-            await deleteDoc(doc(db, "users", user.uid, "bookmakers", bookmakerId));
-            setBookmakers(bks => bks.filter(b => b.id !== bookmakerId));
-            toast({ variant: 'destructive', title: "Casa Excluída!", description: `A casa "${bookmaker.name}" foi removida.` });
-        } catch (error) {
-             console.error("Error deleting bookmaker:", error);
-             toast({ variant: 'destructive', title: 'Erro ao excluir', description: 'Não foi possível remover a casa do banco de dados.' });
-        } finally {
-            setBookmakerToDelete(null);
-        }
+        setIsBookmakerFormOpen(false);
+        setBookmakerToEdit(null);
     };
 
-    const handleResetBookmakerBankrolls = async () => {
-        if (!user) { toast({ variant: 'destructive', title: 'Erro', description: 'Você precisa estar logado.' }); return; }
-        setIsRecreatingBookmakers(true);
-        try {
-            const bookmakersCollectionRef = collection(db, 'users', user.uid, 'bookmakers');
-            const existingSnapshot = await getDocs(bookmakersCollectionRef);
-            const resetAt = new Date();
-
-            if (existingSnapshot.empty) {
-                toast({ title: 'Nenhuma casa encontrada', description: 'Nao ha bancas para zerar.' });
-                return;
-            }
-
-            const backupRef = doc(collection(db, 'users', user.uid, 'bookmakerBackups'));
-            await setDoc(backupRef, {
-                type: 'bankroll-reset',
-                createdAt: Timestamp.fromDate(resetAt),
-                bookmakers: existingSnapshot.docs.map(docSnap => ({
-                    id: docSnap.id,
-                    ...docSnap.data(),
-                })),
-            });
-            const MAX_BATCH = 450;
-            let batch = writeBatch(db);
-            let ops = 0;
-
-            for (const docSnap of existingSnapshot.docs) {
-                batch.set(docSnap.ref, {
-                    currentBalance: 0,
-                    bankrollResetAt: Timestamp.fromDate(resetAt),
-                    lastBackupId: backupRef.id,
-                }, { merge: true });
-                ops += 1;
-                if (ops >= MAX_BATCH) {
-                    await batch.commit();
-                    batch = writeBatch(db);
-                    ops = 0;
-                }
-            }
-
-            if (ops > 0) {
-                await batch.commit();
-            }
-            await fetchUserData(user.uid);
-            toast({ title: 'Bancas zeradas', description: 'Backup criado antes do reset. As apostas nao foram alteradas.' });
-        } catch (error) {
-            console.error('Error resetting bookmaker bankrolls:', error);
-            toast({ variant: 'destructive', title: 'Erro ao zerar bancas', description: 'Não foi possível zerar as bancas das casas.' });
-        } finally {
-            setIsRecreatingBookmakers(false);
-            setIsRecreateBookmakersOpen(false);
-        }
-    };
-
-    const handleApplyBankrollReport = useCallback(async () => {
-        if (!user) { toast({ variant: 'destructive', title: 'Erro', description: 'Voce precisa estar logado.' }); return; }
-        setIsApplyingBankrollReport(true);
-
-        try {
-            const bookmakersCollectionRef = collection(db, 'users', user.uid, 'bookmakers');
-            const existingSnapshot = await getDocs(bookmakersCollectionRef);
-            const appliedAt = new Date();
-
-            const backupRef = doc(collection(db, 'users', user.uid, 'bookmakerBackups'));
-            await setDoc(backupRef, {
-                type: 'bankroll-report-apply',
-                source: 'relatorio_bancas2.pdf',
-                createdAt: Timestamp.fromDate(appliedAt),
-                expectedTotal: BANKROLL_REPORT_TOTAL,
-                reportValues: BANKROLL_REPORT_VALUES.map(({ name, currentBalance }) => ({ name, currentBalance })),
-                bookmakers: existingSnapshot.docs.map(docSnap => ({
-                    id: docSnap.id,
-                    ...docSnap.data(),
-                })),
-            });
-
-            const existingByName = new Map<string, typeof existingSnapshot.docs[number]>();
-            existingSnapshot.docs.forEach((docSnap) => {
-                const data = docSnap.data() as BookmakerType;
-                existingByName.set(normalizeBookmakerName(data.name), docSnap);
-            });
-
-            const MAX_BATCH = 450;
-            let batch = writeBatch(db);
-            let ops = 0;
-            let created = 0;
-            let updated = 0;
-
-            const commitIfNeeded = async () => {
-                if (ops >= MAX_BATCH) {
-                    await batch.commit();
-                    batch = writeBatch(db);
-                    ops = 0;
-                }
-            };
-
-            for (const item of BANKROLL_REPORT_VALUES) {
-                const lookupKeys = [normalizeBookmakerName(item.name), ...(item.aliases ?? [])];
-                const existingDoc = lookupKeys.map(key => existingByName.get(key)).find(Boolean);
-
-                if (existingDoc) {
-                    batch.set(existingDoc.ref, {
-                        currentBalance: item.currentBalance,
-                        bankrollReportAppliedAt: Timestamp.fromDate(appliedAt),
-                        lastBackupId: backupRef.id,
-                    }, { merge: true });
-                    updated += 1;
-                } else {
-                    const newRef = doc(bookmakersCollectionRef);
-                    batch.set(newRef, {
-                        name: item.name,
-                        initialBankroll: 0,
-                        currentBalance: item.currentBalance,
-                        bankrollReportAppliedAt: Timestamp.fromDate(appliedAt),
-                        lastBackupId: backupRef.id,
-                    });
-                    created += 1;
-                    existingByName.set(normalizeBookmakerName(item.name), {
-                        id: newRef.id,
-                        ref: newRef,
-                        data: () => ({ name: item.name, initialBankroll: 0, currentBalance: item.currentBalance }),
-                    } as any);
-                }
-
-                ops += 1;
-                await commitIfNeeded();
-            }
-
-            if (ops > 0) {
-                await batch.commit();
-            }
-
-            await setDoc(doc(db, 'users', user.uid, 'settings', 'dashboard'), {
-                'totalsOverride.current': deleteField(),
-                bankrollReportAppliedAt: Timestamp.fromDate(appliedAt),
-                bankrollReportSource: 'relatorio_bancas2.pdf',
-                bankrollReportExpectedTotal: BANKROLL_REPORT_TOTAL,
-            }, { merge: true });
-
-            setBankrollReportApplied(true);
-            setTotalsOverride(prev => prev ? { initial: prev.initial } : null);
-            await fetchUserData(user.uid);
-
-            toast({
-                title: 'Relatorio aplicado',
-                description: `${updated} casas atualizadas, ${created} casas criadas. Banca atual: ${BANKROLL_REPORT_TOTAL.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}.`,
-            });
-        } catch (error) {
-            console.error('Error applying bankroll report:', error);
-            toast({ variant: 'destructive', title: 'Erro ao aplicar relatorio', description: 'Nao foi possivel atualizar as bancas das casas.' });
-        } finally {
-            setIsApplyingBankrollReport(false);
-            setIsApplyBankrollReportOpen(false);
-        }
-    }, [fetchUserData, toast, user]);
-
-    const handleCloseMonthBankroll = async () => {
-        if (!user) { toast({ variant: 'destructive', title: 'Erro', description: 'Voce precisa estar logado.' }); return; }
-        setIsClosingMonth(true);
-
-        try {
-            const settingsRef = doc(db, 'users', user.uid, 'settings', 'dashboard');
-            const settingsSnap = await getDoc(settingsRef);
-            const savedClosedMonths = (settingsSnap.exists() ? (settingsSnap.data() as any)?.closedMonths : {}) ?? {};
-
-            if (savedClosedMonths[closeMonthSummary.monthKey]) {
-                setClosedMonths(savedClosedMonths as Record<string, ClosedMonthRecord>);
-                toast({
-                    variant: 'destructive',
-                    title: 'Mes ja fechado',
-                    description: `${closeMonthSummary.monthLabel} ja foi acrescentado na banca.`,
-                });
-                return;
-            }
-
-            const bookmakersCollectionRef = collection(db, 'users', user.uid, 'bookmakers');
-            const existingSnapshot = await getDocs(bookmakersCollectionRef);
-            const closedAt = new Date();
-            const backupRef = doc(collection(db, 'users', user.uid, 'bookmakerBackups'));
-            const bancoDoc = existingSnapshot.docs.find((docSnap) => {
-                const data = docSnap.data() as BookmakerType;
-                return normalizeBookmakerName(data.name) === 'BANCO';
-            });
-            const bancoData = bancoDoc?.data() as BookmakerType | undefined;
-            const targetBefore = bancoData ? (bancoData.currentBalance ?? bancoData.initialBankroll ?? 0) : 0;
-            const targetAfter = roundCurrency(targetBefore + closeMonthSummary.profit);
-
-            await setDoc(backupRef, {
-                type: 'month-close',
-                monthKey: closeMonthSummary.monthKey,
-                monthLabel: closeMonthSummary.monthLabel,
-                profit: closeMonthSummary.profit,
-                targetBookmakerName: 'BANCO',
-                targetBefore,
-                targetAfter,
-                createdAt: Timestamp.fromDate(closedAt),
-                bookmakers: existingSnapshot.docs.map(docSnap => ({
-                    id: docSnap.id,
-                    ...docSnap.data(),
-                })),
-            });
-
-            const batch = writeBatch(db);
-            const targetRef = bancoDoc?.ref ?? doc(bookmakersCollectionRef);
-            batch.set(targetRef, {
-                name: bancoData?.name ?? 'BANCO',
-                initialBankroll: bancoData?.initialBankroll ?? 0,
-                currentBalance: targetAfter,
-                monthClosedAt: Timestamp.fromDate(closedAt),
-                lastClosedMonth: closeMonthSummary.monthKey,
-                lastBackupId: backupRef.id,
-            }, { merge: true });
-
-            const monthRecord: ClosedMonthRecord = {
-                profit: closeMonthSummary.profit,
-                targetBookmakerName: 'BANCO',
-                targetBefore,
-                targetAfter,
-                backupId: backupRef.id,
-                closedAt: Timestamp.fromDate(closedAt),
-            };
-
-            batch.set(settingsRef, {
-                closedMonths: {
-                    [closeMonthSummary.monthKey]: monthRecord,
-                },
-            }, { merge: true });
-
-            await batch.commit();
-            setClosedMonths(prev => ({ ...prev, [closeMonthSummary.monthKey]: monthRecord }));
-            await fetchUserData(user.uid);
-
-            toast({
-                title: 'Mes fechado',
-                description: `${closeMonthSummary.monthLabel}: ${closeMonthSummary.profit.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} acrescentado ao BANCO.`,
-            });
-        } catch (error) {
-            console.error('Error closing month bankroll:', error);
-            toast({ variant: 'destructive', title: 'Erro ao fechar mes', description: 'Nao foi possivel acrescentar o resultado do mes na banca.' });
-        } finally {
-            setIsClosingMonth(false);
-            setIsCloseMonthOpen(false);
-        }
-    };
-
-    // Export handler
     const handleExport = () => {
         setIsExporting(true);
         try {
@@ -2098,26 +1498,11 @@ export default function BetsPage() {
                 };
             });
 
-            // 2. Prepare Bookmakers Data
-            const bookmakersExportData = bookmakers.map(bk => {
-                const currentBalance = bk.currentBalance ?? bk.initialBankroll ?? 0;
-                const profit = currentBalance - (bk.initialBankroll ?? 0);
-
-                return {
-                    'Casa de Apostas': bk.name,
-                    'Banca Inicial': bk.initialBankroll,
-                    'Lucro/Prejuízo na Casa': profit,
-                    'Saldo Atual': currentBalance,
-                };
-            });
-
             // 3. Create Worksheets
             const wb = XLSX.utils.book_new();
             const wsBets = XLSX.utils.json_to_sheet(betsExportData);
-            const wsBookmakers = XLSX.utils.json_to_sheet(bookmakersExportData);
 
             XLSX.utils.book_append_sheet(wb, wsBets, 'Apostas');
-            XLSX.utils.book_append_sheet(wb, wsBookmakers, 'Resumo das Bancas');
 
             // 4. Download the file
             XLSX.writeFile(wb, `BetWise_Dashboard_Export_${new Date().toISOString().split('T')[0]}.xlsx`);
@@ -2157,6 +1542,7 @@ export default function BetsPage() {
                     <p className="mt-2 text-muted-foreground">
                         Você precisa estar autenticado para acessar o painel.
                     </p>
+                    <Button asChild className="mt-5"><Link href="/login">Entrar no BetWise</Link></Button>
                 </CardContent>
             </Card>
           </div>
@@ -2165,10 +1551,15 @@ export default function BetsPage() {
 
 
     const renderBetList = () => {
-        const list = showAllRaw ? bets : filteredBets;
+        const query = historyQuery.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        const list = (showAllRaw ? bets : filteredBets).filter(bet => {
+            const labels = recordedLegs(bet).flatMap(leg => [leg.bookmaker, bookmakers.find(h => h.id === leg.bookmakerId)?.name]);
+            return [bet.event, bet.sport, bet.betType, ...labels].filter(Boolean).join(' ')
+                .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(query);
+        });
         if (list.length > 0) {
             return (
-                 <div className="grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                 <div className={historyLayout === 'list' ? "grid gap-3" : "grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2 xl:grid-cols-3"}>
                     {list.map(bet => (
                         <BetCard 
                             key={bet.id} 
@@ -2183,9 +1574,9 @@ export default function BetsPage() {
         }
         
         return (
-            <div className="text-center py-12 bg-muted rounded-lg col-span-full sm:py-20">
-                <h3 className="text-xl font-bold sm:text-2xl">Nenhuma Aposta Encontrada</h3>
-                <p className="text-muted-foreground mt-2 mb-6">Não há apostas com este status. Adicione uma nova aposta ou mude o filtro.</p>
+            <div className="col-span-full rounded-xl border border-dashed bg-card px-4 py-12 text-center sm:py-16">
+                <h3 className="text-xl font-bold sm:text-2xl">Nenhum registro neste recorte</h3>
+                <p className="text-muted-foreground mt-2 mb-6">Mude os filtros para ver outros registros ou registre uma aposta já feita.</p>
                 <Button size="lg" onClick={() => handleOpenBetForm()}>
                     <PlusCircle className="mr-2"/>
                     Adicionar Aposta
@@ -2196,60 +1587,74 @@ export default function BetsPage() {
 
     return (
         <>
-            <div className="flex flex-col gap-3 mb-6 md:mb-8 md:flex-row md:items-center md:justify-between md:gap-4">
-                <div className="max-w-2xl">
-                    <h2 className="text-2xl font-bold mb-1 flex items-center gap-2 md:text-3xl">
-                        <BarChart className="w-6 h-6 text-primary md:w-8 md:h-8" />
-                        Painel de Controle
-                    </h2>
-                    <p className="text-sm text-muted-foreground md:text-base">
-                        Gerencie suas apostas, analise riscos e acompanhe seus resultados.
+            <section className="betwise-hero mb-7 rounded-2xl border p-5 sm:p-7 xl:flex xl:items-end xl:justify-between xl:gap-8" aria-labelledby="overview-title">
+                <div className="min-w-0">
+                    <p className="betwise-eyebrow">Diário de apostas</p>
+                    <h1 id="overview-title" className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Visão geral</h1>
+                    <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
+                        Acompanhe seus registros e o resultado do mês.
                     </p>
                 </div>
-                <div className='grid w-full grid-cols-1 gap-2 sm:grid-cols-2 md:flex md:w-auto md:items-center md:gap-4'>
-                     <Button size="lg" onClick={handleExport} variant="outline" disabled={isExporting} className="w-full md:w-auto">
-                        {isExporting ? <Loader2 className="animate-spin mr-2" /> : <FileDown className="mr-2"/>}
-                        {isExporting ? 'Exportando...' : 'Exportar para Excel'}
+                <div className="mt-5 grid gap-2 min-[420px]:grid-cols-2 xl:mt-0 xl:flex">
+                    <Button size="lg" onClick={() => handleOpenBetForm()}>
+                        <PlusCircle aria-hidden="true" />
+                        Registrar aposta
                     </Button>
-                    <Button size="lg" onClick={() => handleOpenBetForm()} className="w-full md:w-auto">
-                        <PlusCircle className="mr-2"/>
-                        Adicionar Aposta
+                    <Button size="lg" variant="outline" onClick={() => setIsHouseRegistryOpen(true)}>
+                        <Building aria-hidden="true" /> Cadastro de casas
+                    </Button>
+                    <Button size="lg" onClick={handleExport} variant="outline" disabled={isExporting}>
+                        {isExporting ? <Loader2 aria-hidden="true" className="animate-spin" /> : <FileDown aria-hidden="true" />}
+                        {isExporting ? 'Exportando…' : 'Exportar Excel'}
                     </Button>
                 </div>
-            </div>
+            </section>
 
-            <div className="mb-6 md:mb-8">
-                <DailyGoalCard goal={dailyGoal} todayProfit={todayProfit} onSaveGoal={handleSaveDailyGoal} />
-            </div>
+            <nav aria-label="Nesta página" className="mb-7 flex flex-wrap items-center gap-2 text-sm">
+                <span className="pr-1 text-xs font-medium text-muted-foreground">Nesta página</span>
+                {[
+                    ['resumo', 'Resumo'],
+                    ['desempenho', 'Desempenho'],
+                    ['filtros', 'Filtros'],
+                    ['historico', 'Histórico'],
+                ].map(([id, label]) => (
+                    <a key={id} href={`#${id}`} className="inline-flex min-h-9 items-center rounded-full border bg-card px-3 font-medium transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        {label}
+                    </a>
+                ))}
+            </nav>
 
-             <div className="mb-8">
+             <section id="resumo" className="mb-8 scroll-mt-24" aria-labelledby="banca-title">
                  <div className="flex flex-col md:flex-row items-start md:items-center justify-between mb-4 gap-4">
-                     <h3 className="text-2xl font-bold flex items-center gap-2">
+                     <h2 id="banca-title" className="flex items-center gap-2 text-xl font-semibold tracking-tight sm:text-2xl">
                         <Wallet className="w-7 h-7 text-primary" />
                         Resumo Geral
-                     </h3>
-                     <div className="flex flex-wrap gap-2">
-                        <Button variant="default" size="sm" onClick={() => setIsCloseMonthOpen(true)} disabled={isClosingMonth}>
-                            {isClosingMonth ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Calendar className="w-4 h-4 mr-2" />}
-                            Fechar Mes
-                        </Button>
-                        <Button variant="outline" size="sm" onClick={() => setHideCurrentBalances(value => !value)}>
-                            {hideCurrentBalances ? <Eye className="w-4 h-4 mr-2" /> : <EyeOff className="w-4 h-4 mr-2" />}
-                            {hideCurrentBalances ? 'Mostrar saldos' : 'Ocultar saldos'}
-                        </Button>
-                        <Button variant="outline" size="sm" onClick={openTotalsDialog}>
-                            <Pencil className="w-4 h-4 mr-2" /> Editar Totais
-                        </Button>
-                     </div>
+                     </h2>
                 </div>
-                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                    <SummaryCard title="Banca Inicial Total" value={displayInitialTotal} icon={Landmark} isCurrency />
-                    <SummaryCard title="Banca Atual Total" value={hideCurrentBalances ? "R$ •••••" : displayCurrentTotal} icon={Wallet} isCurrency />
-                    <SummaryCard title="Lucro do Mês Atual" value={monthlyProfitSummary.currentMonthProfit} icon={monthlyProfitSummary.currentMonthProfit >= 0 ? TrendingUp : TrendingDown} isCurrency valueClassName={monthlyProfitSummary.currentMonthProfit >= 0 ? "text-green-500" : "text-destructive"} />
-                    <SummaryCard title={`Lucro/Prejuízo Mês Anterior (${monthlyProfitSummary.prevMonthLabel})`} value={monthlyProfitSummary.prevMonthProfit} icon={monthlyProfitSummary.prevMonthProfit >= 0 ? TrendingUp : TrendingDown} isCurrency valueClassName={monthlyProfitSummary.prevMonthProfit >= 0 ? "text-green-500" : "text-destructive"} />
+                 <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
+                    <SummaryCard title="Lucro do Mês Atual" value={monthlyProfitSummary.currentMonthProfit} icon={monthlyProfitSummary.currentMonthProfit >= 0 ? TrendingUp : TrendingDown} isCurrency valueClassName={monthlyProfitSummary.currentMonthProfit >= 0 ? "text-emerald-300" : "text-rose-300"} />
+                    <SummaryCard title={`Lucro/Prejuízo Mês Anterior (${monthlyProfitSummary.prevMonthLabel})`} value={monthlyProfitSummary.prevMonthProfit} icon={monthlyProfitSummary.prevMonthProfit >= 0 ? TrendingUp : TrendingDown} isCurrency valueClassName={monthlyProfitSummary.prevMonthProfit >= 0 ? "text-emerald-300" : "text-rose-300"} />
                     <SummaryCard title="Total de Apostas" value={bets.length} icon={Landmark} />
                 </div>
+            </section>
+
+            <div className="mb-6 md:mb-8">
+                <DailyGoalCard goal={dailyGoal} todayProfit={todayProfit} todayForecast={todayForecast} onSaveGoal={handleSaveDailyGoal} />
             </div>
+
+            <section id="desempenho" className="mb-8 scroll-mt-24" aria-labelledby="performance-title">
+                <h2 id="performance-title" className="mb-4 text-xl font-semibold tracking-tight sm:text-2xl">Desempenho</h2>
+                <div className="grid min-w-0 gap-4">
+                    <DailyMonthResultChart {...dailyMonthResultChart} isLoading={isLoading}
+                        showForecast={showForecast} onForecastChange={handleSaveForecast} savingForecast={savingForecast}
+                        onMonthShift={direction => {
+                            const [year, month] = dailyMonthResultChart.monthKey.split('-').map(Number);
+                            setSelectedMonth(format(new Date(year, month - 1 + direction, 1), 'yyyy-MM'));
+                            setDateFilter('specific_month');
+                        }} />
+                    <div className="h-[340px] min-w-0"><BetStatusChart data={bets} isLoading={isLoading} /></div>
+                </div>
+            </section>
 
             <div className="mb-8">
                 <div className="flex flex-col md:flex-row items-start md:items-center justify-between mb-4 gap-4">
@@ -2277,7 +1682,7 @@ export default function BetsPage() {
                                         </div>
                                         <div className="flex items-center justify-between sm:justify-end gap-4">
                                             <div className="text-sm text-muted-foreground">{row.betsCount} apostas</div>
-                                            <div className={row.profit >= 0 ? "font-bold text-green-500" : "font-bold text-destructive"}>
+                                            <div className={row.profit >= 0 ? "font-bold text-emerald-300" : "font-bold text-rose-300"}>
                                                 {row.profit.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                                             </div>
                                         </div>
@@ -2291,65 +1696,6 @@ export default function BetsPage() {
                 </Card>
             </div>
 
-             <div className="mb-8">
-                 <div className="flex flex-col md:flex-row items-start md:items-center justify-between mb-4 gap-4">
-                     <h3 className="text-2xl font-bold flex items-center gap-2">
-                        <Building className="w-7 h-7 text-primary" />
-                        Bancas por Casa
-                    </h3>
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                        <Button onClick={() => setIsApplyBankrollReportOpen(true)} variant="default" disabled={isApplyingBankrollReport}>
-                            {isApplyingBankrollReport ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Wallet className="mr-2 h-4 w-4" />}
-                            Aplicar Relatorio
-                        </Button>
-                        <Button onClick={() => setIsRecreateBookmakersOpen(true)} variant="destructive">
-                            {isRecreatingBookmakers ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                            Zerar Bancas
-                        </Button>
-                        <Button onClick={() => handleOpenBookmakerForm()} variant="outline">
-                            <PlusCircle className="mr-2"/> Adicionar Casa
-                        </Button>
-                    </div>
-                </div>
-                {bookmakers.length > 0 ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                        {bookmakers.map(bk => (
-                             <BookmakerCard 
-                                key={bk.id} 
-                                bookmaker={bk}
-                                bets={bets}
-                                freeSpins={freeSpins}
-                                hideCurrentBalance={hideCurrentBalances}
-                                onEdit={() => handleOpenBookmakerForm(bk)}
-                                onDelete={() => setBookmakerToDelete(bk)}
-                            />
-                        ))}
-                    </div>
-                ) : (
-                     <div className="text-center py-10 bg-muted rounded-lg col-span-full">
-                        <h3 className="text-xl font-bold">Nenhuma Casa de Apostas Cadastrada</h3>
-                        <p className="text-muted-foreground mt-2 mb-6">Adicione uma casa para começar a gerenciar suas bancas separadamente.</p>
-                        <Button onClick={() => handleOpenBookmakerForm()}>
-                            <PlusCircle className="mr-2"/>
-                            Adicionar Casa de Apostas
-                        </Button>
-                    </div>
-                )}
-            </div>
-
-             <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 mb-8">
-                <div className="lg:col-span-3 h-[240px] md:h-[360px]">
-                    <DailyMonthResultChart
-                        data={dailyMonthResultChart.data}
-                        monthLabel={dailyMonthResultChart.monthLabel}
-                        isLoading={isLoading}
-                    />
-                </div>
-                <div className="lg:col-span-2 h-[240px] md:h-[360px]">
-                    <BetStatusChart data={bets} isLoading={isLoading}/>
-                </div>
-             </div>
-             
              {/* Filtered Statistics */}
             {(dateFilter !== 'all' || profitFilter !== 'all' || dayFilter.length > 0) && (
                 <div className="mb-6">
@@ -2368,14 +1714,14 @@ export default function BetsPage() {
                             value={filteredStats.profit}
                             icon={filteredStats.profit >= 0 ? TrendingUp : TrendingDown}
                             isCurrency
-                            valueClassName={filteredStats.profit >= 0 ? "text-green-500" : "text-destructive"}
+                            valueClassName={filteredStats.profit >= 0 ? "text-emerald-300" : "text-rose-300"}
                         />
                         <SummaryCard
                             title="Taxa de Acerto"
                             value={filteredStats.winRate}
                             icon={BarChart}
                             isPercentage
-                            valueClassName={filteredStats.winRate >= 50 ? "text-green-500" : "text-destructive"}
+                            valueClassName={filteredStats.winRate >= 50 ? "text-emerald-300" : "text-rose-300"}
                         />
                         <SummaryCard
                             title="Ganhas/Perdidas"
@@ -2387,7 +1733,7 @@ export default function BetsPage() {
                             value={filteredStats.lossAmount}
                             icon={TrendingDown}
                             isCurrency
-                            valueClassName={filteredStats.lossAmount > 0 ? "text-destructive" : ""}
+                            valueClassName={filteredStats.lossAmount > 0 ? "text-rose-300" : ""}
                         />
                         <SummaryCard
                             title="Valor Apostado"
@@ -2400,21 +1746,21 @@ export default function BetsPage() {
                             value={filteredStats.potentialGain}
                             icon={TrendingUp}
                             isCurrency
-                            valueClassName={filteredStats.potentialGain >= 0 ? "text-green-500" : "text-destructive"}
+                            valueClassName={filteredStats.potentialGain >= 0 ? "text-emerald-300" : "text-rose-300"}
                         />
                         <SummaryCard
                             title="Retorno Realizado"
                             value={filteredStats.potentialPayout}
                             icon={Wallet}
                             isCurrency
-                            valueClassName={filteredStats.potentialPayout >= 0 ? "text-green-500" : "text-destructive"}
+                            valueClassName={filteredStats.potentialPayout >= 0 ? "text-emerald-300" : "text-rose-300"}
                         />
                         <SummaryCard
                             title="Saldo Final (Despesas x Ganhos)"
                             value={filteredStats.finalBalance}
                             icon={Calculator}
                             isCurrency
-                            valueClassName={filteredStats.finalBalance >= 0 ? "text-green-500" : "text-destructive"}
+                            valueClassName={filteredStats.finalBalance >= 0 ? "text-emerald-300" : "text-rose-300"}
                         />
                     </div>
                 </div>
@@ -2427,11 +1773,11 @@ export default function BetsPage() {
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-4 mb-4">
                     <SummaryCard title="Aumentadas" value={boostedBetStats.count} icon={Zap} />
-                    <SummaryCard title="Saldo das Aumentadas" value={boostedBetStats.totalNet} icon={boostedBetStats.totalNet >= 0 ? TrendingUp : TrendingDown} isCurrency valueClassName={boostedBetStats.totalNet >= 0 ? "text-green-500" : "text-destructive"} />
-                    <SummaryCard title="Lucro das Aumentadas" value={boostedBetStats.totalProfit} icon={TrendingUp} isCurrency valueClassName={boostedBetStats.totalProfit >= 0 ? "text-green-500" : "text-destructive"} />
-                    <SummaryCard title="Perdas das Aumentadas" value={boostedBetStats.totalLoss} icon={TrendingDown} isCurrency valueClassName={boostedBetStats.totalLoss > 0 ? "text-destructive" : ""} />
+                    <SummaryCard title="Saldo das Aumentadas" value={boostedBetStats.totalNet} icon={boostedBetStats.totalNet >= 0 ? TrendingUp : TrendingDown} isCurrency valueClassName={boostedBetStats.totalNet >= 0 ? "text-emerald-300" : "text-rose-300"} />
+                    <SummaryCard title="Lucro das Aumentadas" value={boostedBetStats.totalProfit} icon={TrendingUp} isCurrency valueClassName={boostedBetStats.totalProfit >= 0 ? "text-emerald-300" : "text-rose-300"} />
+                    <SummaryCard title="Perdas das Aumentadas" value={boostedBetStats.totalLoss} icon={TrendingDown} isCurrency valueClassName={boostedBetStats.totalLoss > 0 ? "text-rose-300" : ""} />
                     <SummaryCard title="Apostado em Aumentadas" value={boostedBetStats.totalStaked} icon={Wallet} isCurrency />
-                    <SummaryCard title="ROI das Aumentadas" value={boostedBetStats.roi} icon={BarChart} isPercentage valueClassName={boostedBetStats.roi >= 0 ? "text-green-500" : "text-destructive"} />
+                    <SummaryCard title="ROI das Aumentadas" value={boostedBetStats.roi} icon={BarChart} isPercentage valueClassName={boostedBetStats.roi >= 0 ? "text-emerald-300" : "text-rose-300"} />
                 </div>
                 <Card>
                     <CardHeader>
@@ -2452,7 +1798,7 @@ export default function BetsPage() {
                                             </div>
                                             <div className="flex items-center justify-between sm:justify-end gap-4">
                                                 <div className="text-sm text-muted-foreground">{betStatusLabels[bet.status]}</div>
-                                                <div className={net >= 0 ? "font-bold text-green-500" : "font-bold text-destructive"}>
+                                                <div className={net >= 0 ? "font-bold text-emerald-300" : "font-bold text-rose-300"}>
                                                     {net.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                                                 </div>
                                             </div>
@@ -2488,20 +1834,20 @@ export default function BetsPage() {
                                         </div>
                                         <div>
                                             <div className="text-xs text-muted-foreground">Ganho Realizado</div>
-                                            <div className={`text-sm font-semibold ${d.potentialGain >= 0 ? 'text-green-500' : 'text-destructive'}`}>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.potentialGain)}</div>
+                                            <div className={`text-sm font-semibold ${d.potentialGain >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.potentialGain)}</div>
                                         </div>
                                     </div>
                                     <div className="mt-2">
                                         <div className="text-xs text-muted-foreground">Retorno Realizado</div>
-                                        <div className={`text-sm font-semibold ${d.potentialPayout >= 0 ? 'text-green-500' : 'text-destructive'}`}>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.potentialPayout)}</div>
+                                        <div className={`text-sm font-semibold ${d.potentialPayout >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.potentialPayout)}</div>
                                     </div>
                                     <div className="mt-2">
                                         <div className="text-xs text-muted-foreground">Perdas</div>
-                                        <div className="text-destructive text-sm font-semibold">{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.lossAmount)}</div>
+                                        <div className="text-rose-300 text-sm font-semibold">{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.lossAmount)}</div>
                                     </div>
                                     <div className="mt-2">
                                         <div className="text-xs text-muted-foreground">Saldo Final</div>
-                                        <div className={`text-sm font-semibold ${d.finalBalance >= 0 ? 'text-green-500' : 'text-destructive'}`}>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.finalBalance)}</div>
+                                        <div className={`text-sm font-semibold ${d.finalBalance >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.finalBalance)}</div>
                                     </div>
                                     {d.noPaBets.length > 0 && (
                                         <div className="mt-3 pt-3 border-t border-orange-500/20">
@@ -2521,62 +1867,6 @@ export default function BetsPage() {
                                 </CardContent>
                             </Card>
                         ))}
-                    </div>
-                </div>
-            )}
-
-            {monthCalendar && (
-                <div className="mb-6">
-                    <h3 className="text-xl font-semibold mb-2 flex items-center gap-2">
-                        <Calendar className="h-5 w-5" />
-                        Calendário do Mês
-                    </h3>
-                    <div className="text-sm text-muted-foreground">{monthCalendar.title}</div>
-
-                    <div className="mt-4 overflow-x-auto rounded-lg border bg-background">
-                        <div className="grid grid-cols-7 min-w-[980px]">
-                            {['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map((w) => (
-                                <div key={w} className="px-3 py-2 text-center text-sm font-semibold bg-muted/70 border-b">
-                                    {w}
-                                </div>
-                            ))}
-
-                            {monthCalendar.cells.map((d, idx) => {
-                                if (!d) {
-                                    return <div key={`empty-${idx}`} className="min-h-[120px] border-b border-r last:border-r-0 bg-muted/20" />;
-                                }
-
-                                const profitClass = d.profit >= 0 ? 'text-green-500' : 'text-destructive';
-                                const bgClass = d.profit >= 0 ? 'bg-green-500/5' : 'bg-destructive/5';
-
-                                return (
-                                    <div key={d.key} className={`min-h-[120px] border-b border-r last:border-r-0 p-3 ${bgClass}`}>
-                                        <div className="flex items-start justify-between">
-                                            <div className="text-sm font-semibold">Dia {d.day}</div>
-                                            <div className="text-xs text-muted-foreground">{d.betsCount} apostas</div>
-                                        </div>
-                                        <div className="mt-3">
-                                            <div className="text-xs text-muted-foreground">Lucro/Prejuízo</div>
-                                            <div className={`text-lg font-bold ${profitClass}`}>
-                                                {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.profit)}
-                                            </div>
-                                        </div>
-                                        <div className="mt-3 grid grid-cols-2 gap-2">
-                                            <div>
-                                                <div className="text-xs text-muted-foreground">Apostado</div>
-                                                <div className="text-sm font-semibold">
-                                                    {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.totalStaked)}
-                                                </div>
-                                            </div>
-                                            <div className="text-right">
-                                                <div className="text-xs text-muted-foreground">Free spins</div>
-                                                <div className="text-sm font-semibold">{d.freeSpinsCount}</div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
                     </div>
                 </div>
             )}
@@ -2605,12 +1895,12 @@ export default function BetsPage() {
                                         </div>
                                         <div>
                                             <div className="text-xs text-muted-foreground">Perdas</div>
-                                            <div className="text-sm font-semibold text-destructive">{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(m.lossAmount)}</div>
+                                            <div className="text-sm font-semibold text-rose-300">{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(m.lossAmount)}</div>
                                         </div>
                                     </div>
                                     <div className="mt-2">
                                         <div className="text-xs text-muted-foreground">Saldo Final</div>
-                                        <div className={`text-sm font-semibold ${m.finalBalance >= 0 ? 'text-green-500' : 'text-destructive'}`}>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(m.finalBalance)}</div>
+                                        <div className={`text-sm font-semibold ${m.finalBalance >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(m.finalBalance)}</div>
                                     </div>
                                     <div className="mt-2 text-xs text-muted-foreground">Apostas no mês: {m.count}</div>
                                 </CardContent>
@@ -2621,7 +1911,7 @@ export default function BetsPage() {
             )}
 
              {/* Filters Section */}
-             <div className="mb-6">
+             <div id="filtros" className="mb-6 scroll-mt-24">
                 <h3 className="text-lg font-semibold mb-3 flex items-center gap-2 md:text-xl md:mb-4">
                     <Filter className="h-5 w-5" />
                     Filtros
@@ -2820,7 +2110,7 @@ export default function BetsPage() {
                             <Label htmlFor="show-all-raw" className="text-xs">Mostrar tudo (ignorar filtros)</Label>
                         </div>
                         <div className="text-xs text-muted-foreground">
-                            {showAllRaw ? bets.length : filteredStats.totalBets} de {summaryStats.totalBets} apostas
+                            {showAllRaw ? bets.length : filteredStats.totalBets} de {bets.length} apostas
                         </div>
                     </div>
                 </div>
@@ -2833,11 +2123,11 @@ export default function BetsPage() {
                 </h3>
                 <div className="grid grid-cols-1 gap-3 mb-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
                     <SummaryCard title="Aumentadas" value={boostedBetStats.count} icon={Zap} />
-                    <SummaryCard title="Saldo das Aumentadas" value={boostedBetStats.totalNet} icon={boostedBetStats.totalNet >= 0 ? TrendingUp : TrendingDown} isCurrency valueClassName={boostedBetStats.totalNet >= 0 ? "text-green-500" : "text-destructive"} />
-                    <SummaryCard title="Lucro das Aumentadas" value={boostedBetStats.totalProfit} icon={TrendingUp} isCurrency valueClassName={boostedBetStats.totalProfit >= 0 ? "text-green-500" : "text-destructive"} />
-                    <SummaryCard title="Perdas das Aumentadas" value={boostedBetStats.totalLoss} icon={TrendingDown} isCurrency valueClassName={boostedBetStats.totalLoss > 0 ? "text-destructive" : ""} />
+                    <SummaryCard title="Saldo das Aumentadas" value={boostedBetStats.totalNet} icon={boostedBetStats.totalNet >= 0 ? TrendingUp : TrendingDown} isCurrency valueClassName={boostedBetStats.totalNet >= 0 ? "text-emerald-300" : "text-rose-300"} />
+                    <SummaryCard title="Lucro das Aumentadas" value={boostedBetStats.totalProfit} icon={TrendingUp} isCurrency valueClassName={boostedBetStats.totalProfit >= 0 ? "text-emerald-300" : "text-rose-300"} />
+                    <SummaryCard title="Perdas das Aumentadas" value={boostedBetStats.totalLoss} icon={TrendingDown} isCurrency valueClassName={boostedBetStats.totalLoss > 0 ? "text-rose-300" : ""} />
                     <SummaryCard title="Apostado em Aumentadas" value={boostedBetStats.totalStaked} icon={Wallet} isCurrency />
-                    <SummaryCard title="ROI das Aumentadas" value={boostedBetStats.roi} icon={BarChart} isPercentage valueClassName={boostedBetStats.roi >= 0 ? "text-green-500" : "text-destructive"} />
+                    <SummaryCard title="ROI das Aumentadas" value={boostedBetStats.roi} icon={BarChart} isPercentage valueClassName={boostedBetStats.roi >= 0 ? "text-emerald-300" : "text-rose-300"} />
                 </div>
                 <Card>
                     <CardHeader className="pb-3">
@@ -2858,7 +2148,7 @@ export default function BetsPage() {
                                             </div>
                                             <div className="flex items-center justify-between gap-4 sm:justify-end">
                                                 <div className="text-sm text-muted-foreground">{betStatusLabels[bet.status]}</div>
-                                                <div className={net >= 0 ? "font-bold text-green-500" : "font-bold text-destructive"}>
+                                                <div className={net >= 0 ? "font-bold text-emerald-300" : "font-bold text-rose-300"}>
                                                     {net.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                                                 </div>
                                             </div>
@@ -2873,21 +2163,30 @@ export default function BetsPage() {
                 </Card>
             </div>
 
-            <Tabs defaultValue="bets" className="w-full">
-                <TabsList className="mb-4 flex w-full justify-start gap-2 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:mb-6">
+            <Tabs id="historico" defaultValue="bets" className="w-full min-w-0 scroll-mt-24">
+                <TabsList className="mb-4 flex w-full justify-start gap-2 h-auto min-h-10 flex-wrap md:mb-6">
                     <TabsTrigger value="bets">Minhas Apostas</TabsTrigger>
                     <TabsTrigger value="stats">Estatísticas</TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="bets">
-                    <h3 className="text-xl font-bold mb-3 md:text-2xl md:mb-4">Minhas Apostas</h3>
+                    <div className="mb-4 rounded-2xl border bg-card p-4 sm:p-5">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <h3 className="text-xl font-semibold tracking-tight md:text-2xl">Histórico de apostas</h3>
+                            <div className="flex gap-2" role="group" aria-label="Visualização do histórico">
+                                <Button size="sm" variant={historyLayout === 'grid' ? 'secondary' : 'ghost'} aria-pressed={historyLayout === 'grid'} onClick={() => setHistoryLayout('grid')}>Grade</Button>
+                                <Button size="sm" variant={historyLayout === 'list' ? 'secondary' : 'ghost'} aria-pressed={historyLayout === 'list'} onClick={() => setHistoryLayout('list')}>Lista</Button>
+                            </div>
+                        </div>
+                        <Input className="mt-3 h-11" aria-label="Buscar no histórico" placeholder="Buscar por evento, esporte ou casa" value={historyQuery} onChange={e => setHistoryQuery(e.target.value)} />
+                    </div>
                     {lastSavedId && (
                         <div className="mb-4 text-xs text-muted-foreground">
                             Última aposta salva: <span className="font-mono">{lastSavedId}</span> — {lastSavedPresent == null ? 'verificando...' : lastSavedPresent ? 'encontrada' : 'não encontrada'}
                         </div>
                     )}
                     <Tabs value={filterStatus} onValueChange={setFilterStatus} className="w-full">
-                        <TabsList className="mb-4 flex w-full justify-start gap-2 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:mb-6">
+                        <TabsList className="mb-4 flex w-full justify-start gap-2 h-auto min-h-10 flex-wrap md:mb-6">
                             <TabsTrigger value="all">Todas</TabsTrigger>
                             <TabsTrigger value="pending">Em Andamento</TabsTrigger>
                             <TabsTrigger value="won">Ganhos</TabsTrigger>
@@ -3063,11 +2362,11 @@ export default function BetsPage() {
                     </Card>
                     <div className="grid grid-cols-1 gap-3 mb-6 sm:grid-cols-2 lg:grid-cols-4">
                         <SummaryCard title="Total Apostado" value={statsSummary.totalStaked} icon={Wallet} isCurrency />
-                        <SummaryCard title="Saldo Final" value={statsSummary.totalNet} icon={Calculator} isCurrency valueClassName={statsSummary.totalNet >= 0 ? "text-green-500" : "text-destructive"} />
-                        <SummaryCard title="Lucro Total" value={statsSummary.totalProfit} icon={TrendingUp} isCurrency valueClassName={statsSummary.totalProfit >= 0 ? "text-green-500" : "text-destructive"} />
-                        <SummaryCard title="Perdas Totais" value={statsSummary.totalLoss} icon={TrendingDown} isCurrency valueClassName={statsSummary.totalLoss > 0 ? "text-destructive" : ""} />
-                        <SummaryCard title="Lucro %" value={statsSummary.profitPercent} icon={TrendingUp} isPercentage valueClassName={statsSummary.profitPercent >= 0 ? "text-green-500" : "text-destructive"} />
-                        <SummaryCard title="Perda %" value={statsSummary.lossPercent} icon={TrendingDown} isPercentage valueClassName={statsSummary.lossPercent > 0 ? "text-destructive" : ""} />
+                        <SummaryCard title="Saldo Final" value={statsSummary.totalNet} icon={Calculator} isCurrency valueClassName={statsSummary.totalNet >= 0 ? "text-emerald-300" : "text-rose-300"} />
+                        <SummaryCard title="Lucro Total" value={statsSummary.totalProfit} icon={TrendingUp} isCurrency valueClassName={statsSummary.totalProfit >= 0 ? "text-emerald-300" : "text-rose-300"} />
+                        <SummaryCard title="Perdas Totais" value={statsSummary.totalLoss} icon={TrendingDown} isCurrency valueClassName={statsSummary.totalLoss > 0 ? "text-rose-300" : ""} />
+                        <SummaryCard title="Lucro %" value={statsSummary.profitPercent} icon={TrendingUp} isPercentage valueClassName={statsSummary.profitPercent >= 0 ? "text-emerald-300" : "text-rose-300"} />
+                        <SummaryCard title="Perda %" value={statsSummary.lossPercent} icon={TrendingDown} isPercentage valueClassName={statsSummary.lossPercent > 0 ? "text-rose-300" : ""} />
                         <SummaryCard title="Positivas/Negativas" value={`${statsSummary.positiveCount}/${statsSummary.negativeCount}`} icon={BarChart} />
                         <SummaryCard title="ROI Negativo com Lucro" value={`${statsSummary.negativeRoiProfitCount} (${statsSummary.negativeRoiProfitRate.toFixed(1)}%)`} icon={AlertTriangle} />
                     </div>
@@ -3122,10 +2421,10 @@ export default function BetsPage() {
                                                 <TableCell className="px-3 py-3 text-right whitespace-nowrap">
                                                     {staked.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                                                 </TableCell>
-                                                <TableCell className={`px-3 py-3 text-right whitespace-nowrap ${net >= 0 ? "text-green-500" : "text-destructive"}`}>
+                                                <TableCell className={`px-3 py-3 text-right whitespace-nowrap ${net >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
                                                     {net.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                                                 </TableCell>
-                                                <TableCell className={`px-3 py-3 text-right whitespace-nowrap ${roi >= 0 ? "text-green-500" : "text-destructive"}`}>
+                                                <TableCell className={`px-3 py-3 text-right whitespace-nowrap ${roi >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
                                                     {roi.toFixed(2)}%
                                                 </TableCell>
                                             </TableRow>
@@ -3155,7 +2454,9 @@ export default function BetsPage() {
                     <BetForm 
                         onSave={handleSaveBet}
                         betToEdit={betToEdit}
-                        bookmakers={bookmakers}
+                        bookmakers={bookmakers.filter(h => h.directoryActive === true || (!!betToEdit && recordedLegs(betToEdit)
+                            .some(leg => leg.bookmakerId === h.id || (!leg.bookmakerId && normalizedHouse(leg.bookmaker) === normalizedHouse(h.name)))))}
+                        onSpinsSaved={() => fetchUserData(user.uid)}
                         onCancel={() => { setIsBetFormOpen(false); setBetToEdit(null); }}
                     />
                 </DialogContent>
@@ -3168,6 +2469,26 @@ export default function BetsPage() {
                 onConfirm={handleQuickResolve}
             />
 
+            <Dialog open={isHouseRegistryOpen} onOpenChange={setIsHouseRegistryOpen}>
+                <DialogContent className="max-h-[90svh] w-[calc(100vw-1rem)] max-w-lg overflow-y-auto">
+                    <DialogHeader>
+                        <DialogTitle>Cadastro de casas</DialogTitle>
+                        <DialogDescription>Cadastre o nome e o link para vincular aos novos registros. As bancas antigas não aparecem no painel e o histórico continua salvo.</DialogDescription>
+                    </DialogHeader>
+                    <Button className="w-fit" onClick={() => handleOpenBookmakerForm()}><PlusCircle /> Adicionar casa</Button>
+                    {bookmakers.filter(h => h.directoryActive === true).map(h => {
+                        const url = safeHouseUrl(h.url);
+                        return <div key={h.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border p-2">
+                            <span className="min-w-0 break-words font-medium">{h.name}</span>
+                            <div className="flex gap-2">
+                                {url && <Button asChild size="sm" variant="link"><a href={url} target="_blank" rel="noopener noreferrer">Abrir link</a></Button>}
+                                <Button size="sm" variant="ghost" onClick={() => handleOpenBookmakerForm(h)}>Editar</Button>
+                            </div>
+                        </div>;
+                    })}
+                    {!bookmakers.some(h => h.directoryActive === true) && <p className="text-sm text-muted-foreground">Nenhuma casa cadastrada na lista atual.</p>}
+                </DialogContent>
+            </Dialog>
             {/* Bookmaker Form Dialog */}
             <Dialog open={isBookmakerFormOpen} onOpenChange={isOpen => {
                 if (!isOpen) { setIsBookmakerFormOpen(false); setBookmakerToEdit(null); }
@@ -3186,7 +2507,7 @@ export default function BetsPage() {
                 <AlertDialogContent>
                     <AlertDialogHeader>
                     <AlertDialogTitle>
-                        <div className="flex items-center gap-2"> <AlertTriangle className="text-destructive"/> Você tem certeza? </div>
+                        <div className="flex items-center gap-2"> <AlertTriangle className="text-rose-300"/> Você tem certeza? </div>
                     </AlertDialogTitle>
                     <AlertDialogDescription>
                         Essa ação não pode ser desfeita. Isso excluirá permanentemente a aposta em <strong className="text-foreground">&quot;{betToDelete?.event}&quot;</strong>.
@@ -3199,117 +2520,6 @@ export default function BetsPage() {
                 </AlertDialogContent>
             </AlertDialog>
 
-            {/* Edit Totals Dialog */}
-            <Dialog open={isTotalsDialogOpen} onOpenChange={(isOpen) => setIsTotalsDialogOpen(isOpen)}>
-                <DialogContent className="max-w-md">
-                    <CardHeader className="pb-2">
-                        <CardTitle>Editar Totais do Resumo</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                        <div className="space-y-2">
-                            <Label htmlFor="initial_total">Banca Inicial Total</Label>
-                            <Input id="initial_total" value={overrideInitial} onChange={e => setOverrideInitial(formatCurrencyInput(e.target.value))} onBlur={(e) => {
-                                const n = parseNumber(e.target.value);
-                                if (typeof n === 'number') {
-                                    setOverrideInitial(n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
-                                }
-                            }} placeholder={displayInitialTotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} />
-                        </div>
-                        <div className="space-y-2">
-                            <Label htmlFor="current_total">Banca Atual Total</Label>
-                            <Input id="current_total" value={overrideCurrent} disabled placeholder={displayCurrentTotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} />
-                            <p className="text-xs text-muted-foreground">Calculada automaticamente pela soma do Saldo Atual das casas.</p>
-                        </div>
-                        <div className="flex justify-end gap-2">
-                            <Button variant="ghost" onClick={() => setIsTotalsDialogOpen(false)}>Cancelar</Button>
-                            <Button onClick={handleSaveTotalsOverride}><Save className="w-4 h-4 mr-2" />Salvar</Button>
-                        </div>
-                    </CardContent>
-                </DialogContent>
-            </Dialog>
-
-            <AlertDialog open={isApplyBankrollReportOpen} onOpenChange={setIsApplyBankrollReportOpen}>
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>
-                            <div className="flex items-center gap-2"> <Wallet className="text-primary" /> Aplicar relatorio de bancas? </div>
-                        </AlertDialogTitle>
-                        <AlertDialogDescription>
-                            Essa acao cria um backup e aplica os 33 saldos do relatorio_bancas2.pdf somente na Banca Atual das casas.
-                            A Banca Inicial e as apostas nao serao alteradas. A Banca Atual Total esperada sera {BANKROLL_REPORT_TOTAL.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={isApplyingBankrollReport}>Cancelar</AlertDialogCancel>
-                        <AlertDialogAction onClick={handleApplyBankrollReport} disabled={isApplyingBankrollReport}>
-                            {isApplyingBankrollReport ? 'Aplicando...' : 'Sim, aplicar relatorio'}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            <AlertDialog open={isCloseMonthOpen} onOpenChange={setIsCloseMonthOpen}>
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>
-                            <div className="flex items-center gap-2"> <Calendar className="text-primary" /> Fechar mes e acrescentar na banca? </div>
-                        </AlertDialogTitle>
-                        <AlertDialogDescription>
-                            O resultado de {closeMonthSummary.monthLabel} sera acrescentado ao Saldo Atual da casa BANCO:
-                            {' '}
-                            <strong className={closeMonthSummary.profit >= 0 ? 'text-green-500' : 'text-destructive'}>
-                                {closeMonthSummary.profit.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
-                            </strong>.
-                            {' '}
-                            Um backup das casas sera criado antes da alteracao e nenhuma aposta sera modificada.
-                            {closeMonthSummary.isClosed ? ' Esse mes ja foi fechado e nao pode ser aplicado de novo.' : ''}
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={isClosingMonth}>Cancelar</AlertDialogCancel>
-                        <AlertDialogAction onClick={handleCloseMonthBankroll} disabled={isClosingMonth || closeMonthSummary.isClosed}>
-                            {isClosingMonth ? 'Fechando...' : 'Sim, fechar mes'}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            <AlertDialog open={isRecreateBookmakersOpen} onOpenChange={setIsRecreateBookmakersOpen}>
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>
-                            <div className="flex items-center gap-2"> <AlertTriangle className="text-destructive" /> Zerar bancas das casas? </div>
-                        </AlertDialogTitle>
-                        <AlertDialogDescription>
-                            Essa acao cria um backup e zera somente a Banca Atual de todas as casas. A Banca Inicial e as apostas nao serao alteradas.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={isRecreatingBookmakers}>Cancelar</AlertDialogCancel>
-                        <AlertDialogAction onClick={handleResetBookmakerBankrolls} disabled={isRecreatingBookmakers}>
-                            {isRecreatingBookmakers ? 'Zerando...' : 'Sim, zerar bancas'}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            {/* Delete Bookmaker Dialog */}
-             <AlertDialog open={!!bookmakerToDelete} onOpenChange={(isOpen) => !isOpen && setBookmakerToDelete(null)}>
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                    <AlertDialogTitle>
-                        <div className="flex items-center gap-2"> <AlertTriangle className="text-destructive"/> Tem certeza? </div>
-                    </AlertDialogTitle>
-                    <AlertDialogDescription>
-                        Isso excluirá permanentemente a casa de apostas <strong className="text-foreground">&quot;{bookmakerToDelete?.name}&quot;</strong> e todo o seu histórico. Essa ação não pode ser desfeita.
-                    </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                    <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                    <AlertDialogAction onClick={() => bookmakerToDelete && handleDeleteBookmaker(bookmakerToDelete.id)}> Sim, excluir casa </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
         </>
     )
 }
