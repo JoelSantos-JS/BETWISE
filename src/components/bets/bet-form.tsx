@@ -119,10 +119,11 @@ interface BetFormProps {
   onCancel: () => void;
   onSpinsSaved?: () => Promise<void> | void;
   bookmakers: Bookmaker[];
+  presentation?: 'dialog' | 'page';
 }
 
 
-export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved }: BetFormProps) {
+export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved, presentation = 'dialog' }: BetFormProps) {
   const tracked = !betToEdit || betToEdit.bankrollTracked === true;
   const [houseReturns, setHouseReturns] = useState<string[]>(() => betToEdit?.houseReturns?.map(String) ?? []);
   const setHouseReturn = (index: number, value: string) => setHouseReturns(old => {
@@ -640,20 +641,23 @@ useEffect(() => {
   };
 
 
+  const inline = presentation === 'page';
+  const FormBody = inline ? 'div' : ScrollArea;
+
   return (
-    <div className="flex h-full max-h-[96svh] flex-col">
-      <DialogHeader className="p-4 pb-3 sm:p-6 sm:pb-4">
+    <div className={inline ? "flex flex-col py-3 sm:py-4" : "flex h-full max-h-[96svh] flex-col"}>
+      {!inline && <DialogHeader className="p-4 pb-3 sm:p-6 sm:pb-4">
         <DialogTitle className="text-lg sm:text-xl">{betToEdit ? "Editar aposta" : "Registrar aposta"}</DialogTitle>
         <DialogDescription className="text-xs sm:text-sm">
             {betToEdit ? "Ajuste os detalhes da sua aposta." : "Escolha o tipo e preencha os dados do registro."}
         </DialogDescription>
-      </DialogHeader>
+      </DialogHeader>}
       <Form {...(form as any)}>
         <form onSubmit={(event) => {
           if (activeTab === 'free_spins') { event.preventDefault(); void handleSaveFreeSpins(); return; }
           void handleSubmit(onSubmit)(event);
         }} className="flex min-h-0 flex-1 flex-col">
-            <ScrollArea className="flex-1 min-h-0">
+            <FormBody className="flex-1 min-h-0">
                 <div className="space-y-3 px-4 py-2 sm:space-y-4 sm:px-6">
                     <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
                         <TabsList aria-label="Tipo de registro" className="grid h-auto w-full grid-cols-2 gap-1 p-1 sm:grid-cols-4">
@@ -1367,7 +1371,7 @@ useEffect(() => {
                     <HouseReturns names={watchedSubBets.map(l => houseLabel(l.bookmaker))} values={houseReturns} onChange={setHouseReturn} prefix="edit" />
                   </div>
                 )}
-              </ScrollArea>
+              </FormBody>
              <DialogFooter className="flex-col items-stretch gap-3 border-t p-4 pt-3 md:flex-row md:items-center md:justify-between sm:p-6 sm:pt-4">
                  {(activeTab === 'surebet' || activeTab === 'pa_surebet') && (
                     <div className="grid w-full grid-cols-2 gap-2 text-xs sm:flex sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-2 sm:text-sm">
