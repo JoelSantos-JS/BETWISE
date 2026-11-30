@@ -18,7 +18,7 @@ export default function RootLayout({
     <html lang="pt-BR" className="dark" suppressHydrationWarning>
       <body suppressHydrationWarning className="font-body antialiased bg-background">
         <AuthProvider>
-          <BetProvider>
+          <BetProvider loadHistory={false}>
             {children}
           </BetProvider>
         </AuthProvider>

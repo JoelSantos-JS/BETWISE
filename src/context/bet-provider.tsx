@@ -29,9 +29,10 @@ const BetContext = createContext<BetContextType | undefined>(undefined);
 
 interface BetProviderProps {
   children: ReactNode;
+  loadHistory?: boolean;
 }
 
-export function BetProvider({ children }: BetProviderProps) {
+export function BetProvider({ children, loadHistory = true }: BetProviderProps) {
   const { user } = useAuth();
   const [bets, setBets] = useState<Bet[]>([]);
   const [bookmakers, setBookmakers] = useState<Bookmaker[]>([]);
@@ -64,13 +65,13 @@ export function BetProvider({ children }: BetProviderProps) {
       const accountsCollectionRef = collection(db, 'users', userId, 'accounts');
 
       const [betsSnapshot, bookmakersSnapshot, freeSpinsSnapshot, accountsSnapshot] = await Promise.all([
-        getDocs(betsCollectionRef),
-        getDocs(bookmakersCollectionRef),
-        getDocs(freeSpinsCollectionRef),
+        loadHistory ? getDocs(betsCollectionRef) : null,
+        loadHistory ? getDocs(bookmakersCollectionRef) : null,
+        loadHistory ? getDocs(freeSpinsCollectionRef) : null,
         getDocs(accountsCollectionRef),
       ]);
 
-      const betsData = betsSnapshot.docs.map(doc => {
+      const betsData = (betsSnapshot?.docs ?? []).map(doc => {
         const data = doc.data();
         return {
           ...data,
@@ -79,12 +80,12 @@ export function BetProvider({ children }: BetProviderProps) {
         } as Bet;
       });
 
-      const bookmakersData = bookmakersSnapshot.docs.map(doc => ({
+      const bookmakersData = (bookmakersSnapshot?.docs ?? []).map(doc => ({
         ...doc.data(),
         id: doc.id,
       })) as Bookmaker[];
 
-      const freeSpinsData = freeSpinsSnapshot.docs.map(doc => {
+      const freeSpinsData = (freeSpinsSnapshot?.docs ?? []).map(doc => {
         const data = doc.data();
         return {
           ...data,
@@ -115,10 +116,11 @@ export function BetProvider({ children }: BetProviderProps) {
     } else {
       setBets([]);
       setBookmakers([]);
+      setFreeSpins([]);
       setAccounts([]);
       setIsLoading(false);
     }
-  }, [user]);
+  }, [user, loadHistory]);
 
   const addAccount = async (accountData: Omit<Account, 'id'>): Promise<Account | null> => {
     if (!user?.uid) return null;

@@ -30,7 +30,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { startOfDay, startOfWeek, startOfMonth, endOfDay, endOfWeek, endOfMonth, isWithinInterval, isSameDay, format } from 'date-fns';
+import { startOfDay, endOfDay, isWithinInterval, isSameDay, format, addMonths, addDays } from 'date-fns';
 import { db } from '@/lib/firebase';
 import { collection, getDocs, getDoc, doc, setDoc, deleteDoc, addDoc, Timestamp } from 'firebase/firestore';
 import { useAuth } from '@/context/auth-context';
@@ -41,7 +41,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { safeHouseUrl } from "@/lib/bankroll";
 import { BookmakerForm } from '@/components/bookmakers/bookmaker-form';
-import * as XLSX from 'xlsx';
+import { readDatedRows } from '@/lib/history-queries';
+import { defaultHistoryFilters, historyPeriod, inPeriod, readHistoryFilters } from '@/lib/history-period';
 import { calculateSurebet } from '@/lib/surebet-calculator';
 import { formatDateSafe, toValidDate } from '@/lib/utils';
 import { DailyGoalCard } from '@/components/dashboard/daily-goal-card';
@@ -119,7 +120,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
     const [bookmakerToEdit, setBookmakerToEdit] = useState<BookmakerType | null>(null);
     // Filter states
     const [filterStatus, setFilterStatus] = useState<string>("all");
-    const [dateFilter, setDateFilter] = useState<string>("all");
+    const [dateFilter, setDateFilter] = useState<string>("month");
     const [chartMonth, setChartMonth] = useState(() => format(new Date(), 'yyyy-MM'));
     const [dayFilter, setDayFilter] = useState<number[]>([]); // 0=Dom, 6=Sáb
     const [customDateStart, setCustomDateStart] = useState<string>("");
@@ -138,126 +139,125 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
     const [statsRoiMin, setStatsRoiMin] = useState<string>("");
     const [statsRoiMax, setStatsRoiMax] = useState<string>("");
     const [statsSort, setStatsSort] = useState<string>("date_desc");
-    const [showAllRaw, setShowAllRaw] = useState<boolean>(false);
+    const [filtersOwner, setFiltersOwner] = useState<string | null>(null);
+    const [historyLoadedKey, setHistoryLoadedKey] = useState<string | null>(null);
+    const [historyErrorKey, setHistoryErrorKey] = useState<string | null>(null);
+    const [historyRefresh, setHistoryRefresh] = useState(0);
+    const [listLimit, setListLimit] = useState(40);
+    const [statsLimit, setStatsLimit] = useState(40);
     const [isHouseRegistryOpen, setIsHouseRegistryOpen] = useState(false);
 
     const { toast } = useToast();
 
-    // Data fetching
-    const parseStoredDate = (raw: unknown): Date | null => {
-        if (!raw) return null;
-        if (raw instanceof Date) return Number.isFinite(raw.getTime()) ? raw : null;
-        if (raw instanceof Timestamp) return raw.toDate();
-        if (typeof raw === 'number') {
-            const d = new Date(raw);
-            return Number.isFinite(d.getTime()) ? d : null;
-        }
-        if (typeof raw === 'string') {
-            const s = raw.trim();
-            const br = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s);
-            if (br) {
-                const day = Number(br[1]);
-                const month = Number(br[2]);
-                const year = Number(br[3]);
-                const d = new Date(year, month - 1, day);
-                return Number.isFinite(d.getTime()) ? d : null;
-            }
-            const isoDateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-            if (isoDateOnly) {
-                const year = Number(isoDateOnly[1]);
-                const month = Number(isoDateOnly[2]);
-                const day = Number(isoDateOnly[3]);
-                const d = new Date(year, month - 1, day);
-                return Number.isFinite(d.getTime()) ? d : null;
-            }
-            const d = new Date(s);
-            return Number.isFinite(d.getTime()) ? d : null;
-        }
-        if (typeof raw === 'object') {
-            const seconds = (raw as any)?.seconds;
-            if (typeof seconds === 'number') {
-                const d = new Date(seconds * 1000);
-                return Number.isFinite(d.getTime()) ? d : null;
-            }
-        }
-        return null;
-    };
+    const uid = user?.uid;
+    const storageKey = uid ? `betwise:history-filters:v1:${uid}` : null;
+    const period = useMemo(() => historyPeriod({ dateFilter, selectedMonth, customDateStart, customDateEnd }),
+        [dateFilter, selectedMonth, customDateStart, customDateEnd]);
+    const requestKey = uid && period ? `${uid}:${period.start.getTime()}:${period.end.getTime()}:${historyRefresh}` : null;
+    const historyReady = !!requestKey && historyLoadedKey === requestKey;
+    const historyFailed = !!requestKey && historyErrorKey === requestKey;
+    const periodLabel = period
+        ? `${format(period.start, 'dd/MM/yyyy')} a ${format(addDays(period.end, -1), 'dd/MM/yyyy')}`
+        : 'Escolha um período válido';
 
-    const fetchUserData = useCallback(async (userId: string) => {
-        setIsLoading(true);
+    useEffect(() => {
+        if (view !== 'history' || !storageKey) return;
+        let stored = defaultHistoryFilters();
+        try { stored = readHistoryFilters(localStorage.getItem(storageKey)); } catch { /* Storage blocked. */ }
+        setDateFilter(stored.dateFilter);
+        setSelectedMonth(stored.selectedMonth || format(new Date(), 'yyyy-MM'));
+        setCustomDateStart(stored.customDateStart);
+        setCustomDateEnd(stored.customDateEnd);
+        setFilterStatus(stored.filterStatus);
+        setDayFilter(stored.dayFilter);
+        setProfitFilter(stored.profitFilter);
+        setMinProfit(stored.minProfit);
+        setMaxProfit(stored.maxProfit);
+        setFiltersOwner(storageKey);
+    }, [storageKey, view]);
+
+    useEffect(() => {
+        if (view !== 'history' || !storageKey || filtersOwner !== storageKey) return;
         try {
-            const betsCollectionRef = collection(db, 'users', userId, 'bets');
-            const bookmakersCollectionRef = collection(db, 'users', userId, 'bookmakers');
-            const freeSpinsCollectionRef = collection(db, 'users', userId, 'freeSpins');
+            localStorage.setItem(storageKey, JSON.stringify({ dateFilter, selectedMonth, customDateStart, customDateEnd,
+                filterStatus, dayFilter, profitFilter, minProfit, maxProfit }));
+        } catch { /* Filters still work without persistence. */ }
+    }, [storageKey, view, filtersOwner, dateFilter, selectedMonth, customDateStart, customDateEnd,
+        filterStatus, dayFilter, profitFilter, minProfit, maxProfit]);
 
-            const [betsSnapshot, bookmakersSnapshot, freeSpinsSnapshot] = await Promise.all([
-                getDocs(betsCollectionRef),
-                getDocs(bookmakersCollectionRef),
-                getDocs(freeSpinsCollectionRef),
-            ]);
+    useEffect(() => {
+        if (!uid) {
+            if (!authLoading) router.replace('/login');
+            return;
+        }
+        let active = true;
+        setIsLoading(true);
 
-            const betsData = betsSnapshot.docs.map(doc => {
-                const data = doc.data();
-                const rawDate = (data as any).date;
-                const parsedDate = parseStoredDate(rawDate) ?? new Date(0);
-                return {
-                    ...data,
-                    id: doc.id,
-                    date: parsedDate
-                } as Bet;
-            }).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-            setBets(betsData);
-
-            const bookmakersData = bookmakersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }) as BookmakerType);
-            setBookmakers(bookmakersData);
-
-            const freeSpinsData = freeSpinsSnapshot.docs.map(doc => {
-                const data = doc.data() as any;
-                const parsedDate = parseStoredDate(data.date) ?? new Date(0);
-                return {
-                    ...data,
-                    id: doc.id,
-                    date: parsedDate,
-                } as FreeSpin;
-            });
-            setFreeSpins(freeSpinsData.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()));
-
-            // Carregar overrides de totais (configuração do dashboard)
+        const loadView = async () => {
             try {
-                const settingsDocRef = doc(db, 'users', userId, 'settings', 'dashboard');
-                const settingsSnap = await getDoc(settingsDocRef);
-                if (settingsSnap.exists()) {
-                    const data = settingsSnap.data() as any;
+                if (view === 'overview') {
+                    // Keep the dashboard's all-time count and status chart unchanged.
+                    const [betRows, spinRows, settings] = await Promise.all([
+                        readDatedRows<Bet>(collection(db, 'users', uid, 'bets')),
+                        readDatedRows<FreeSpin>(collection(db, 'users', uid, 'freeSpins')),
+                        getDoc(doc(db, 'users', uid, 'settings', 'dashboard')).catch(error => {
+                            console.warn('Falha ao carregar configurações do dashboard.', error);
+                            return null;
+                        }),
+                    ]);
+                    if (!active) return;
+                    setBets(betRows);
+                    setFreeSpins(spinRows);
+                    const data = settings?.data();
                     setShowForecast(data?.showDailyForecast === true);
                     setDailyGoal(typeof data?.dailyProfitGoal === 'number' ? data.dailyProfitGoal : 0);
                 } else {
-                    setDailyGoal(0);
-                    setShowForecast(false);
+                    // Register and edit need the house directory, not all bets.
+                    const houses = await getDocs(collection(db, 'users', uid, 'bookmakers'));
+                    if (!active) return;
+                    setBookmakers(houses.docs.map(entry => ({ ...entry.data(), id: entry.id } as BookmakerType)));
                 }
-            } catch (e) {
-                console.warn('Falha ao carregar configurações do dashboard.', e);
+            } catch (error) {
+                if (!active) return;
+                console.error('Error fetching view data:', error);
+                toast({ variant: 'destructive', title: 'Erro ao carregar dados', description: 'Não foi possível buscar seus dados.' });
+            } finally {
+                if (active) setIsLoading(false);
             }
+        };
 
-        } catch (error) {
-            console.error("Error fetching user data:", error);
-            toast({
-                variant: 'destructive',
-                title: 'Erro ao carregar dados',
-                description: 'Não foi possível buscar seus dados do Firestore.'
-            });
-        } finally {
-            setIsLoading(false);
-        }
-    }, [toast]);
+        void loadView();
+        return () => { active = false; };
+    }, [uid, authLoading, view, router, toast]);
 
     useEffect(() => {
-        if (user) {
-            fetchUserData(user.uid);
-        } else if (!authLoading) {
-            setIsLoading(false);
-            router.replace('/login');
-        }
-    }, [user, authLoading, fetchUserData, router]);
+        if (view !== 'history' || !uid || !storageKey || filtersOwner !== storageKey || !period || !requestKey) return;
+        let active = true;
+        setHistoryLoadedKey(null);
+        setHistoryErrorKey(null);
+        const loadPeriod = async () => {
+            try {
+                const [betRows, spinRows] = await Promise.all([
+                    readDatedRows<Bet>(collection(db, 'users', uid, 'bets'), period),
+                    readDatedRows<FreeSpin>(collection(db, 'users', uid, 'freeSpins'), period),
+                ]);
+                if (!active) return;
+                setBets(betRows);
+                setFreeSpins(spinRows);
+                setHistoryLoadedKey(requestKey);
+            } catch (error) {
+                if (!active) return;
+                console.error('Error fetching bet history:', error);
+                setHistoryErrorKey(requestKey);
+            }
+        };
+        void loadPeriod();
+        return () => { active = false; };
+    }, [view, uid, storageKey, filtersOwner, requestKey, period]);
+
+    useEffect(() => { setListLimit(40); }, [requestKey, historyQuery, filterStatus, dayFilter, profitFilter, minProfit, maxProfit]);
+    useEffect(() => { setStatsLimit(40); }, [requestKey, statsTypeFilter, statsStatusFilter, statsSportFilter,
+        statsBookmakerFilter, statsRoiMin, statsRoiMax, statsSort]);
 
     const betTypeLabels: Record<Bet['type'], string> = {
         single: 'Simples',
@@ -334,14 +334,25 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
         };
     };
 
-    const exportBets = (scope: 'all' | 'filtered' | 'month') => {
+    const exportBets = async (scope: 'all' | 'filtered' | 'month') => {
+        if (!uid || isExporting) return;
+        setIsExporting(true);
+        try {
+        const [XLSX, fullHistory] = await Promise.all([
+            import('xlsx'),
+            scope === 'filtered' ? Promise.resolve(filteredBets) : readDatedRows<Bet>(collection(db, 'users', uid, 'bets')),
+        ]);
+        if (!fullHistory.length) {
+            toast({ title: 'Nenhuma aposta para exportar.' });
+            return;
+        }
         const wb = XLSX.utils.book_new();
         const monthNames = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 
         if (scope === 'month') {
             // One sheet per month, sorted chronologically
             const byMonth: Record<string, Bet[]> = {};
-            for (const bet of [...bets].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())) {
+            for (const bet of [...fullHistory].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())) {
                 const d = new Date(bet.date);
                 const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
                 if (!byMonth[key]) byMonth[key] = [];
@@ -356,7 +367,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
                 XLSX.utils.book_append_sheet(wb, ws, sheetName);
             }
         } else {
-            const source = scope === 'filtered' ? filteredBets : bets;
+            const source = fullHistory;
             const rows = [...source]
                 .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
                 .map(betToRow);
@@ -372,6 +383,12 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
             ? 'betwise_filtradas.xlsx'
             : 'betwise_todas_apostas.xlsx';
         XLSX.writeFile(wb, filename);
+        } catch (error) {
+            console.error('Error exporting data:', error);
+            toast({ variant: 'destructive', title: 'Não foi possível gerar o Excel.' });
+        } finally {
+            setIsExporting(false);
+        }
     };
 
     const monthlyProfitSummary = useMemo(() => {
@@ -482,36 +499,6 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
         });
     }, [view, user, dailyGoal, todayProfit, toast]);
 
-    const monthFilterOptions = useMemo(() => {
-        const monthNames = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
-        const existingYears = Array.from(
-            new Set(
-                bets
-                    .map((bet) => new Date(bet.date).getFullYear())
-                    .filter((year) => Number.isFinite(year))
-            )
-        );
-        const currentYear = new Date().getFullYear();
-        const years = Array.from(new Set([currentYear, ...existingYears]))
-            .sort((a, b) => b - a)
-            .map(String);
-
-        return {
-            months: monthNames.map((label, index) => ({
-                value: String(index + 1).padStart(2, '0'),
-                label,
-            })),
-            years,
-        };
-    }, [bets]);
-
-    const [selectedMonthYear, selectedMonthNumber] = selectedMonth.split('-');
-    const setSpecificMonthPart = (part: 'year' | 'month', value: string) => {
-        const fallbackYear = selectedMonthYear || String(new Date().getFullYear());
-        const fallbackMonth = selectedMonthNumber || String(new Date().getMonth() + 1).padStart(2, '0');
-        setSelectedMonth(part === 'year' ? `${value}-${fallbackMonth}` : `${fallbackYear}-${value}`);
-    };
-
     const filteredBets = useMemo(() => {
         let filtered = bets;
 
@@ -523,58 +510,6 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
             } else {
                 filtered = filtered.filter(bet => bet.status === filterStatus);
             }
-        }
-
-        // Filter by date
-        if (dateFilter !== 'all') {
-            const now = new Date();
-            let startDate: Date;
-            let endDate: Date;
-
-            switch (dateFilter) {
-                case 'today':
-                    startDate = startOfDay(now);
-                    endDate = endOfDay(now);
-                    break;
-                case 'week':
-                    startDate = startOfWeek(now);
-                    endDate = endOfWeek(now);
-                    break;
-                case 'month':
-                    startDate = startOfMonth(now);
-                    endDate = endOfMonth(now);
-                    break;
-                case 'previous_month': {
-                    const previousMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-                    startDate = startOfMonth(previousMonth);
-                    endDate = endOfMonth(previousMonth);
-                    break;
-                }
-                case 'specific_month':
-                    if (selectedMonth) {
-                        const base = new Date(`${selectedMonth}-01T00:00:00`);
-                        startDate = startOfMonth(base);
-                        endDate = endOfMonth(base);
-                    } else {
-                        return filtered;
-                    }
-                    break;
-                case 'custom':
-                    if (customDateStart && customDateEnd) {
-                        startDate = startOfDay(new Date(customDateStart));
-                        endDate = endOfDay(new Date(customDateEnd));
-                    } else {
-                        return filtered; // Return without date filter if custom dates are not set
-                    }
-                    break;
-                default:
-                    return filtered;
-            }
-
-            filtered = filtered.filter(bet => {
-                const betDate = new Date(bet.date);
-                return isWithinInterval(betDate, { start: startDate, end: endDate });
-            });
         }
 
         // Filter by day of week (multi-select): if none selected, keep all
@@ -624,61 +559,10 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
         }
 
         return filtered;
-    }, [bets, filterStatus, dateFilter, selectedMonth, customDateStart, customDateEnd, profitFilter, minProfit, maxProfit, dayFilter]);
+    }, [bets, filterStatus, profitFilter, minProfit, maxProfit, dayFilter]);
 
     const filteredFreeSpins = useMemo(() => {
         let filtered = freeSpins;
-
-        if (dateFilter !== 'all') {
-            const now = new Date();
-            let startDate: Date;
-            let endDate: Date;
-
-            switch (dateFilter) {
-                case 'today':
-                    startDate = startOfDay(now);
-                    endDate = endOfDay(now);
-                    break;
-                case 'week':
-                    startDate = startOfWeek(now);
-                    endDate = endOfWeek(now);
-                    break;
-                case 'month':
-                    startDate = startOfMonth(now);
-                    endDate = endOfMonth(now);
-                    break;
-                case 'previous_month': {
-                    const previousMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-                    startDate = startOfMonth(previousMonth);
-                    endDate = endOfMonth(previousMonth);
-                    break;
-                }
-                case 'specific_month':
-                    if (selectedMonth) {
-                        const base = new Date(`${selectedMonth}-01T00:00:00`);
-                        startDate = startOfMonth(base);
-                        endDate = endOfMonth(base);
-                    } else {
-                        return filtered;
-                    }
-                    break;
-                case 'custom':
-                    if (customDateStart && customDateEnd) {
-                        startDate = startOfDay(new Date(customDateStart));
-                        endDate = endOfDay(new Date(customDateEnd));
-                    } else {
-                        return filtered;
-                    }
-                    break;
-                default:
-                    return filtered;
-            }
-
-            filtered = filtered.filter((fs) => {
-                const fsDate = new Date(fs.date);
-                return isWithinInterval(fsDate, { start: startDate, end: endDate });
-            });
-        }
 
         if (dayFilter.length > 0) {
             filtered = filtered.filter((fs) => dayFilter.includes(new Date(fs.date).getDay()));
@@ -704,7 +588,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
         }
 
         return filtered;
-    }, [freeSpins, dateFilter, selectedMonth, customDateStart, customDateEnd, profitFilter, minProfit, maxProfit, dayFilter]);
+    }, [freeSpins, profitFilter, minProfit, maxProfit, dayFilter]);
 
     // Filtered statistics
     const filteredStats = useMemo(() => {
@@ -1371,13 +1255,14 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
             if (isEditing) {
                 const betDocRef = doc(betsCollectionRef, betToEdit.id);
                 await setDoc(betDocRef, betToSave, { merge: true });
-                // @ts-ignore
-                setBets(prev => prev.map(b => (b.id === betToEdit.id ? { ...b, ...savedFields, date: new Date(betData.date) } : b)));
+                const updatedDate = new Date(betData.date);
+                setBets(prev => prev.map(b => b.id === betToEdit.id ? { ...b, ...savedFields, date: updatedDate } : b)
+                    .filter(b => !period || inPeriod(b.date, period))
+                    .sort((a, b) => b.date.getTime() - a.date.getTime()));
                 toast({ title: "Aposta Atualizada!", description: `A aposta no evento "${betData.event}" foi atualizada.` });
                 setBetToEdit(null);
             } else {
-                const newDocRef = await addDoc(betsCollectionRef, betToSave);
-                setBets(prev => [{...savedFields, id: newDocRef.id } as Bet, ...prev].sort((a,b) => new Date(b.date).getTime() - new Date(a.date).getTime()));
+                await addDoc(betsCollectionRef, betToSave);
                 toast({ title: "Aposta Adicionada!", description: `Sua aposta em "${betData.event}" foi registrada.` });
                 router.push('/dashboard/minhas-apostas');
             }
@@ -1448,9 +1333,10 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
         setBookmakerToEdit(null);
     };
 
-    const handleExport = () => {
+    const handleExport = async () => {
         setIsExporting(true);
         try {
+            const XLSX = await import('xlsx');
             // 1. Prepare Bets Data
             const betsExportData = bets.map(bet => {
                 let profit = null;
@@ -1489,7 +1375,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
             XLSX.utils.book_append_sheet(wb, wsBets, 'Apostas');
 
             // 4. Download the file
-            XLSX.writeFile(wb, `BetWise_Dashboard_Export_${new Date().toISOString().split('T')[0]}.xlsx`);
+            XLSX.writeFile(wb, `BetWise_Periodo_${new Date().toISOString().split('T')[0]}.xlsx`);
 
             toast({ title: "Exportação Concluída!", description: "Seu arquivo Excel foi baixado." });
         } catch (error) {
@@ -1502,7 +1388,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
 
 
     // Render logic
-    if (authLoading || isLoading) {
+    if (authLoading || (view === 'overview' && isLoading)) {
          return (
             <div className="w-full h-full flex items-center justify-center">
                 <div className="space-y-4 w-1/2">
@@ -1536,15 +1422,16 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
 
     const renderBetList = () => {
         const query = historyQuery.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-        const list = (showAllRaw ? bets : filteredBets).filter(bet => {
+        const list = filteredBets.filter(bet => {
             const labels = recordedLegs(bet).flatMap(leg => [leg.bookmaker, bookmakers.find(h => h.id === leg.bookmakerId)?.name]);
             return [bet.event, bet.sport, bet.betType, ...labels].filter(Boolean).join(' ')
                 .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(query);
         });
         if (list.length > 0) {
             return (
+                <>
                  <div className={historyLayout === 'list' ? "grid gap-3" : "grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2 xl:grid-cols-3"}>
-                    {list.map(bet => (
+                    {list.slice(0, listLimit).map(bet => (
                         <BetCard
                             key={bet.id}
                             bet={bet}
@@ -1554,6 +1441,11 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
                         />
                     ))}
                  </div>
+                 {list.length > listLimit && <div className="mt-4 flex flex-wrap items-center gap-3">
+                     <Button variant="outline" onClick={() => setListLimit(limit => limit + 40)}>Mostrar mais apostas</Button>
+                     <span className="text-sm text-muted-foreground">{listLimit} de {list.length} neste recorte</span>
+                 </div>}
+                </>
             )
         }
 
@@ -1586,12 +1478,12 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
                     </div>
                     {view !== 'overview' && <div className="flex flex-wrap gap-2">
                         {view === 'history' && <Button asChild><Link href="/dashboard/add-bet"><PlusCircle aria-hidden="true" /> Registrar aposta</Link></Button>}
-                        <Button variant="outline" onClick={() => setIsHouseRegistryOpen(true)}>
+                        <Button variant="outline" disabled={isLoading} onClick={() => setIsHouseRegistryOpen(true)}>
                             <Building aria-hidden="true" /> Cadastro de casas
                         </Button>
-                        {view === 'history' && <Button onClick={handleExport} variant="outline" disabled={isExporting}>
+                        {view === 'history' && <Button onClick={handleExport} variant="outline" disabled={isExporting || !historyReady || !bets.length}>
                             {isExporting ? <Loader2 aria-hidden="true" className="animate-spin" /> : <FileDown aria-hidden="true" />}
-                            {isExporting ? 'Exportando…' : 'Exportar Excel'}
+                            {isExporting ? 'Exportando…' : 'Exportar período'}
                         </Button>}
                     </div>}
                 </div>
@@ -1656,22 +1548,45 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
 
             {view === 'register' && (
                 <Card className="mx-auto w-full max-w-3xl overflow-hidden">
-                    <BetForm
+                    {isLoading ? <p role="status" className="p-5 text-sm text-muted-foreground">Carregando cadastro de casas…</p>
+                    : <BetForm
                         presentation="page"
                         onSave={handleSaveBet}
                         bookmakers={bookmakers.filter(h => h.directoryActive === true)}
-                        onSpinsSaved={() => fetchUserData(user.uid)}
                         onCancel={() => router.push('/dashboard/minhas-apostas')}
-                    />
+                    />}
                 </Card>
             )}
 
             {view === 'history' && <>
+            <section aria-label="Período do histórico" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3 sm:p-4">
+                <div>
+                    <p className="text-sm font-semibold">Período do histórico</p>
+                    <p className="text-sm text-muted-foreground" aria-live="polite">{periodLabel}</p>
+                </div>
+                <div className="flex min-w-0 flex-wrap items-end gap-2">
+                    <div className="space-y-1">
+                        <Label htmlFor="history-month" className="text-xs">Escolher mês</Label>
+                        <Input type="month" id="history-month" placeholder="AAAA-MM" className="min-w-0"
+                            value={dateFilter === 'specific_month' ? selectedMonth : format(period?.start ?? new Date(), 'yyyy-MM')}
+                            onChange={event => {
+                                if (!/^\d{4}-\d{2}$/.test(event.target.value)) return;
+                                setSelectedMonth(event.target.value);
+                                setDateFilter('specific_month');
+                            }} />
+                    </div>
+                    <Button size="sm" variant="outline" onClick={() => setDateFilter('month')}>Mês atual</Button>
+                    <Button size="sm" variant="outline" onClick={() => {
+                        setSelectedMonth(format(addMonths(period?.start ?? new Date(), -1), 'yyyy-MM'));
+                        setDateFilter('specific_month');
+                    }}>Mês anterior ao exibido</Button>
+                </div>
+            </section>
             <details id="filtros" className="mb-6 rounded-xl border bg-card p-3 sm:p-4">
                 <summary className="cursor-pointer rounded-md py-1 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                     <Filter aria-hidden="true" className="ml-2 mr-2 inline size-4" />
                     Filtros de período e lucro
-                    <span className="ml-2 text-xs font-normal text-muted-foreground">({filteredStats.totalBets} de {bets.length})</span>
+                    {historyReady && <span className="ml-2 text-xs font-normal text-muted-foreground">({filteredStats.totalBets} de {bets.length} no período)</span>}
                 </summary>
                 <div className="grid grid-cols-1 gap-3 rounded-lg bg-muted/50 mt-3 p-3 sm:p-4 md:grid-cols-2 xl:grid-cols-4">
                     {/* Date Filter */}
@@ -1685,56 +1600,15 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
                                 <SelectValue placeholder="Selecione o período" />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="all">Todas as datas</SelectItem>
                                 <SelectItem value="today">Hoje</SelectItem>
                                 <SelectItem value="week">Esta semana</SelectItem>
                                 <SelectItem value="month">Este mês</SelectItem>
                                 <SelectItem value="previous_month">Mês passado</SelectItem>
-                                <SelectItem value="specific_month">Mês específico</SelectItem>
+                                <SelectItem value="specific_month">Mês escolhido no calendário</SelectItem>
                                 <SelectItem value="custom">Período personalizado</SelectItem>
                             </SelectContent>
                         </Select>
 
-                        {dateFilter === 'specific_month' && (
-                            <div className="grid grid-cols-1 gap-2 mt-2 sm:grid-cols-2">
-                                <div>
-                                    <Label className="text-xs">Mês</Label>
-                                    <Select
-                                        value={selectedMonthNumber || String(new Date().getMonth() + 1).padStart(2, '0')}
-                                        onValueChange={(value) => setSpecificMonthPart('month', value)}
-                                    >
-                                        <SelectTrigger>
-                                            <SelectValue placeholder="Mês" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {monthFilterOptions.months.map((month) => (
-                                                <SelectItem key={month.value} value={month.value}>
-                                                    {month.label}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                                <div>
-                                    <Label className="text-xs">Ano</Label>
-                                    <Select
-                                        value={selectedMonthYear || String(new Date().getFullYear())}
-                                        onValueChange={(value) => setSpecificMonthPart('year', value)}
-                                    >
-                                        <SelectTrigger>
-                                            <SelectValue placeholder="Ano" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {monthFilterOptions.years.map((year) => (
-                                                <SelectItem key={year} value={year}>
-                                                    {year}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                            </div>
-                        )}
                         {dateFilter === 'custom' && (
                             <div className="grid grid-cols-1 gap-2 mt-2 sm:grid-cols-2">
                                 <div>
@@ -1843,7 +1717,8 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
                         <Button
                             variant="outline"
                             onClick={() => {
-                                setDateFilter('today');
+                                setDateFilter('month');
+                                setFilterStatus('all');
                                 setProfitFilter('all');
                                 setDayFilter([]);
                                 setCustomDateStart('');
@@ -1855,25 +1730,21 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
                         >
                             Limpar Filtros
                         </Button>
-                        <Button
-                            variant="outline"
-                            onClick={() => user && fetchUserData(user.uid)}
-                            className="w-full"
-                        >
-                            Recarregar do Servidor
+                        <Button variant="outline" disabled={!period} onClick={() => setHistoryRefresh(count => count + 1)} className="w-full">
+                            Atualizar período
                         </Button>
-                        <div className="flex items-center gap-2">
-                            <input id="show-all-raw" type="checkbox" checked={showAllRaw} onChange={(e) => setShowAllRaw(e.target.checked)} />
-                            <Label htmlFor="show-all-raw" className="text-xs">Mostrar tudo (ignorar filtros)</Label>
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                            {showAllRaw ? bets.length : filteredStats.totalBets} de {bets.length} apostas
-                        </div>
                     </div>
                 </div>
              </details>
 
-            <Tabs id="historico" defaultValue="bets" className="w-full min-w-0 scroll-mt-24">
+            {!period ? <p role="status" className="rounded-xl border bg-card p-4 text-sm">Selecione duas datas em ordem, com até 93 dias no período.</p>
+                : historyFailed ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4 text-sm">
+                    Não foi possível carregar as apostas do período.
+                    <Button size="sm" variant="outline" onClick={() => setHistoryRefresh(count => count + 1)}>Tentar novamente</Button>
+                </div>
+                : !historyReady ? <p role="status" className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">Carregando apostas do período…</p>
+                : null}
+            {historyReady && <Tabs id="historico" defaultValue="bets" className="w-full min-w-0 scroll-mt-24">
                 <TabsList className="mb-4 flex w-full justify-start gap-2 h-auto min-h-10 flex-wrap md:mb-6">
                     <TabsTrigger value="bets">Histórico</TabsTrigger>
                     <TabsTrigger value="reports">Lucro por CPF e relatórios</TabsTrigger>
@@ -1893,7 +1764,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
                     </div>
                     <Tabs value={filterStatus} onValueChange={setFilterStatus} className="w-full">
                         <TabsList className="mb-4 flex w-full justify-start gap-2 h-auto min-h-10 flex-wrap md:mb-6">
-                            <TabsTrigger value="all">Todas</TabsTrigger>
+                            <TabsTrigger value="all">Todas do período</TabsTrigger>
                             <TabsTrigger value="pending">Em Andamento</TabsTrigger>
                             <TabsTrigger value="won">Ganhos</TabsTrigger>
                             <TabsTrigger value="lost">Perdidas</TabsTrigger>
@@ -1919,6 +1790,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
                 <Card>
                     <CardHeader>
                         <CardTitle>Consolidado do período filtrado</CardTitle>
+                        <p className="text-sm text-muted-foreground">{periodLabel}</p>
                     </CardHeader>
                     <CardContent>
                         {cpfStats.length > 0 ? (
@@ -2170,7 +2042,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
                         <h3 className="text-2xl font-bold">Estatísticas das Apostas</h3>
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                                <Button variant="outline" className="w-full gap-2 sm:w-auto">
+                                <Button variant="outline" disabled={isExporting} className="w-full gap-2 sm:w-auto">
                                     <FileDown className="w-4 h-4" />
                                     Exportar Excel
                                 </Button>
@@ -2178,7 +2050,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
                             <DropdownMenuContent align="end">
                                 <DropdownMenuItem onClick={() => exportBets('all')}>
                                     <FileDown className="w-4 h-4 mr-2" />
-                                    Todas as apostas ({bets.length})
+                                    Histórico completo (baixar agora)
                                 </DropdownMenuItem>
                                 <DropdownMenuItem onClick={() => exportBets('filtered')}>
                                     <FileDown className="w-4 h-4 mr-2" />
@@ -2187,7 +2059,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem onClick={() => exportBets('month')}>
                                     <FileDown className="w-4 h-4 mr-2" />
-                                    Por mês (abas separadas)
+                                    Histórico completo, por mês
                                 </DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
@@ -2354,7 +2226,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
 
                     <Card>
                         <CardHeader className="p-4 pb-2 sm:p-6 sm:pb-3">
-                            <CardTitle>Todos os Jogos Apostados</CardTitle>
+                            <CardTitle>Jogos do período</CardTitle>
                             <div className="text-xs text-muted-foreground sm:hidden">Arraste a tabela para ver mais colunas.</div>
                         </CardHeader>
                         <CardContent className="p-0">
@@ -2372,7 +2244,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
                                 </TableHeader>
                                 <TableBody>
                                     {statsRowsFiltered.length > 0 ? (
-                                        statsRowsFiltered.map(({ bet, staked, net, roi }) => (
+                                        statsRowsFiltered.slice(0, statsLimit).map(({ bet, staked, net, roi }) => (
                                             <TableRow key={bet.id}>
                                                 <TableCell className="px-3 py-3 whitespace-nowrap">{formatDateSafe(bet.date, 'dd/MM/yyyy')}</TableCell>
                                                 <TableCell className="px-3 py-3">
@@ -2401,10 +2273,13 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
                                     )}
                                 </TableBody>
                             </Table>
+                            {statsRowsFiltered.length > statsLimit && <div className="p-4">
+                                <Button variant="outline" onClick={() => setStatsLimit(limit => limit + 40)}>Mostrar mais jogos</Button>
+                            </div>}
                         </CardContent>
                     </Card>
                 </TabsContent>
-            </Tabs>
+            </Tabs>}
 
             {/* Bet Form Dialog */}
             <Dialog open={!!betToEdit} onOpenChange={isOpen => {
@@ -2414,13 +2289,16 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
                     className="max-h-[96svh] w-[calc(100vw-0.75rem)] max-w-2xl overflow-hidden p-0 sm:w-full"
                     onInteractOutside={(e) => e.preventDefault()}
                 >
-                    <BetForm key={betToEdit?.id}
+                    {isLoading ? <div className="p-5">
+                        <DialogTitle>Editar aposta</DialogTitle>
+                        <DialogDescription>Carregando cadastro de casas…</DialogDescription>
+                    </div> : <BetForm key={betToEdit?.id}
                         onSave={handleSaveBet}
                         betToEdit={betToEdit}
                         bookmakers={bookmakers.filter(h => h.directoryActive === true || (!!betToEdit && recordedLegs(betToEdit)
                             .some(leg => leg.bookmakerId === h.id || (!leg.bookmakerId && normalizedHouse(leg.bookmaker) === normalizedHouse(h.name)))))}
                         onCancel={() => setBetToEdit(null)}
-                    />
+                    />}
                 </DialogContent>
             </Dialog>
 
