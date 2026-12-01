@@ -1,4 +1,4 @@
-import { hasRecordedLay } from './recorded-lay';
+import { hasRecordedLay, needsLayConfirmation } from './recorded-lay';
 import { clsx, type ClassValue } from "clsx"
 import { format } from "date-fns"
 import { twMerge } from "tailwind-merge"
@@ -71,6 +71,7 @@ export function getBetProfit(bet: Bet): number | null {
   }
 
   if (bet.type === 'surebet' || bet.type === 'pa_surebet') {
+    if (bet.subBets?.some(needsLayConfirmation)) return null;
     if (bet.status === 'lost') return -(bet.totalStake ?? 0);
     if (hasRecordedLay(bet.subBets)) return null;
     const recalculated = bet.subBets ? calculateSurebet(bet.subBets) : null;

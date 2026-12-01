@@ -1,4 +1,4 @@
-import { recordedLayAmounts, winningLegReturn, hasRecordedLay, type RecordedLay } from './recorded-lay';
+import { recordedLayAmounts, winningLegReturn, hasRecordedLay, needsLayConfirmation, type RecordedLay } from './recorded-lay';
 
 // Função reutilizável para calcular surebet com cashback correto
 export interface SubBetInput {
@@ -6,6 +6,7 @@ export interface SubBetInput {
   odds?: number;
   isFreebet?: boolean;
   lay?: RecordedLay | null;
+  betType?: string | null;
   cashbackValue?: number | null;
   cashbackMode?: 'percent' | 'fixed' | null;
 }
@@ -33,7 +34,7 @@ export function calculateSurebet(subBets: SubBetInput[] | undefined): SurebetCal
 
   // An arbitrary Lay can win or lose alongside a Back. Without structured market
   // outcomes we cannot tell which combinations are possible; don't price a floor.
-  if (hasRecordedLay(subBets)) {
+  if (hasRecordedLay(subBets) || subBets.some(needsLayConfirmation)) {
     return { totalStake, guaranteedProfit: null, profitPercentage: null, minCashback: 0, maxCashback: 0 };
   }
 

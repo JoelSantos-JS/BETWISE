@@ -33,7 +33,7 @@ import { SettlementWinner } from "./settlement-winner";
 import { exactHouse } from "@/lib/bankroll";
 import { sameSettlementTerms, settleBetProfit } from "@/lib/bet-settlement";
 import { calculateLayAmounts } from "@/lib/scenario-calculator";
-import { recordedLayAmounts, hasRecordedLay } from "@/lib/recorded-lay";
+import { recordedLayAmounts, hasRecordedLay, needsLayConfirmation } from "@/lib/recorded-lay";
 import { calculateSurebet } from "@/lib/surebet-calculator";
  
 
@@ -520,6 +520,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
       ? settleBetProfit({ type: watchedType, subBets: watchedSubBets as Bet['subBets'] }, watchedStatus, [], watchedRealizedProfit)
       : null);
   const hasLay = watchedType !== "single" && hasRecordedLay(watchedSubBets);
+  const legacyLay = watchedType !== "single" && watchedSubBets?.some(needsLayConfirmation);
   const incompleteLay = watchedSubBets?.some(leg => leg.lay && !recordedLayAmounts(leg.odds, leg.lay));
   const shownProfit = shownResult ?? surebetCalculations.guaranteedProfit;
   const shownRoi = shownResult == null ? surebetCalculations.profitPercentage
@@ -528,19 +529,25 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
   const renderLegPricing = (index: number) => {
     const leg = watchedSubBets?.[index];
     const lay = leg?.lay;
+    const unconfirmedLay = leg && needsLayConfirmation(leg);
     const pair = lay ? calculateLayAmounts(Number(leg?.odds), Number(lay.amount), lay.anchor) : null;
     const amounts = recordedLayAmounts(Number(leg?.odds), lay);
     const formatCurrency = (amount: number, currency: 'BRL' | 'USD' | 'EUR') =>
       new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(amount);
     return (
       <div className="space-y-3">
+        {unconfirmedLay && (
+          <p role="status" className="rounded-lg border p-3 text-xs">
+            O texto desta perna menciona Lay. Se for uma aposta contra, confirme em <strong>Configurar Lay</strong> e revise se o valor salvo era mesmo a responsabilidade em reais. Se for Back, corrija o nome do mercado.
+          </p>
+        )}
         <Button type="button" variant={lay ? 'secondary' : 'outline'} size="sm" aria-pressed={!!lay}
           aria-label={`Modo Lay na perna ${index + 1}`}
           onClick={() => {
-            setValue(`subBets.${index}.lay`, lay ? null : { currency: 'BRL', rate: 1, anchor: 'liability', amount: 0 }, { shouldDirty: true });
+            setValue(`subBets.${index}.lay`, lay ? null : { currency: 'BRL', rate: 1, anchor: 'liability', amount: unconfirmedLay ? Number(leg?.stake) || 0 : 0 }, { shouldDirty: true });
             setWinners(values => values.filter(i => i !== index));
           }}>
-          {lay ? '− Lay (contra)' : '+ Back (a favor)'}
+          {lay ? '− Lay (contra)' : unconfirmedLay ? 'Configurar Lay' : '+ Back (a favor)'}
         </Button>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FormField control={control} name={`subBets.${index}.odds`} render={({ field }) => (
@@ -553,7 +560,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
           {!lay ? (
             <FormField control={control} name={`subBets.${index}.stake`} render={({ field }) => (
               <FormItem>
-                <FormLabel>Valor apostado (R$)</FormLabel>
+                <FormLabel>{unconfirmedLay ? 'Valor registrado (R$)' : 'Valor apostado (R$)'}</FormLabel>
                 <FormControl><Input className="h-11" type="number" inputMode="decimal" step="0.01" {...field} value={field.value ?? ''} /></FormControl>
                 <FormMessage />
               </FormItem>
@@ -658,6 +665,10 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
       finalData.bankrollTracked = betToEdit.bankrollTracked === true;
       finalData.houseReturns = betToEdit.houseReturns ?? null;
     } else {
+      if (finalData.subBets?.some(needsLayConfirmation) && ['won', 'lost', 'cashed_out'].includes(finalData.status)) {
+        toast({ variant: 'destructive', title: 'Confirme o tipo e o valor da perna Lay antes de finalizar.' });
+        return;
+      }
       const profit = settleBetProfit(finalData, finalData.status, winners, finalData.realizedProfit);
       if (profit === null && (finalData.status === 'won' || finalData.status === 'cashed_out')) {
         toast({ variant: 'destructive',
@@ -1353,7 +1364,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                                 {!incompleteLay && shownRoi != null && Number.isFinite(shownRoi) ? `${shownRoi.toFixed(2)}%` : '—'}
                             </p>
                         </div>
-                        {hasLay && shownResult == null && (
+                        {hasLay && !legacyLay && shownResult == null && (
                           <p className="col-span-2 text-muted-foreground">Com Lay, as pernas podem ganhar ou perder juntas. A cobertura dos resultados não foi verificada, então o lucro mínimo não é estimado.</p>
                         )}
                         {!incompleteLay && (surebetCalculations.minCashback || 0) > 0 && (
