@@ -5,6 +5,7 @@ export type ScenarioLeg = {
   oddBack: number;
   isLay: boolean;
   oddLay: number;
+  layStake?: number;
   commission: number;
   createsFreebet: boolean;
   freebetValue: number;
@@ -15,6 +16,42 @@ export type ScenarioLeg = {
 
 const round = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 const nonnegative = (n: number) => Number.isFinite(n) && n >= 0;
+
+export type LegCurrency = 'BRL' | 'USD' | 'EUR';
+export type LayAnchor = 'liability' | 'stake';
+export type FxRates = Record<Exclude<LegCurrency, 'BRL'>, number>;
+
+export function rateToBrl(currency: LegCurrency, rates: FxRates): number | null {
+  if (currency === 'BRL') return 1;
+  const rate = rates[currency];
+  return Number.isFinite(rate) && rate > 0 ? rate : null;
+}
+
+/** Liability is the amount at risk; stake is the amount won before commission. */
+export function calculateLayAmounts(odd: number, amount: number, anchor: LayAnchor) {
+  if (!Number.isFinite(odd) || odd <= 1 || !Number.isFinite(amount) || amount <= 0) return null;
+  const entered = round(amount);
+  const stake = anchor === 'stake' ? entered : round(entered / (odd - 1));
+  const liability = anchor === 'liability' ? entered : round(entered * (odd - 1));
+  return Number.isSafeInteger(Math.round(stake * 100)) && Number.isSafeInteger(Math.round(liability * 100))
+    ? { stake, liability } : null;
+}
+
+/** Run the scenario engine on a single currency, using the native amounts shown in the form. */
+export function priceScenarioLeg(leg: ScenarioLeg, rate: number | null, lay?: ReturnType<typeof calculateLayAmounts>): ScenarioLeg {
+  if (rate == null) return { ...leg, amount: NaN };
+  return {
+    ...leg,
+    amount: leg.isLay ? (lay ? round(lay.liability * rate) : NaN) : round(leg.amount) * rate,
+    layStake: leg.isLay && lay ? lay.stake * rate : undefined,
+    cashbackCap: round(leg.cashbackCap * rate),
+    freebetValue: round(leg.freebetValue * rate),
+  };
+}
+
+export function amountInLegCurrency(amountInBrl: number, rate: number | null) {
+  return rate == null ? null : round(amountInBrl / rate);
+}
 
 export function effectiveOdd(leg: ScenarioLeg) {
   const odd = leg.isLay ? leg.oddLay : leg.oddBack;
@@ -50,13 +87,16 @@ export function allocateExposure(legs: ScenarioLeg[], total: number, fixed?: { i
 export function evaluateScenarios(legs: ScenarioLeg[]) {
   if (legs.length < 2 || legs.some(leg => effectiveOdd(leg) === null ||
       !nonnegative(leg.amount) || round(leg.amount) <= 0 ||
+      (leg.isLay && leg.layStake !== undefined && (!nonnegative(leg.layStake) || leg.layStake <= 0)) ||
       !nonnegative(leg.cashbackPercent) || leg.cashbackPercent > 100 ||
       !nonnegative(leg.cashbackCap) ||
       (leg.createsFreebet && !nonnegative(leg.freebetValue)))) return null;
   const total = round(legs.reduce((sum, leg) => sum + round(leg.amount), 0));
   const scenarios = legs.map(winner => {
     const amount = round(winner.amount);
-    const returnValue = round(amount * effectiveOdd(winner)!);
+    const returnValue = winner.isLay && winner.layStake !== undefined
+      ? amount + round(winner.layStake * (1 - winner.commission / 100))
+      : round(amount * effectiveOdd(winner)!);
     const cashback = round(legs.reduce((sum, leg) => {
       if (leg.id === winner.id) return sum;
       const refund = round(leg.amount) * leg.cashbackPercent / 100;

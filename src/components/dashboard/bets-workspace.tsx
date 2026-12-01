@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { BetForm } from '@/components/bets/bet-form';
 import { SummaryCard } from '@/components/dashboard/summary-card';
-import { normalizedHouse, recordedLegs, settledHouseProfit } from '@/lib/bankroll';
+import { normalizedHouse, recordedLegs } from '@/lib/bankroll';
 import { conditionalProfit, buildDailyResults } from '@/lib/daily-results';
 import { DailyMonthResultChart } from '@/components/bets/daily-month-result-chart';
 import { BetStatusChart } from '@/components/bets/bet-status-chart';
@@ -1197,14 +1197,14 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
     };
 
     // Finalização rápida: atualiza só status/lucro/cenário, sem abrir o formulário inteiro.
-    const handleQuickResolve = async (update: { status: Bet['status']; realizedProfit?: number | null; outcomeScenario?: Bet['outcomeScenario']; houseReturns?: number[] }) => {
+    const handleQuickResolve = async (update: { status: Bet['status']; realizedProfit: number | null; outcomeScenario: Bet['outcomeScenario'] }) => {
         if (!user || !betToResolve) return;
         const partial = sanitizeForFirestore({
             status: update.status,
-            realizedProfit: update.houseReturns && update.status !== 'void'
-                ? settledHouseProfit(betToResolve, update.houseReturns) : update.realizedProfit ?? null,
-            ...(update.houseReturns ? { houseReturns: update.houseReturns } : {}),
-            ...(update.outcomeScenario ? { outcomeScenario: update.outcomeScenario } : {}),
+            realizedProfit: update.realizedProfit,
+            outcomeScenario: update.outcomeScenario ?? null,
+            bankrollTracked: false,
+            houseReturns: null,
         });
         try {
             await setDoc(doc(db, 'users', user.uid, 'bets', betToResolve.id), partial, { merge: true });
@@ -1247,7 +1247,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
     const handleSaveBet = async (betData: Omit<Bet, 'id'>) => {
          if (!user) { toast({ variant: 'destructive', title: 'Erro', description: 'Você precisa estar logado.' }); return; }
         const isEditing = !!betToEdit;
-        const savedFields = { ...betData, bankrollTracked: !isEditing || betToEdit?.bankrollTracked === true };
+        const savedFields = betData;
         const betToSave = sanitizeForFirestore({ ...savedFields, date: Timestamp.fromDate(new Date(betData.date)) });
         const betsCollectionRef = collection(db, 'users', user.uid, 'bets');
 
