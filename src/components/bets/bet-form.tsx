@@ -8,7 +8,7 @@ import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import React, { useEffect, useRef, useState } from 'react';
 
-import type { Bet, Bookmaker, OutcomeScenario, Account } from "@/lib/types";
+import type { Bet, Bookmaker, Account } from "@/lib/types";
 import type { ExtractBetFromImageOutput } from "@/ai/flows/extract-bet-from-image";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,8 +29,9 @@ import { useToast } from "@/hooks/use-toast";
 import { db } from "@/lib/firebase";
 import { doc, getDoc } from "firebase/firestore";
 import { HousePicker, legacyHousePrefix } from "@/components/bookmakers/house-picker";
-import { HouseReturns, parseReturns } from "./house-returns";
-import { exactHouse, needsHouseReturns, settledHouseProfit, refundedStakes } from "@/lib/bankroll";
+import { SettlementWinner } from "./settlement-winner";
+import { exactHouse } from "@/lib/bankroll";
+import { sameSettlementTerms, settleBetProfit } from "@/lib/bet-settlement";
 import { calculateSurebet } from "@/lib/surebet-calculator";
  
 
@@ -110,7 +111,6 @@ type BetFormValues = z.infer<typeof baseBetSchema> & {
 
 const sportOptions = ["Futebol", "Basquete", "Tênis", "Vôlei", "Futebol Americano", "MMA", "E-Sports", "Outro"];
 const statusOptions: Record<Bet['status'], string> = { pending: 'Pendente', won: 'Ganha', lost: 'Perdida', cashed_out: 'Cash Out', void: 'Anulada' };
-const scenarioOptions: Record<OutcomeScenario, string> = { standard: 'Resultado Padrão', double_green: 'Duplo Green', pa_hedge: 'P.A. com Cobertura' };
 
 
 interface BetFormProps {
@@ -124,18 +124,14 @@ interface BetFormProps {
 
 
 export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved, presentation = 'dialog' }: BetFormProps) {
-  const tracked = !betToEdit || betToEdit.bankrollTracked === true;
-  const [houseReturns, setHouseReturns] = useState<string[]>(() => betToEdit?.houseReturns?.map(String) ?? []);
-  const setHouseReturn = (index: number, value: string) => setHouseReturns(old => {
-    const next = [...old]; next[index] = value; return next;
-  });
+  const [winners, setWinners] = useState<number[]>([]);
   const initialHouse = (id?: string | null, name?: string | null) => {
     if (id && bookmakers.some(h => h.id === id)) return id;
     if (!name) return '';
     return (!id && exactHouse(bookmakers, name)?.id) || legacyHousePrefix + name;
   };
-  const houseLabel = (id: string) => bookmakers.find(h => h.id === id)?.name ?? 'Sem casa';
-  const [hedgeOdd, setHedgeOdd] = useState<number | null>(null);
+  const houseLabel = (id?: string | null) => bookmakers.find(h => h.id === id)?.name ??
+    (id?.startsWith(legacyHousePrefix) ? id.slice(legacyHousePrefix.length) : 'Sem casa');
   const [freeSpinsBookmaker, setFreeSpinsBookmaker] = useState<string>('');
   const [freeSpinsCount, setFreeSpinsCount] = useState<number>(0);
   const [freeSpinsEarned, setFreeSpinsEarned] = useState<number>(0);
@@ -143,7 +139,6 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
   const spinsSavingRef = useRef(false);
   const [activeTab, setActiveTab] = useState<string>(betToEdit ? (betToEdit.type || 'single') : 'single');
   const [applyGainDiscount, setApplyGainDiscount] = useState(false);
-  const [applyGainDiscountResolution, setApplyGainDiscountResolution] = useState(false);
   const { addFreeSpin, addAccount, accounts } = useBets();
   const { user } = useAuth();
   const { toast } = useToast();
@@ -223,10 +218,8 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
   const watchedType = watch("type");
   const watchedStatus = watch("status");
   const watchedSubBets = watch("subBets");
-  const watchedOutcomeScenario = watch("outcomeScenario");
   const watchedStake = watch("stake");
   const watchedOdds = watch("odds");
-  const watchedRealizedProfit = watch("realizedProfit");
   const discountedProfitPreview = React.useMemo(() => {
     const stake = Number(watchedStake ?? 0);
     const odds = Number(watchedOdds ?? 0);
@@ -350,7 +343,8 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     setValue('event', clean(result.event));
     setValue('date', toValidDate(result.date) ?? new Date());
     setValue('status', result.status || 'pending');
-    setHouseReturns([]);
+    setWinners([]);
+    setValue("realizedProfit", null);
     setValue('accountName', account.name);
     setValue('accountCpf', account.cpf);
     setValue('earnedFreebetValue', result.earnedFreebetValue ?? 0);
@@ -496,41 +490,26 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
 
   // Aba de Giros Grátis é informativa; mantemos apenas campos simples
 
-useEffect(() => {
-    if (!tracked && betToEdit && watchedType === 'pa_surebet' && watchedStatus === 'won') {
-        let profit = 0;
-        const subBets = watchedSubBets || [];
-        const getNetProfit = (stake: number, odds: number, isFreebet: boolean | undefined) => {
-             return isFreebet ? stake * (odds - 1) : stake * (odds - 1);
-        };
-
-        if (watchedOutcomeScenario === 'double_green') {
-            // No duplo green com pagamento antecipado, o ganho é o valor total apostado
-            // pois você já recebeu o pagamento antecipado e não perdeu o valor apostado
-            profit = subBets.reduce((acc, bet) => {
-                return acc + bet.stake; // Ganho = valor apostado (já que houve pagamento antecipado)
-            }, 0);
-            profit = Math.round(profit * 100) / 100; // Arredondamento para 2 casas decimais
-
-        } else if (watchedOutcomeScenario === 'pa_hedge' && hedgeOdd && hedgeOdd > 1) {
-            // P.A. com Cobertura: 
-            // Stake de cobertura = Total apostado / Odd de cobertura
-            // Lucro = Total apostado - Stake de cobertura
-            const totalStakeUsed = subBets.reduce((acc, bet) => acc + bet.stake, 0);
-            const hedgeStake = totalStakeUsed / hedgeOdd;
-            
-            // Lucro final = Total apostado - Stake necessária para cobertura
-            profit = totalStakeUsed - hedgeStake;
-            profit = Math.round(profit * 100) / 100;
-
-        } else { // standard
-            profit = surebetCalculations.guaranteedProfit;
-            profit = Math.round(profit * 100) / 100; // Arredondamento para 2 casas decimais
-        }
-        setValue('realizedProfit', profit);
-    }
-}, [watchedStatus, watchedType, watchedSubBets, watchedOutcomeScenario, hedgeOdd, setValue, surebetCalculations, betToEdit, tracked]);
-
+  const canKeepRecordedResult = Boolean(betToEdit && watchedType !== 'single' && watchedStatus === 'won'
+    && sameSettlementTerms(betToEdit, {
+      type: watchedType, status: watchedStatus,
+      subBets: watchedSubBets?.map(leg => ({
+        ...leg, id: leg.id ?? '', bookmaker: houseLabel(leg.bookmaker),
+        bookmakerId: bookmakers.find(h => h.id === leg.bookmaker)?.id ?? null,
+        stake: Number(leg.stake), odds: Number(leg.odds),
+      })),
+    }));
+  const watchedRealizedProfit = watch('realizedProfit');
+  const winnerProfit = watchedStatus === 'won' && watchedType !== 'single'
+    ? settleBetProfit({ type: watchedType, subBets: watchedSubBets as Bet['subBets'] }, 'won', winners)
+    : null;
+  const shownResult = winnerProfit ?? (canKeepRecordedResult && !winners.length ? betToEdit?.realizedProfit ?? null : null)
+    ?? (watchedStatus === 'lost' || watchedStatus === 'cashed_out'
+      ? settleBetProfit({ type: watchedType, subBets: watchedSubBets as Bet['subBets'] }, watchedStatus, [], watchedRealizedProfit)
+      : null);
+  const shownProfit = shownResult ?? surebetCalculations.guaranteedProfit;
+  const shownRoi = shownResult == null ? surebetCalculations.profitPercentage
+    : (surebetCalculations.totalStake > 0 ? shownResult / surebetCalculations.totalStake * 100 : Infinity);
 
   const onSubmit: SubmitHandler<BetFormValues> = async (data) => {
     const parsed = betSchema.parse(data);
@@ -538,7 +517,7 @@ useEffect(() => {
     const houseFor = (value?: string | null) => bookmakers.find(h => h.id === value);
     const legacyName = (value?: string | null) => value?.startsWith(legacyHousePrefix) ? value.slice(legacyHousePrefix.length) : '';
     const houseChoices = finalData.type === 'single' ? [finalData.bookmaker] : (finalData.subBets ?? []).map(l => l.bookmaker);
-    if (houseChoices.some(value => !houseFor(value) && (tracked || !legacyName(value)))) {
+    if (houseChoices.some(value => !houseFor(value) && (!betToEdit || !legacyName(value)))) {
       toast({ variant: 'destructive', title: 'Selecione uma casa cadastrada em cada perna.' });
       return;
     }
@@ -559,47 +538,34 @@ useEffect(() => {
         finalData.guaranteedProfit = guaranteedProfit;
         finalData.profitPercentage = profitPercentage;
     }
-    if (applyGainDiscount && finalData.type === 'single' && finalData.status === 'won') {
-        const stake = finalData.stake ?? 0;
-        const odds = finalData.odds ?? 0;
-        const grossProfit = Math.max(stake * (odds - 1), 0);
-        finalData.realizedProfit = Math.round(grossProfit * 0.955 * 100) / 100;
-    }
-    
-    if(!finalData.earnedFreebetValue) {
-        (finalData as any).earnedFreebetValue = null;
-    }
-    if(finalData.realizedProfit === undefined) {
-        (finalData as any).realizedProfit = null;
-    }
-    if(finalData.type === 'single') {
-        (finalData as any).isBoostedBet = Boolean(finalData.isBoostedBet);
-    } else {
-        (finalData as any).isBoostedBet = null;
-    }
-     if(!finalData.outcomeScenario) {
-        (finalData as any).outcomeScenario = null;
-    }
+    finalData.earnedFreebetValue = finalData.earnedFreebetValue || null;
+    finalData.isBoostedBet = finalData.type === 'single' ? Boolean(finalData.isBoostedBet) : null;
 
-    if (tracked && needsHouseReturns(finalData, finalData.status)) {
-      const payouts = finalData.status === 'void' ? refundedStakes(finalData) : parseReturns(houseReturns, finalData.subBets?.length ?? 0);
-      if (!payouts) {
-        toast({ variant: 'destructive', title: 'Informe o retorno de cada perna', description: 'Preencha com 0 quando não houve crédito.' });
+    // A description-only edit must not rewrite already settled historical profit or ledger data.
+    const keepRecordedResult = Boolean(betToEdit && finalData.status !== 'pending' &&
+      sameSettlementTerms(betToEdit, finalData) && !winners.length && !applyGainDiscount &&
+      (finalData.status !== 'cashed_out' || (finalData.realizedProfit ?? null) === (betToEdit.realizedProfit ?? null)));
+    if (keepRecordedResult && betToEdit) {
+      finalData.realizedProfit = betToEdit.realizedProfit ?? null;
+      finalData.outcomeScenario = betToEdit.outcomeScenario ?? null;
+      finalData.bankrollTracked = betToEdit.bankrollTracked === true;
+      finalData.houseReturns = betToEdit.houseReturns ?? null;
+    } else {
+      const profit = settleBetProfit(finalData, finalData.status, winners, finalData.realizedProfit);
+      if (profit === null && (finalData.status === 'won' || finalData.status === 'cashed_out')) {
+        toast({ variant: 'destructive',
+          title: finalData.status === 'cashed_out' ? 'Informe um resultado líquido válido para o Cash Out.'
+            : finalData.type === 'single' ? 'Confira a odd e o valor apostado.' : 'Selecione a perna que pagou para calcular o lucro.' });
         return;
       }
-      finalData.houseReturns = payouts;
-      finalData.realizedProfit = finalData.status === 'void' ? null : settledHouseProfit(finalData, payouts);
-    } else if (tracked) {
+      finalData.realizedProfit = profit === null ? null : (
+        applyGainDiscount && finalData.type === 'single' && finalData.status === 'won'
+          ? Math.round(profit * 0.955 * 100) / 100 : profit
+      );
+      finalData.outcomeScenario = finalData.status === 'won' && finalData.type === 'pa_surebet'
+        ? (winners.length > 1 ? 'double_green' : 'standard') : null;
+      finalData.bankrollTracked = false;
       finalData.houseReturns = null;
-      if (finalData.status === 'pending' || finalData.status === 'void') finalData.realizedProfit = null;
-      if (finalData.type === 'single' && finalData.status === 'cashed_out' && finalData.realizedProfit == null) {
-        toast({ variant: 'destructive', title: 'Informe o lucro ou prejuízo do cash out.' });
-        return;
-      }
-      if (finalData.type === 'single' && finalData.realizedProfit != null && finalData.realizedProfit < -(finalData.stake ?? 0)) {
-        toast({ variant: 'destructive', title: 'O retorno em dinheiro não pode ser negativo.' });
-        return;
-      }
     }
     await onSave(finalData);
   };
@@ -611,6 +577,7 @@ useEffect(() => {
 
   const handleTabChange = (value: string) => {
     setActiveTab(value);
+    setWinners([]);
     if (value === 'single' || value === 'surebet' || value === 'pa_surebet') {
       if (value !== 'single' && fields.length === 0) replace([emptyLeg(0), emptyLeg(1)]);
       form.clearErrors();
@@ -628,7 +595,7 @@ useEffect(() => {
     spinsSavingRef.current = true;
     setIsSavingSpins(true);
     try {
-      await addFreeSpin({ bookmaker: house.name, bookmakerId: house.id, bankrollTracked: true, spinsCount: freeSpinsCount, wonAmount: freeSpinsEarned, date: new Date() });
+      await addFreeSpin({ bookmaker: house.name, bookmakerId: house.id, bankrollTracked: false, spinsCount: freeSpinsCount, wonAmount: freeSpinsEarned, date: new Date() });
       await onSpinsSaved?.();
       toast({ title: 'Giros grátis salvos' });
       onCancel();
@@ -830,7 +797,7 @@ useEffect(() => {
                                         <FormField control={control} name={`subBets.${index}.bookmaker`} render={({ field }) => (
                                             <FormItem>
                                                 <FormLabel>Casa de Apostas / Exchange</FormLabel>
-                                                <HousePicker houses={bookmakers} value={field.value} onChange={id => { field.onChange(id); if (field.value !== id) setHouseReturn(index, ''); }} label={`Casa da perna ${index + 1}`} />
+                                                <HousePicker houses={bookmakers} value={field.value} onChange={id => { field.onChange(id); if (field.value !== id) setWinners(values => values.filter(i => i !== index)); }} label={`Casa da perna ${index + 1}`} />
                                                 <FormMessage />
                                             </FormItem>
                                         )} />
@@ -968,7 +935,7 @@ useEffect(() => {
                                           </div>
                                         </details>
                                          {fields.length > 2 && (
-                                            <Button type="button" variant="destructive" size="icon" className="absolute top-2 right-2" onClick={() => { remove(index); setHouseReturns(values => values.filter((_, i) => i !== index)); }}>
+                                            <Button type="button" variant="destructive" size="icon" className="absolute top-2 right-2" onClick={() => { remove(index); setWinners(values => values.filter(i => i !== index).map(i => i > index ? i - 1 : i)); }}>
                                                 <Trash2 className="w-4 h-4"/>
                                             </Button>
                                          )}
@@ -996,7 +963,7 @@ useEffect(() => {
                                         <FormField control={control} name={`subBets.${index}.bookmaker`} render={({ field }) => (
                                             <FormItem>
                                                 <FormLabel>Casa de Apostas / Exchange</FormLabel>
-                                                <HousePicker houses={bookmakers} value={field.value} onChange={id => { field.onChange(id); if (field.value !== id) setHouseReturn(index, ''); }} label={`Casa da perna ${index + 1}`} />
+                                                <HousePicker houses={bookmakers} value={field.value} onChange={id => { field.onChange(id); if (field.value !== id) setWinners(values => values.filter(i => i !== index)); }} label={`Casa da perna ${index + 1}`} />
                                                 <FormMessage />
                                             </FormItem>
                                         )} />
@@ -1134,7 +1101,7 @@ useEffect(() => {
                                           </div>
                                         </details>
                                          {fields.length > 2 && (
-                                            <Button type="button" variant="destructive" size="icon" className="absolute top-2 right-2" onClick={() => { remove(index); setHouseReturns(values => values.filter((_, i) => i !== index)); }}>
+                                            <Button type="button" variant="destructive" size="icon" className="absolute top-2 right-2" onClick={() => { remove(index); setWinners(values => values.filter(i => i !== index).map(i => i > index ? i - 1 : i)); }}>
                                                 <Trash2 className="w-4 h-4"/>
                                             </Button>
                                          )}
@@ -1165,7 +1132,7 @@ useEffect(() => {
                                 <FormItem>
                                     <FormLabel>Status</FormLabel>
                                     <Select onValueChange={value => {
-                                      if (tracked && field.value !== value) setValue('realizedProfit', null);
+                                      if (field.value !== value) { setValue('realizedProfit', null); setWinners([]); }
                                       field.onChange(value);
                                     }} value={field.value}>
                                         <FormControl><SelectTrigger className="min-h-11"><SelectValue placeholder="Selecione o status" /></SelectTrigger></FormControl>
@@ -1199,7 +1166,7 @@ useEffect(() => {
                         )} />
                     </div>
 
-                    {tracked && watchedType === 'single' && watchedStatus === 'cashed_out' && (
+                    {watchedStatus === 'cashed_out' && (
                       <FormField control={control} name="realizedProfit" render={({ field }) => (
                         <FormItem>
                           <FormLabel>Lucro ou prejuízo do Cash Out (R$)</FormLabel>
@@ -1208,87 +1175,12 @@ useEffect(() => {
                         </FormItem>
                       )} />
                     )}
-                    {!tracked && betToEdit && watchedType === 'pa_surebet' && watchedStatus === 'won' && (
-                        <div className="p-4 border-t mt-4 space-y-4 bg-orange-500/10 rounded-lg border-orange-500/30">
-                            <FormField control={control} name="outcomeScenario" render={({ field }) => (
-                                <FormItem>
-                                    <FormLabel>Cenário de Resolução</FormLabel>
-                                    <Select onValueChange={field.onChange} defaultValue={field.value || 'standard'}>
-                                        <FormControl><SelectTrigger><SelectValue placeholder="Selecione o cenário" /></SelectTrigger></FormControl>
-                                        <SelectContent>
-                                            {Object.entries(scenarioOptions).map(([key, value]) => (
-                                                <SelectItem key={key} value={key as OutcomeScenario}>{value}</SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                    <FormMessage />
-                                </FormItem>
-                            )} />
-
-                            {watchedOutcomeScenario === 'pa_hedge' && (
-                                <FormItem>
-                                    <FormLabel>Odd da Cobertura (Hedge)</FormLabel>
-                                    <FormControl>
-                                        <Input
-                                            type="number"
-                                            step="0.01"
-                                            value={hedgeOdd ?? ''}
-                                            onChange={(e) => setHedgeOdd(e.target.value === '' ? null : Number(e.target.value))}
-                                            placeholder="Ex: 1.31"
-                                        />
-                                    </FormControl>
-                                    <FormMessage />
-                                </FormItem>
-                            )}
-
-                            <FormField control={control} name="realizedProfit" render={({ field }) => (
-                                <FormItem>
-                                    <FormLabel>Lucro Final (R$)</FormLabel>
-                                    <FormControl>
-                                        <Input
-                                            className="h-11"
-                                            type="number"
-                                            inputMode="decimal"
-                                            step="0.01"
-                                            value={field.value ?? ''}
-                                            onChange={(e) => {
-                                              const raw = e.target.value === '' ? null : Number(e.target.value);
-                                              if (raw === null) {
-                                                field.onChange(null);
-                                                return;
-                                              }
-                                              if (applyGainDiscountResolution) {
-                                                const discounted = Math.round(raw * 0.955 * 100) / 100;
-                                                field.onChange(discounted);
-                                              } else {
-                                                field.onChange(raw);
-                                              }
-                                            }}
-                                            placeholder="Lucro real calculado ou manual"
-                                        />
-                                    </FormControl>
-                                    <FormMessage />
-                                </FormItem>
-                            )} />
-                            <div className="space-y-2">
-                              <div className="flex items-center gap-2">
-                                <Checkbox
-                                  checked={applyGainDiscountResolution}
-                                  onCheckedChange={(checked) => {
-                                    const isChecked = !!checked;
-                                    setApplyGainDiscountResolution(isChecked);
-                                    if (isChecked && watchedRealizedProfit !== null && watchedRealizedProfit !== undefined) {
-                                      const discounted = Math.round(Number(watchedRealizedProfit) * 0.955 * 100) / 100;
-                                      setValue('realizedProfit', discounted);
-                                    }
-                                  }}
-                                />
-                                <span className="text-sm">Aplicar desconto de 4,5% nos ganhos</span>
-                              </div>
-                            </div>
-                        </div>
+                    {watchedStatus === 'won' && watchedType !== 'single' && !!watchedSubBets?.length && (
+                      <SettlementWinner prefix="edit" legs={watchedSubBets.map(leg => ({
+                        bookmaker: houseLabel(leg.bookmaker), betType: leg.betType,
+                      }))} multiple={watchedType === 'pa_surebet'} winners={winners}
+                        onChange={setWinners} profit={winnerProfit} preserve={!!canKeepRecordedResult} />
                     )}
-
 
                      <FormField control={control} name="notes" render={({ field }) => (
                         <FormItem>
@@ -1366,11 +1258,6 @@ useEffect(() => {
                       </details>
                     )}
                 </div>
-              {tracked && activeTab !== 'free_spins' && watchedStatus !== 'void' && needsHouseReturns({ type: watchedType }, watchedStatus) && !!watchedSubBets?.length && (
-                  <div className="px-4 pb-4 sm:px-6">
-                    <HouseReturns names={watchedSubBets.map(l => houseLabel(l.bookmaker))} values={houseReturns} onChange={setHouseReturn} prefix="edit" />
-                  </div>
-                )}
               </FormBody>
              <DialogFooter className="flex-col items-stretch gap-3 border-t p-4 pt-3 md:flex-row md:items-center md:justify-between sm:p-6 sm:pt-4">
                  {(activeTab === 'surebet' || activeTab === 'pa_surebet') && (
@@ -1380,15 +1267,15 @@ useEffect(() => {
                             <p className="font-bold">{surebetCalculations.totalStake.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p>
                         </div>
                          <div>
-                            <span className="text-muted-foreground">Menor resultado estimado:</span>
-                            <p className={cn("font-bold", surebetCalculations.guaranteedProfit >= 0 ? "text-green-500" : "text-destructive")}>
-                                {surebetCalculations.guaranteedProfit.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                            <span className="text-muted-foreground">{shownResult === null ? 'Menor resultado estimado:' : 'Resultado líquido:'}</span>
+                            <p className={cn("font-bold", shownProfit >= 0 ? "text-green-500" : "text-destructive")}>
+                                {shownProfit.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                             </p>
                         </div>
                          <div>
                             <span className="text-muted-foreground">Retorno:</span>
-                            <p className={cn("font-bold", surebetCalculations.profitPercentage >= 0 ? "text-green-500" : "text-destructive")}>
-                                {isFinite(surebetCalculations.profitPercentage) ? `${surebetCalculations.profitPercentage.toFixed(2)}%` : 'N/A'}
+                            <p className={cn("font-bold", shownRoi >= 0 ? "text-green-500" : "text-destructive")}>
+                                {Number.isFinite(shownRoi) ? `${shownRoi.toFixed(2)}%` : 'N/A'}
                             </p>
                         </div>
                         {(surebetCalculations.minCashback || 0) > 0 && (
