@@ -1,5 +1,5 @@
 import { cents, recordedLegs } from './bankroll';
-import { recordedLayAmounts, winningLegReturn } from './recorded-lay';
+import { recordedLayAmounts, winningLegReturn, hasRecordedLay } from './recorded-lay';
 import type { Bet } from './types';
 
 type Terms = Parameters<typeof recordedLegs>[0] & Pick<Bet, 'betType'>;
@@ -16,7 +16,7 @@ export function settleBetProfit(bet: Terms, status: Bet['status'], winners: read
     if (status === 'lost') return -cashStake / 100 || 0;
     if (status === 'cashed_out') return cashOut != null && Number.isFinite(cashOut) && cents(cashOut) >= -cashStake ? cents(cashOut) / 100 : null;
     const selected = bet.type === 'single' ? [0] : [...new Set(winners)];
-    if (!selected.length || (bet.type !== 'pa_surebet' && selected.length !== 1)) return null;
+    if (!selected.length || (bet.type !== 'pa_surebet' && !hasRecordedLay(bet.subBets) && selected.length !== 1)) return null;
     let payout = 0;
     for (const index of selected) {
         const leg = legs[index];

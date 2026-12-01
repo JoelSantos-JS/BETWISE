@@ -22,7 +22,7 @@ export function SettlementWinner({ prefix, legs, multiple, winners, onChange, pr
           <span className="min-w-0 break-words"><strong>{index + 1}. {leg.bookmaker || "Sem casa"}</strong>{leg.betType && <span className="text-muted-foreground"> · {leg.betType}</span>}</span>
         </label>
       ))}
-      <p aria-live="polite" className="text-sm">{profit != null ? <><strong>Resultado calculado: {formatBRL(profit)}</strong><span className="block text-xs text-muted-foreground">Sem cashback, taxas ou ajustes externos.</span></> : "Selecione a perna que pagou para calcular o resultado."}</p>
+      <p aria-live="polite" className="text-sm">{profit != null ? <><strong>Resultado calculado: {formatBRL(profit)}</strong><span className="block text-xs text-muted-foreground">Sem cashback, taxas ou ajustes externos.</span></> : (multiple ? "Marque todas as pernas que pagaram para calcular o resultado." : "Selecione a perna que pagou para calcular o resultado.")}</p>
     </fieldset>
   );
 }

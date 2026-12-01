@@ -48,3 +48,12 @@ test('escrow for Lay is liability; winner receives it back plus Lay stake', () =
   assert.equal(sameSettlementTerms(mixed, { ...mixed, subBets: [mixed.subBets![0], { ...lay, lay: { ...lay.lay!, rate: 5.9 } }] }), false);
   assert.equal(settleBetProfit({ ...mixed, subBets: [mixed.subBets![0], { ...lay, lay: { ...lay.lay!, rate: 0 } }] }, 'won', [0]), null);
 });
+
+test('with Back A and Lay B, both can pay or both can lose', () => {
+  const mixed: Bet = { ...bet, subBets: [leg('A', 100, 2.2),
+    { ...leg('B', 115.5, 2.1), lay: { currency: 'BRL', rate: 1, anchor: 'stake', amount: 105 } }] };
+  assert.equal(settleBetProfit(mixed, 'won', [0, 1]), 225);
+  assert.equal(settleBetProfit(mixed, 'won', [1]), 5);
+  assert.equal(settleBetProfit(mixed, 'lost'), -215.5);
+  assert.equal(settleBetProfit(mixed, 'won', []), null);
+});

@@ -7,6 +7,10 @@ export interface RecordedLay {
   amount: number;
 }
 
+export function hasRecordedLay(legs?: readonly { lay?: RecordedLay | null }[] | null) {
+  return legs?.some(leg => leg.lay != null) ?? false;
+}
+
 const money = (value: number) => Math.round(value * 100) / 100;
 
 export function recordedLayAmounts(odd: number, lay?: RecordedLay | null) {

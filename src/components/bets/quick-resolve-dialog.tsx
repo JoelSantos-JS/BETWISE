@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { ArrowLeft, DollarSign, GitCommitHorizontal, Loader2, TrendingDown, TrendingUp } from "lucide-react";
 import { cn, formatBRL } from "@/lib/utils";
 import { SettlementWinner } from "./settlement-winner";
+import { hasRecordedLay } from "@/lib/recorded-lay";
 import { settleBetProfit } from "@/lib/bet-settlement";
 
 type ResolveStatus = "won" | "lost" | "cashed_out" | "void";
@@ -34,6 +35,7 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
 
   if (!bet) return null;
 
+  const hasLay = hasRecordedLay(bet.subBets);
   const needsWinner = status === "won" && bet.type !== "single";
   const isCashOut = status === "cashed_out";
   const cashOut = realizedProfit.trim() === "" ? null : Number(realizedProfit);
@@ -74,14 +76,14 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
               className="h-16 flex-col gap-1 border-green-500/40 text-green-600 hover:bg-green-500/10 hover:text-green-600"
               onClick={() => handlePickStatus("won")}
             >
-              <TrendingUp className="h-5 w-5" /> Ganha
+              <TrendingUp className="h-5 w-5" /> {hasLay ? "Pagou alguma" : "Ganha"}
             </Button>
             <Button
               variant="outline"
               className="h-16 flex-col gap-1 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
               onClick={() => handlePickStatus("lost")}
             >
-              <TrendingDown className="h-5 w-5" /> Perdida
+              <TrendingDown className="h-5 w-5" /> {hasLay ? "Nenhuma pagou" : "Perdida"}
             </Button>
             <Button
               variant="outline"
@@ -100,7 +102,7 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
           </div>
         ) : (
           <div className="space-y-4 py-2">
-            {needsWinner && <SettlementWinner prefix="resolve" legs={bet.subBets ?? []} multiple={bet.type === "pa_surebet"}
+            {needsWinner && <SettlementWinner prefix="resolve" legs={bet.subBets ?? []} multiple={bet.type === "pa_surebet" || hasLay}
               winners={winners} onChange={setWinners} profit={result} />}
             {isCashOut && (
               <div className="space-y-2">

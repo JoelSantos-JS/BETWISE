@@ -33,7 +33,7 @@ import { SettlementWinner } from "./settlement-winner";
 import { exactHouse } from "@/lib/bankroll";
 import { sameSettlementTerms, settleBetProfit } from "@/lib/bet-settlement";
 import { calculateLayAmounts } from "@/lib/scenario-calculator";
-import { recordedLayAmounts } from "@/lib/recorded-lay";
+import { recordedLayAmounts, hasRecordedLay } from "@/lib/recorded-lay";
 import { calculateSurebet } from "@/lib/surebet-calculator";
  
 
@@ -90,16 +90,16 @@ const surebetSchema = baseBetSchema.extend({
   type: z.literal('surebet'),
   subBets: z.array(subBetSchema).min(2, "Uma surebet deve ter pelo menos 2 apostas."),
   totalStake: z.number().optional(),
-  guaranteedProfit: z.number().optional(),
-  profitPercentage: z.number().optional(),
+  guaranteedProfit: z.number().nullable().optional(),
+  profitPercentage: z.number().nullable().optional(),
 });
 
 const paSurebetSchema = baseBetSchema.extend({
   type: z.literal('pa_surebet'),
   subBets: z.array(subBetSchema).min(2, "Uma P.A. Surebet deve ter pelo menos 2 apostas."),
   totalStake: z.number().optional(),
-  guaranteedProfit: z.number().optional(),
-  profitPercentage: z.number().optional(),
+  guaranteedProfit: z.number().nullable().optional(),
+  profitPercentage: z.number().nullable().optional(),
 });
 
 const betSchema = z.discriminatedUnion("type", [
@@ -117,8 +117,8 @@ type BetFormValues = z.infer<typeof baseBetSchema> & {
   isBoostedBet?: boolean | null;
   subBets?: z.infer<typeof subBetSchema>[];
   totalStake?: number;
-  guaranteedProfit?: number;
-  profitPercentage?: number;
+  guaranteedProfit?: number | null;
+  profitPercentage?: number | null;
 };
 
 const sportOptions = ["Futebol", "Basquete", "Tênis", "Vôlei", "Futebol Americano", "MMA", "E-Sports", "Outro"];
@@ -519,6 +519,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     ?? (watchedStatus === 'lost' || watchedStatus === 'cashed_out'
       ? settleBetProfit({ type: watchedType, subBets: watchedSubBets as Bet['subBets'] }, watchedStatus, [], watchedRealizedProfit)
       : null);
+  const hasLay = watchedType !== "single" && hasRecordedLay(watchedSubBets);
   const incompleteLay = watchedSubBets?.some(leg => leg.lay && !recordedLayAmounts(leg.odds, leg.lay));
   const shownProfit = shownResult ?? surebetCalculations.guaranteedProfit;
   const shownRoi = shownResult == null ? surebetCalculations.profitPercentage
@@ -1212,7 +1213,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                                         <FormControl><SelectTrigger className="min-h-11"><SelectValue placeholder="Selecione o status" /></SelectTrigger></FormControl>
                                         <SelectContent>
                                             {Object.entries(statusOptions).map(([key, value]) => (
-                                                <SelectItem key={key} value={key as Bet['status']}>{value}</SelectItem>
+                                                <SelectItem key={key} value={key as Bet['status']}>{hasLay && key === "won" ? "Alguma perna pagou" : hasLay && key === "lost" ? "Nenhuma perna pagou" : value}</SelectItem>
                                             ))}
                                         </SelectContent>
                                     </Select>
@@ -1252,7 +1253,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                     {watchedStatus === 'won' && watchedType !== 'single' && !!watchedSubBets?.length && (
                       <SettlementWinner prefix="edit" legs={watchedSubBets.map(leg => ({
                         bookmaker: houseLabel(leg.bookmaker), betType: leg.betType,
-                      }))} multiple={watchedType === 'pa_surebet'} winners={winners}
+                      }))} multiple={watchedType === 'pa_surebet' || hasLay} winners={winners}
                         onChange={setWinners} profit={winnerProfit} preserve={!!canKeepRecordedResult} />
                     )}
 
@@ -1342,16 +1343,19 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                         </div>
                          <div>
                             <span className="text-muted-foreground">{shownResult === null ? 'Menor resultado estimado:' : 'Resultado líquido:'}</span>
-                            <p className={cn("font-bold", shownProfit >= 0 ? "text-green-500" : "text-destructive")}>
-                                {incompleteLay ? '—' : shownProfit.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                            <p className={cn("font-bold", shownProfit != null && shownProfit >= 0 ? "text-green-500" : "text-destructive")}>
+                                {incompleteLay || shownProfit == null ? '—' : shownProfit.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                             </p>
                         </div>
                          <div>
                             <span className="text-muted-foreground">Retorno:</span>
-                            <p className={cn("font-bold", shownRoi >= 0 ? "text-green-500" : "text-destructive")}>
-                                {!incompleteLay && Number.isFinite(shownRoi) ? `${shownRoi.toFixed(2)}%` : '—'}
+                            <p className={cn("font-bold", shownRoi != null && shownRoi >= 0 ? "text-green-500" : "text-destructive")}>
+                                {!incompleteLay && shownRoi != null && Number.isFinite(shownRoi) ? `${shownRoi.toFixed(2)}%` : '—'}
                             </p>
                         </div>
+                        {hasLay && shownResult == null && (
+                          <p className="col-span-2 text-muted-foreground">Com Lay, as pernas podem ganhar ou perder juntas. A cobertura dos resultados não foi verificada, então o lucro mínimo não é estimado.</p>
+                        )}
                         {!incompleteLay && (surebetCalculations.minCashback || 0) > 0 && (
                           <div className="pl-2 border-l border-muted">
                             <span className="text-muted-foreground">Cashback Extraível:</span>

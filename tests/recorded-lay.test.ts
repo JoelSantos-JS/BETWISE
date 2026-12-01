@@ -12,11 +12,23 @@ test('accepts responsibility or stake; converts only using the selected FX rate'
   assert.equal(recordedLayAmounts(1, { currency: 'BRL', rate: 1, anchor: 'stake', amount: 10 }), null);
 });
 
-test('the live surebet summary uses Lay exposure and payout, not the Back formula', () => {
+test('the live summary uses Lay exposure without assuming a minimum profit', () => {
   const summary = calculateSurebet([
     { stake: 100, odds: 1.5 },
     { odds: 1.523, lay: { currency: 'EUR', rate: 6, anchor: 'liability', amount: 7.13 } },
   ]);
   assert.equal(summary.totalStake, 142.78);
-  assert.equal(Number(summary.guaranteedProfit.toFixed(2)), -18.22);
+  assert.equal(summary.guaranteedProfit, null);
+  assert.equal(summary.profitPercentage, null);
+});
+
+test('does not publish a daily forecast even if the Lay market text omits Lay', async () => {
+  const { conditionalProfit } = await import('../src/lib/daily-results');
+  const legs = [
+    { id: 'A', bookmaker: 'A', betType: 'Time A', stake: 100, odds: 2.2 },
+    { id: 'B', bookmaker: 'B', betType: 'Time B', stake: 115.5, odds: 2.1,
+      lay: { currency: 'BRL', rate: 1, anchor: 'stake', amount: 105 } as const },
+  ];
+  assert.equal(conditionalProfit({ id: 'sample', date: new Date(), event: 'A x B', sport: 'Futebol',
+    type: 'surebet', status: 'pending', subBets: legs }), null);
 });
