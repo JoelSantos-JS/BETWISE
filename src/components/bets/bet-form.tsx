@@ -32,6 +32,8 @@ import { HousePicker, legacyHousePrefix } from "@/components/bookmakers/house-pi
 import { SettlementWinner } from "./settlement-winner";
 import { exactHouse } from "@/lib/bankroll";
 import { sameSettlementTerms, settleBetProfit } from "@/lib/bet-settlement";
+import { calculateLayAmounts } from "@/lib/scenario-calculator";
+import { recordedLayAmounts } from "@/lib/recorded-lay";
 import { calculateSurebet } from "@/lib/surebet-calculator";
  
 
@@ -40,14 +42,24 @@ const subBetSchema = z.object({
   id: z.string().optional(),
   bookmaker: z.string().min(1, "Obrigatório"),
   betType: z.string().min(1, "Obrigatório"),
-  odds: z.coerce.number().min(1.01, "Deve ser > 1.00"),
-  stake: z.coerce.number().min(0.01, "Deve ser > 0"),
+  odds: z.coerce.number().gt(1, "Deve ser > 1.00"),
+  stake: z.coerce.number().optional(),
+  lay: z.object({
+    currency: z.enum(['BRL', 'USD', 'EUR']),
+    rate: z.coerce.number().finite().positive('Informe a cotação em reais.'),
+    anchor: z.enum(['liability', 'stake']),
+    amount: z.coerce.number().finite().positive('Informe o valor Lay ou a responsabilidade.'),
+  }).nullable().optional(),
   isFreebet: z.boolean().optional(),
   hasPa: z.boolean().optional(),
   accountName: z.string().min(1, "A conta é obrigatória."),
   accountCpf: z.string().min(1, "O CPF é obrigatório."),
   cashbackValue: z.coerce.number().min(0).optional(),
   cashbackMode: z.enum(['percent','fixed']).optional(),
+}).superRefine((leg, ctx) => {
+  if (leg.lay ? !recordedLayAmounts(leg.odds, leg.lay) : !(leg.stake && Number.isFinite(leg.stake) && leg.stake >= 0.01)) {
+    ctx.addIssue({ code: 'custom', path: leg.lay ? ['lay', 'amount'] : ['stake'], message: 'Informe um valor válido para a aposta.' });
+  }
 });
 
 const baseBetSchema = z.object({
@@ -480,13 +492,12 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     if (file) handleExtractFromImage(file);
   };
 
-  const surebetCalculations = React.useMemo(() => {
+  const surebetCalculations = (() => {
     if (watchedType !== 'surebet' && watchedType !== 'pa_surebet') {
       return { totalStake: 0, guaranteedProfit: 0, profitPercentage: 0, minCashback: 0, maxCashback: 0 };
     }
-    // @ts-ignore
     return calculateSurebet(watchedSubBets);
-  }, [watchedType, watchedSubBets]);
+  })();
 
   // Aba de Giros Grátis é informativa; mantemos apenas campos simples
 
@@ -496,7 +507,8 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
       subBets: watchedSubBets?.map(leg => ({
         ...leg, id: leg.id ?? '', bookmaker: houseLabel(leg.bookmaker),
         bookmakerId: bookmakers.find(h => h.id === leg.bookmaker)?.id ?? null,
-        stake: Number(leg.stake), odds: Number(leg.odds),
+        stake: leg.lay ? recordedLayAmounts(leg.odds, leg.lay)?.liabilityBrl ?? 0 : Number(leg.stake), odds: Number(leg.odds),
+        isFreebet: leg.lay ? false : leg.isFreebet,
       })),
     }));
   const watchedRealizedProfit = watch('realizedProfit');
@@ -507,9 +519,100 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     ?? (watchedStatus === 'lost' || watchedStatus === 'cashed_out'
       ? settleBetProfit({ type: watchedType, subBets: watchedSubBets as Bet['subBets'] }, watchedStatus, [], watchedRealizedProfit)
       : null);
+  const incompleteLay = watchedSubBets?.some(leg => leg.lay && !recordedLayAmounts(leg.odds, leg.lay));
   const shownProfit = shownResult ?? surebetCalculations.guaranteedProfit;
   const shownRoi = shownResult == null ? surebetCalculations.profitPercentage
     : (surebetCalculations.totalStake > 0 ? shownResult / surebetCalculations.totalStake * 100 : Infinity);
+
+  const renderLegPricing = (index: number) => {
+    const leg = watchedSubBets?.[index];
+    const lay = leg?.lay;
+    const pair = lay ? calculateLayAmounts(Number(leg?.odds), Number(lay.amount), lay.anchor) : null;
+    const amounts = recordedLayAmounts(Number(leg?.odds), lay);
+    const formatCurrency = (amount: number, currency: 'BRL' | 'USD' | 'EUR') =>
+      new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(amount);
+    return (
+      <div className="space-y-3">
+        <Button type="button" variant={lay ? 'secondary' : 'outline'} size="sm" aria-pressed={!!lay}
+          aria-label={`Modo Lay na perna ${index + 1}`}
+          onClick={() => {
+            setValue(`subBets.${index}.lay`, lay ? null : { currency: 'BRL', rate: 1, anchor: 'liability', amount: 0 }, { shouldDirty: true });
+            setWinners(values => values.filter(i => i !== index));
+          }}>
+          {lay ? '− Lay (contra)' : '+ Back (a favor)'}
+        </Button>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <FormField control={control} name={`subBets.${index}.odds`} render={({ field }) => (
+            <FormItem>
+              <FormLabel>{lay ? 'Odd Lay' : 'Odds'}</FormLabel>
+              <FormControl><Input className="h-11" type="number" inputMode="decimal" step="any" {...field} value={field.value ?? ''} /></FormControl>
+              <FormMessage />
+            </FormItem>
+          )} />
+          {!lay ? (
+            <FormField control={control} name={`subBets.${index}.stake`} render={({ field }) => (
+              <FormItem>
+                <FormLabel>Valor apostado (R$)</FormLabel>
+                <FormControl><Input className="h-11" type="number" inputMode="decimal" step="0.01" {...field} value={field.value ?? ''} /></FormControl>
+                <FormMessage />
+              </FormItem>
+            )} />
+          ) : (
+            <FormField control={control} name={`subBets.${index}.lay.currency`} render={({ field }) => (
+              <FormItem>
+                <FormLabel>Moeda</FormLabel>
+                <Select value={field.value} onValueChange={(currency: 'BRL' | 'USD' | 'EUR') => {
+                  setValue(`subBets.${index}.lay`, { ...lay, currency, rate: currency === 'BRL' ? 1 : 0 }, { shouldDirty: true });
+                }}>
+                  <FormControl><SelectTrigger className="h-11"><SelectValue /></SelectTrigger></FormControl>
+                  <SelectContent>
+                    <SelectItem value="BRL">Real (BRL)</SelectItem>
+                    <SelectItem value="USD">Dólar (USD)</SelectItem>
+                    <SelectItem value="EUR">Euro (EUR)</SelectItem>
+                  </SelectContent>
+                </Select>
+                <FormMessage />
+              </FormItem>
+            )} />
+          )}
+        </div>
+        {lay && <>
+          <FormField control={control} name={`subBets.${index}.lay.amount`} render={({ field }) => (
+            <FormItem>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {(['liability', 'stake'] as const).map(anchor => (
+                  <label key={anchor} className="space-y-2 text-sm font-medium">
+                    <span>{anchor === 'liability' ? 'Responsabilidade' : 'Valor Lay'} ({lay.currency})</span>
+                    <Input className="h-11" type="number" inputMode="decimal" min="0.01" step="0.01"
+                      onBlur={field.onBlur}
+                      value={lay.anchor === anchor ? (field.value || '') : (pair?.[anchor] ?? '')}
+                      onChange={event => {
+                        setValue(`subBets.${index}.lay.anchor`, anchor, { shouldDirty: true });
+                        field.onChange(event.target.value);
+                      }} />
+                  </label>
+                ))}
+              </div>
+              <FormMessage />
+            </FormItem>
+          )} />
+          {lay.currency !== 'BRL' && (
+            <FormField control={control} name={`subBets.${index}.lay.rate`} render={({ field }) => (
+              <FormItem>
+                <FormLabel>Cotação: R$ por 1 {lay.currency}</FormLabel>
+                <FormControl><Input className="h-11" type="number" min="0.000001" step="any" inputMode="decimal" {...field} value={field.value || ''} /></FormControl>
+                <FormMessage />
+              </FormItem>
+            )} />
+          )}
+          <p aria-live="polite" className="text-xs text-muted-foreground">
+            {amounts ? `Valor em risco: ${formatCurrency(amounts.liabilityBrl, 'BRL')}. Ganho se a perna bater: ${formatCurrency(amounts.stakeBrl, 'BRL')}, antes de comissão.`
+              : 'Digite a odd e um dos valores. Para dólar ou euro, informe também a cotação usada na aposta.'}
+          </p>
+        </>}
+      </div>
+    );
+  };
 
   const onSubmit: SubmitHandler<BetFormValues> = async (data) => {
     const parsed = betSchema.parse(data);
@@ -528,7 +631,10 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     } else {
       finalData.subBets = finalData.subBets?.map(l => {
         const house = houseFor(l.bookmaker);
-        return { ...l, bookmaker: house?.name ?? legacyName(l.bookmaker), bookmakerId: house?.id ?? null };
+        return {
+          ...l, bookmaker: house?.name ?? legacyName(l.bookmaker), bookmakerId: house?.id ?? null,
+          ...(l.lay ? { stake: recordedLayAmounts(l.odds, l.lay)!.liabilityBrl, isFreebet: false } : {}),
+        };
       });
     }
 
@@ -808,23 +914,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                                                 <FormMessage />
                                             </FormItem>
                                         )} />
-                                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
-                                            <FormField control={control} name={`subBets.${index}.odds`} render={({ field }) => (
-                                                <FormItem>
-                                                    <FormLabel>Odds</FormLabel>
-                                                    <FormControl><Input className="h-11" type="number" inputMode="decimal" step="0.01" {...field} value={field.value ?? ''} /></FormControl>
-                                                    <FormMessage />
-                                                </FormItem>
-                                            )} />
-                                            <FormField control={control} name={`subBets.${index}.stake`} render={({ field }) => (
-                                                <FormItem>
-                                                    <FormLabel>Valor comprometido (R$)</FormLabel>
-                                                    <p className="text-xs text-muted-foreground">Para Lay, informe a responsabilidade que ficou bloqueada.</p>
-                                                    <FormControl><Input className="h-11" type="number" inputMode="decimal" step="0.01" {...field} value={field.value ?? ''} /></FormControl>
-                                                    <FormMessage />
-                                                </FormItem>
-                                            )} />
-                                        </div>
+                                        {renderLegPricing(index)}
                                         {accountOptions.length > 0 && (
                                           <div className="space-y-2">
                                             <FormLabel>Conta salva</FormLabel>
@@ -894,7 +984,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                                                 const sb = (watchedSubBets ?? [])[index];
                                                 const v = sb?.cashbackValue ?? 0;
                                                 const m = sb?.cashbackMode ?? 'percent';
-                                                const stake = Number(sb?.stake ?? 0);
+                                                const stake = sb?.lay ? recordedLayAmounts(sb.odds, sb.lay)?.liabilityBrl ?? 0 : Number(sb?.stake ?? 0);
                                                 const cb = m === 'percent' ? stake * (v/100) : v;
                                                 const net = Math.max(stake - cb, 0);
                                                 return `Cashback: R$ ${cb.toFixed(2)} · Custo líquido: R$ ${net.toFixed(2)}`;
@@ -909,7 +999,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                                             render={({ field }) => (
                                                 <FormItem className="flex flex-row items-center space-x-2 space-y-0">
                                                     <FormControl>
-                                                        <Checkbox checked={field.value} onCheckedChange={field.onChange} />
+                                                        <Checkbox checked={!watchedSubBets?.[index]?.lay && field.value} disabled={!!watchedSubBets?.[index]?.lay} onCheckedChange={field.onChange} />
                                                     </FormControl>
                                                     <FormLabel className="text-sm font-normal flex items-center gap-1">
                                                         <Star className="w-4 h-4 text-yellow-500" /> É uma Aposta Grátis (Freebet)?
@@ -974,23 +1064,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                                                 <FormMessage />
                                             </FormItem>
                                         )} />
-                                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
-                                            <FormField control={control} name={`subBets.${index}.odds`} render={({ field }) => (
-                                                <FormItem>
-                                                    <FormLabel>Odds</FormLabel>
-                                                    <FormControl><Input className="h-11" type="number" inputMode="decimal" step="0.01" {...field} value={field.value ?? ''} /></FormControl>
-                                                    <FormMessage />
-                                                </FormItem>
-                                            )} />
-                                            <FormField control={control} name={`subBets.${index}.stake`} render={({ field }) => (
-                                                <FormItem>
-                                                    <FormLabel>Valor comprometido (R$)</FormLabel>
-                                                    <p className="text-xs text-muted-foreground">Para Lay, informe a responsabilidade que ficou bloqueada.</p>
-                                                    <FormControl><Input className="h-11" type="number" inputMode="decimal" step="0.01" {...field} value={field.value ?? ''} /></FormControl>
-                                                    <FormMessage />
-                                                </FormItem>
-                                            )} />
-                                        </div>
+                                        {renderLegPricing(index)}
                                         {accountOptions.length > 0 && (
                                           <div className="space-y-2">
                                             <FormLabel>Conta salva</FormLabel>
@@ -1060,7 +1134,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                                                 const sb = (watchedSubBets ?? [])[index];
                                                 const v = sb?.cashbackValue ?? 0;
                                                 const m = sb?.cashbackMode ?? 'percent';
-                                                const stake = Number(sb?.stake ?? 0);
+                                                const stake = sb?.lay ? recordedLayAmounts(sb.odds, sb.lay)?.liabilityBrl ?? 0 : Number(sb?.stake ?? 0);
                                                 const cb = m === 'percent' ? stake * (v/100) : v;
                                                 const net = Math.max(stake - cb, 0);
                                                 return `Cashback: R$ ${cb.toFixed(2)} · Custo líquido: R$ ${net.toFixed(2)}`;
@@ -1075,7 +1149,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                                             render={({ field }) => (
                                                 <FormItem className="flex flex-row items-center space-x-2 space-y-0">
                                                     <FormControl>
-                                                        <Checkbox checked={field.value} onCheckedChange={field.onChange} />
+                                                        <Checkbox checked={!watchedSubBets?.[index]?.lay && field.value} disabled={!!watchedSubBets?.[index]?.lay} onCheckedChange={field.onChange} />
                                                     </FormControl>
                                                     <FormLabel className="text-sm font-normal flex items-center gap-1">
                                                         <Star className="w-4 h-4 text-yellow-500" /> É uma Aposta Grátis (Freebet)?
@@ -1264,21 +1338,21 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                     <div className="grid w-full grid-cols-2 gap-2 text-xs sm:flex sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-2 sm:text-sm">
                         <div>
                             <span className="text-muted-foreground">Total Apostado:</span>
-                            <p className="font-bold">{surebetCalculations.totalStake.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p>
+                            <p className="font-bold">{incompleteLay ? '—' : surebetCalculations.totalStake.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p>
                         </div>
                          <div>
                             <span className="text-muted-foreground">{shownResult === null ? 'Menor resultado estimado:' : 'Resultado líquido:'}</span>
                             <p className={cn("font-bold", shownProfit >= 0 ? "text-green-500" : "text-destructive")}>
-                                {shownProfit.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                                {incompleteLay ? '—' : shownProfit.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                             </p>
                         </div>
                          <div>
                             <span className="text-muted-foreground">Retorno:</span>
                             <p className={cn("font-bold", shownRoi >= 0 ? "text-green-500" : "text-destructive")}>
-                                {Number.isFinite(shownRoi) ? `${shownRoi.toFixed(2)}%` : 'N/A'}
+                                {!incompleteLay && Number.isFinite(shownRoi) ? `${shownRoi.toFixed(2)}%` : '—'}
                             </p>
                         </div>
-                        {(surebetCalculations.minCashback || 0) > 0 && (
+                        {!incompleteLay && (surebetCalculations.minCashback || 0) > 0 && (
                           <div className="pl-2 border-l border-muted">
                             <span className="text-muted-foreground">Cashback Extraível:</span>
                             <p className="font-bold text-purple-500">

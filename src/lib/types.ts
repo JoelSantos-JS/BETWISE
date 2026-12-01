@@ -1,3 +1,5 @@
+import type { RecordedLay } from './recorded-lay';
+
 export interface SubBet {
     id: string;
     bookmaker: string; // Nome exibido no histórico
@@ -6,6 +8,7 @@ export interface SubBet {
     odds: number;
     stake: number;
     isFreebet?: boolean;
+    lay?: RecordedLay | null;
     hasPa?: boolean;
     cashbackValue?: number | null;
     cashbackMode?: 'percent' | 'fixed' | null;

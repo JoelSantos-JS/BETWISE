@@ -38,3 +38,13 @@ test('recorded terms match on notes edits but not payouts inputs or changed leg 
   assert.equal(sameSettlementTerms(bet, { ...bet, status: 'void' }), false);
   assert.equal(sameSettlementTerms(bet, { ...bet, subBets: [leg('A', 60, 3.16), ...bet.subBets!.slice(1)] }), false);
 });
+
+test('escrow for Lay is liability; winner receives it back plus Lay stake', () => {
+  const lay: SubBet = { ...leg('Lay', 999, 1.523), lay: { currency: 'EUR', rate: 6, anchor: 'liability', amount: 7.13 } };
+  const mixed: Bet = { ...bet, subBets: [leg('Back', 100, 1.5), lay] };
+  assert.equal(settleBetProfit(mixed, 'won', [1]), -18.22); // EUR 13.63 won, BRL 100 lost
+  assert.equal(settleBetProfit(mixed, 'won', [0]), 7.22); // BRL 50 won, EUR 7.13 lost
+  assert.equal(settleBetProfit(mixed, 'lost'), -142.78);
+  assert.equal(sameSettlementTerms(mixed, { ...mixed, subBets: [mixed.subBets![0], { ...lay, lay: { ...lay.lay!, rate: 5.9 } }] }), false);
+  assert.equal(settleBetProfit({ ...mixed, subBets: [mixed.subBets![0], { ...lay, lay: { ...lay.lay!, rate: 0 } }] }, 'won', [0]), null);
+});

@@ -187,11 +187,11 @@ export function BetCard({ bet, onEdit, onDelete, onResolve }: BetCardProps) {
                                 </Badge>
                               )}
                             </span>
-                            <Badge variant="outline" className="w-fit">@{typeof sub.odds === "number" ? sub.odds.toFixed(2) : "--"}</Badge>
+                            <Badge variant="outline" className="w-fit">{sub.lay ? 'Lay ' : ''}@{typeof sub.odds === "number" ? sub.odds.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 5 }) : "--"}</Badge>
                           </div>
                           <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">{sub.betType}</div>
                           <div className="mt-1 text-right font-bold text-primary">
-                            {formatBRL(Number(sub.stake || 0))}
+                            {sub.lay ? 'Responsabilidade: ' : ''}{formatBRL(Number(sub.stake || 0))}
                             {sub.isFreebet && <span className="text-xs font-normal text-muted-foreground"> (Freebet)</span>}
                             {sub.cashbackValue && sub.cashbackValue > 0 && (
                               <span className="ml-2 text-xs font-normal text-purple-500">

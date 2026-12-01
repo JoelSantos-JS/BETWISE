@@ -1,8 +1,11 @@
+import { recordedLayAmounts, winningLegReturn, type RecordedLay } from './recorded-lay';
+
 // Função reutilizável para calcular surebet com cashback correto
 export interface SubBetInput {
   stake?: number;
   odds?: number;
   isFreebet?: boolean;
+  lay?: RecordedLay | null;
   cashbackValue?: number | null;
   cashbackMode?: 'percent' | 'fixed' | null;
 }
@@ -20,6 +23,9 @@ export function calculateSurebet(subBets: SubBetInput[] | undefined): SurebetCal
     return { totalStake: 0, guaranteedProfit: 0, profitPercentage: 0, minCashback: 0, maxCashback: 0 };
   }
 
+  subBets = subBets.map(leg => leg.lay
+    ? { ...leg, stake: recordedLayAmounts(Number(leg.odds), leg.lay)?.liabilityBrl ?? 0, isFreebet: false }
+    : { ...leg, stake: Number(leg.stake), odds: Number(leg.odds) });
   // 1. Custo Real (Total Stake): Soma apenas as apostas com dinheiro real.
   const totalStake = subBets
     .filter(bet => !bet.isFreebet)
@@ -32,11 +38,8 @@ export function calculateSurebet(subBets: SubBetInput[] | undefined): SurebetCal
   // 2. Calcula para cada cenário: qual é o retorno se a aposta i vencer?
   // Cashback é recebido APENAS nas apostas que perdem (não na vencedora)
   const potentialReturnsWithCashback = subBets.map((winBet, winIndex) => {
-    const winStake = winBet.stake || 0;
-    const winOdds = winBet.odds || 0;
-
     // Retorno bruto da aposta vencedora
-    const grossReturn = winBet.isFreebet ? winStake * (winOdds - 1) : winStake * winOdds;
+    const grossReturn = winningLegReturn(winBet);
 
     // Calcula cashback apenas das apostas que PERDEM (todas exceto winIndex)
     const cashbackFromLosers = subBets.reduce((acc, loseBet, loseIndex) => {
