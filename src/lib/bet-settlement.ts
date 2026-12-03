@@ -1,10 +1,11 @@
 import { cents, recordedLegs } from './bankroll';
-import { recordedLayAmounts, winningLegReturn } from './recorded-lay';
+import { recordedLayAmounts, winningLegReturn, hasRecordedLay, needsLayConfirmation } from './recorded-lay';
 import type { Bet } from './types';
 
 type Terms = Parameters<typeof recordedLegs>[0] & Pick<Bet, 'betType'>;
 
 export function settleBetProfit(bet: Terms, status: Bet['status'], winners: readonly number[] = [], cashOut?: number | null): number | null {
+    if (status === 'pending' || status === 'void' || bet.subBets?.some(needsLayConfirmation)) return null;
     const legs = recordedLegs(bet).map(raw => {
         const leg = { ...raw, stake: Number(raw.stake), odds: Number(raw.odds) };
         if (!('lay' in leg) || !leg.lay) return leg;
@@ -12,11 +13,10 @@ export function settleBetProfit(bet: Terms, status: Bet['status'], winners: read
     });
     if (legs.some(leg => 'lay' in leg && leg.lay && leg.stake <= 0)) return null;
     const cashStake = legs.reduce((sum, leg) => sum + (leg.isFreebet ? 0 : cents(leg.stake)), 0);
-    if (status === 'pending' || status === 'void') return null;
     if (status === 'lost') return -cashStake / 100 || 0;
     if (status === 'cashed_out') return cashOut != null && Number.isFinite(cashOut) && cents(cashOut) >= -cashStake ? cents(cashOut) / 100 : null;
     const selected = bet.type === 'single' ? [0] : [...new Set(winners)];
-    if (!selected.length || (bet.type !== 'pa_surebet' && selected.length !== 1)) return null;
+    if (!selected.length || (bet.type !== 'pa_surebet' && !hasRecordedLay(bet.subBets) && selected.length !== 1)) return null;
     let payout = 0;
     for (const index of selected) {
         const leg = legs[index];

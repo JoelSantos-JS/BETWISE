@@ -48,3 +48,24 @@ test('escrow for Lay is liability; winner receives it back plus Lay stake', () =
   assert.equal(sameSettlementTerms(mixed, { ...mixed, subBets: [mixed.subBets![0], { ...lay, lay: { ...lay.lay!, rate: 5.9 } }] }), false);
   assert.equal(settleBetProfit({ ...mixed, subBets: [mixed.subBets![0], { ...lay, lay: { ...lay.lay!, rate: 0 } }] }, 'won', [0]), null);
 });
+
+test('with Back A and Lay B, both can pay or both can lose', () => {
+  const mixed: Bet = { ...bet, subBets: [leg('A', 100, 2.2),
+    { ...leg('B', 115.5, 2.1), lay: { currency: 'BRL', rate: 1, anchor: 'stake', amount: 105 } }] };
+  assert.equal(settleBetProfit(mixed, 'won', [0, 1]), 225);
+  assert.equal(settleBetProfit(mixed, 'won', [1]), 5);
+  assert.equal(settleBetProfit(mixed, 'lost'), -215.5);
+  assert.equal(settleBetProfit(mixed, 'won', []), null);
+});
+
+test('blocks guessed new settlement on legacy Lay labelled legs until the amount is confirmed', () => {
+  const mixed: Bet = { ...bet, subBets: [leg('A', 100, 2), { ...leg('B', 50, 1.5), betType: 'Lay Time A' }] };
+  assert.equal(settleBetProfit(mixed, 'won', [1]), null);
+  assert.equal(settleBetProfit(mixed, 'lost'), null);
+  assert.equal(settleBetProfit(mixed, 'cashed_out', [], -5), null);
+  const notesOnly = { ...mixed, notes: 'histórico preservado' };
+  assert.equal(sameSettlementTerms(mixed, notesOnly), true);
+  const confirmed: Bet = { ...mixed, subBets: [mixed.subBets![0], { ...mixed.subBets![1],
+    lay: { currency: 'BRL', rate: 1, anchor: 'liability', amount: 50 } }] };
+  assert.equal(settleBetProfit(confirmed, 'won', [1]), 0);
+});

@@ -1,4 +1,4 @@
-import { recordedLayAmounts, winningLegReturn, type RecordedLay } from './recorded-lay';
+import { recordedLayAmounts, winningLegReturn, hasRecordedLay, needsLayConfirmation, type RecordedLay } from './recorded-lay';
 
 // Função reutilizável para calcular surebet com cashback correto
 export interface SubBetInput {
@@ -6,14 +6,15 @@ export interface SubBetInput {
   odds?: number;
   isFreebet?: boolean;
   lay?: RecordedLay | null;
+  betType?: string | null;
   cashbackValue?: number | null;
   cashbackMode?: 'percent' | 'fixed' | null;
 }
 
 export interface SurebetCalculationResult {
   totalStake: number;
-  guaranteedProfit: number;
-  profitPercentage: number;
+  guaranteedProfit: number | null;
+  profitPercentage: number | null;
   minCashback: number;
   maxCashback: number;
 }
@@ -30,6 +31,12 @@ export function calculateSurebet(subBets: SubBetInput[] | undefined): SurebetCal
   const totalStake = subBets
     .filter(bet => !bet.isFreebet)
     .reduce((acc, bet) => acc + (bet.stake || 0), 0);
+
+  // An arbitrary Lay can win or lose alongside a Back. Without structured market
+  // outcomes we cannot tell which combinations are possible; don't price a floor.
+  if (hasRecordedLay(subBets) || subBets.some(needsLayConfirmation)) {
+    return { totalStake, guaranteedProfit: null, profitPercentage: null, minCashback: 0, maxCashback: 0 };
+  }
 
   if (totalStake <= 0 && !subBets.some(b => b.isFreebet)) {
     return { totalStake, guaranteedProfit: 0, profitPercentage: 0, minCashback: 0, maxCashback: 0 };

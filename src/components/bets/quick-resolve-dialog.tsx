@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { ArrowLeft, DollarSign, GitCommitHorizontal, Loader2, TrendingDown, TrendingUp } from "lucide-react";
 import { cn, formatBRL } from "@/lib/utils";
 import { SettlementWinner } from "./settlement-winner";
+import { hasRecordedLay, needsLayConfirmation } from "@/lib/recorded-lay";
 import { settleBetProfit } from "@/lib/bet-settlement";
 
 type ResolveStatus = "won" | "lost" | "cashed_out" | "void";
@@ -34,6 +35,8 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
 
   if (!bet) return null;
 
+  const hasLay = hasRecordedLay(bet.subBets);
+  const legacyLay = bet.subBets?.some(needsLayConfirmation);
   const needsWinner = status === "won" && bet.type !== "single";
   const isCashOut = status === "cashed_out";
   const cashOut = realizedProfit.trim() === "" ? null : Number(realizedProfit);
@@ -67,26 +70,31 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
           <DialogDescription className="line-clamp-2">{bet.event}</DialogDescription>
         </DialogHeader>
 
+        {legacyLay && (
+          <p role="status" className="rounded-lg border p-3 text-sm">
+            Esta aposta pode ter uma perna Lay lançada no formato antigo. Abra <strong>Editar</strong> e confirme o tipo e o valor antes de apurar o resultado.
+          </p>
+        )}
         {status === null ? (
           <div className="grid grid-cols-2 gap-3 py-2">
             <Button
               variant="outline"
               className="h-16 flex-col gap-1 border-green-500/40 text-green-600 hover:bg-green-500/10 hover:text-green-600"
-              onClick={() => handlePickStatus("won")}
+              disabled={legacyLay} onClick={() => handlePickStatus("won")}
             >
-              <TrendingUp className="h-5 w-5" /> Ganha
+              <TrendingUp className="h-5 w-5" /> {hasLay ? "Pagou alguma" : "Ganha"}
             </Button>
             <Button
               variant="outline"
               className="h-16 flex-col gap-1 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
-              onClick={() => handlePickStatus("lost")}
+              disabled={legacyLay} onClick={() => handlePickStatus("lost")}
             >
-              <TrendingDown className="h-5 w-5" /> Perdida
+              <TrendingDown className="h-5 w-5" /> {hasLay ? "Nenhuma pagou" : "Perdida"}
             </Button>
             <Button
               variant="outline"
               className="h-16 flex-col gap-1 border-blue-500/40 text-blue-600 hover:bg-blue-500/10 hover:text-blue-600"
-              onClick={() => handlePickStatus("cashed_out")}
+              disabled={legacyLay} onClick={() => handlePickStatus("cashed_out")}
             >
               <DollarSign className="h-5 w-5" /> Cash Out
             </Button>
@@ -100,7 +108,7 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
           </div>
         ) : (
           <div className="space-y-4 py-2">
-            {needsWinner && <SettlementWinner prefix="resolve" legs={bet.subBets ?? []} multiple={bet.type === "pa_surebet"}
+            {needsWinner && <SettlementWinner prefix="resolve" legs={bet.subBets ?? []} multiple={bet.type === "pa_surebet" || hasLay}
               winners={winners} onChange={setWinners} profit={result} />}
             {isCashOut && (
               <div className="space-y-2">

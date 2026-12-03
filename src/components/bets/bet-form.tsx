@@ -33,7 +33,7 @@ import { SettlementWinner } from "./settlement-winner";
 import { exactHouse } from "@/lib/bankroll";
 import { sameSettlementTerms, settleBetProfit } from "@/lib/bet-settlement";
 import { calculateLayAmounts } from "@/lib/scenario-calculator";
-import { recordedLayAmounts } from "@/lib/recorded-lay";
+import { recordedLayAmounts, hasRecordedLay, needsLayConfirmation } from "@/lib/recorded-lay";
 import { calculateSurebet } from "@/lib/surebet-calculator";
  
 
@@ -90,16 +90,16 @@ const surebetSchema = baseBetSchema.extend({
   type: z.literal('surebet'),
   subBets: z.array(subBetSchema).min(2, "Uma surebet deve ter pelo menos 2 apostas."),
   totalStake: z.number().optional(),
-  guaranteedProfit: z.number().optional(),
-  profitPercentage: z.number().optional(),
+  guaranteedProfit: z.number().nullable().optional(),
+  profitPercentage: z.number().nullable().optional(),
 });
 
 const paSurebetSchema = baseBetSchema.extend({
   type: z.literal('pa_surebet'),
   subBets: z.array(subBetSchema).min(2, "Uma P.A. Surebet deve ter pelo menos 2 apostas."),
   totalStake: z.number().optional(),
-  guaranteedProfit: z.number().optional(),
-  profitPercentage: z.number().optional(),
+  guaranteedProfit: z.number().nullable().optional(),
+  profitPercentage: z.number().nullable().optional(),
 });
 
 const betSchema = z.discriminatedUnion("type", [
@@ -117,8 +117,8 @@ type BetFormValues = z.infer<typeof baseBetSchema> & {
   isBoostedBet?: boolean | null;
   subBets?: z.infer<typeof subBetSchema>[];
   totalStake?: number;
-  guaranteedProfit?: number;
-  profitPercentage?: number;
+  guaranteedProfit?: number | null;
+  profitPercentage?: number | null;
 };
 
 const sportOptions = ["Futebol", "Basquete", "Tênis", "Vôlei", "Futebol Americano", "MMA", "E-Sports", "Outro"];
@@ -519,6 +519,8 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     ?? (watchedStatus === 'lost' || watchedStatus === 'cashed_out'
       ? settleBetProfit({ type: watchedType, subBets: watchedSubBets as Bet['subBets'] }, watchedStatus, [], watchedRealizedProfit)
       : null);
+  const hasLay = watchedType !== "single" && hasRecordedLay(watchedSubBets);
+  const legacyLay = watchedType !== "single" && watchedSubBets?.some(needsLayConfirmation);
   const incompleteLay = watchedSubBets?.some(leg => leg.lay && !recordedLayAmounts(leg.odds, leg.lay));
   const shownProfit = shownResult ?? surebetCalculations.guaranteedProfit;
   const shownRoi = shownResult == null ? surebetCalculations.profitPercentage
@@ -527,19 +529,25 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
   const renderLegPricing = (index: number) => {
     const leg = watchedSubBets?.[index];
     const lay = leg?.lay;
+    const unconfirmedLay = leg && needsLayConfirmation(leg);
     const pair = lay ? calculateLayAmounts(Number(leg?.odds), Number(lay.amount), lay.anchor) : null;
     const amounts = recordedLayAmounts(Number(leg?.odds), lay);
     const formatCurrency = (amount: number, currency: 'BRL' | 'USD' | 'EUR') =>
       new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(amount);
     return (
       <div className="space-y-3">
+        {unconfirmedLay && (
+          <p role="status" className="rounded-lg border p-3 text-xs">
+            O texto desta perna menciona Lay. Se for uma aposta contra, confirme em <strong>Configurar Lay</strong> e revise se o valor salvo era mesmo a responsabilidade em reais. Se for Back, corrija o nome do mercado.
+          </p>
+        )}
         <Button type="button" variant={lay ? 'secondary' : 'outline'} size="sm" aria-pressed={!!lay}
           aria-label={`Modo Lay na perna ${index + 1}`}
           onClick={() => {
-            setValue(`subBets.${index}.lay`, lay ? null : { currency: 'BRL', rate: 1, anchor: 'liability', amount: 0 }, { shouldDirty: true });
+            setValue(`subBets.${index}.lay`, lay ? null : { currency: 'BRL', rate: 1, anchor: 'liability', amount: unconfirmedLay ? Number(leg?.stake) || 0 : 0 }, { shouldDirty: true });
             setWinners(values => values.filter(i => i !== index));
           }}>
-          {lay ? '− Lay (contra)' : '+ Back (a favor)'}
+          {lay ? '− Lay (contra)' : unconfirmedLay ? 'Configurar Lay' : '+ Back (a favor)'}
         </Button>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FormField control={control} name={`subBets.${index}.odds`} render={({ field }) => (
@@ -552,7 +560,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
           {!lay ? (
             <FormField control={control} name={`subBets.${index}.stake`} render={({ field }) => (
               <FormItem>
-                <FormLabel>Valor apostado (R$)</FormLabel>
+                <FormLabel>{unconfirmedLay ? 'Valor registrado (R$)' : 'Valor apostado (R$)'}</FormLabel>
                 <FormControl><Input className="h-11" type="number" inputMode="decimal" step="0.01" {...field} value={field.value ?? ''} /></FormControl>
                 <FormMessage />
               </FormItem>
@@ -657,6 +665,10 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
       finalData.bankrollTracked = betToEdit.bankrollTracked === true;
       finalData.houseReturns = betToEdit.houseReturns ?? null;
     } else {
+      if (finalData.subBets?.some(needsLayConfirmation) && ['won', 'lost', 'cashed_out'].includes(finalData.status)) {
+        toast({ variant: 'destructive', title: 'Confirme o tipo e o valor da perna Lay antes de finalizar.' });
+        return;
+      }
       const profit = settleBetProfit(finalData, finalData.status, winners, finalData.realizedProfit);
       if (profit === null && (finalData.status === 'won' || finalData.status === 'cashed_out')) {
         toast({ variant: 'destructive',
@@ -1212,7 +1224,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                                         <FormControl><SelectTrigger className="min-h-11"><SelectValue placeholder="Selecione o status" /></SelectTrigger></FormControl>
                                         <SelectContent>
                                             {Object.entries(statusOptions).map(([key, value]) => (
-                                                <SelectItem key={key} value={key as Bet['status']}>{value}</SelectItem>
+                                                <SelectItem key={key} value={key as Bet['status']}>{hasLay && key === "won" ? "Alguma perna pagou" : hasLay && key === "lost" ? "Nenhuma perna pagou" : value}</SelectItem>
                                             ))}
                                         </SelectContent>
                                     </Select>
@@ -1252,7 +1264,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                     {watchedStatus === 'won' && watchedType !== 'single' && !!watchedSubBets?.length && (
                       <SettlementWinner prefix="edit" legs={watchedSubBets.map(leg => ({
                         bookmaker: houseLabel(leg.bookmaker), betType: leg.betType,
-                      }))} multiple={watchedType === 'pa_surebet'} winners={winners}
+                      }))} multiple={watchedType === 'pa_surebet' || hasLay} winners={winners}
                         onChange={setWinners} profit={winnerProfit} preserve={!!canKeepRecordedResult} />
                     )}
 
@@ -1342,16 +1354,19 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                         </div>
                          <div>
                             <span className="text-muted-foreground">{shownResult === null ? 'Menor resultado estimado:' : 'Resultado líquido:'}</span>
-                            <p className={cn("font-bold", shownProfit >= 0 ? "text-green-500" : "text-destructive")}>
-                                {incompleteLay ? '—' : shownProfit.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                            <p className={cn("font-bold", shownProfit != null && shownProfit >= 0 ? "text-green-500" : "text-destructive")}>
+                                {incompleteLay || shownProfit == null ? '—' : shownProfit.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                             </p>
                         </div>
                          <div>
                             <span className="text-muted-foreground">Retorno:</span>
-                            <p className={cn("font-bold", shownRoi >= 0 ? "text-green-500" : "text-destructive")}>
-                                {!incompleteLay && Number.isFinite(shownRoi) ? `${shownRoi.toFixed(2)}%` : '—'}
+                            <p className={cn("font-bold", shownRoi != null && shownRoi >= 0 ? "text-green-500" : "text-destructive")}>
+                                {!incompleteLay && shownRoi != null && Number.isFinite(shownRoi) ? `${shownRoi.toFixed(2)}%` : '—'}
                             </p>
                         </div>
+                        {hasLay && !legacyLay && shownResult == null && (
+                          <p className="col-span-2 text-muted-foreground">Com Lay, as pernas podem ganhar ou perder juntas. A cobertura dos resultados não foi verificada, então o lucro mínimo não é estimado.</p>
+                        )}
                         {!incompleteLay && (surebetCalculations.minCashback || 0) > 0 && (
                           <div className="pl-2 border-l border-muted">
                             <span className="text-muted-foreground">Cashback Extraível:</span>

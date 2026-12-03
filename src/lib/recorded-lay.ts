@@ -7,6 +7,15 @@ export interface RecordedLay {
   amount: number;
 }
 
+export function hasRecordedLay(legs?: readonly { lay?: RecordedLay | null }[] | null) {
+  return legs?.some(leg => leg.lay != null) ?? false;
+}
+
+/** A legacy text label is a prompt for review, not proof of side or of currency. */
+export function needsLayConfirmation(leg: { lay?: RecordedLay | null; betType?: string | null }) {
+  return !leg.lay && typeof leg.betType === 'string' && /\blay\b/i.test(leg.betType);
+}
+
 const money = (value: number) => Math.round(value * 100) / 100;
 
 export function recordedLayAmounts(odd: number, lay?: RecordedLay | null) {

@@ -17,7 +17,8 @@ export function conditionalProfit(bet: Bet): number | null {
     // Back/Lay liability and the result of early payment can't be inferred from
     // a market label. For regular legs show only the modeled standard scenario.
     if (legs.length < 2 || legs.some(l => !(l.odds > 1 && l.stake > 0) || /\blay\b/i.test(l.betType))) return null;
-    return currencyRound(calculateSurebet(legs).guaranteedProfit);
+    const projected = calculateSurebet(legs).guaranteedProfit;
+    return projected == null ? null : currencyRound(projected);
 }
 
 const asValidDate = (value: Date) => {
