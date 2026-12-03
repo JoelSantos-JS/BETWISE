@@ -353,7 +353,8 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     setValue('type', type);
     setValue('sport', sport || 'Futebol');
     setValue('event', clean(result.event));
-    setValue('date', toValidDate(result.date) ?? new Date());
+    // New imports use the registration date, not a date read from the screenshot.
+    if (!betToEdit) setValue('date', new Date());
     setValue('status', result.status || 'pending');
     setWinners([]);
     setValue("realizedProfit", null);
