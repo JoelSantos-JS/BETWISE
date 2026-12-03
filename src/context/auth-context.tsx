@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import { browserLocalPersistence, onAuthStateChanged, setPersistence, User, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
+import { onAuthStateChanged, User, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
 import { auth, db } from '@/lib/firebase';
 import { doc, setDoc } from 'firebase/firestore';
 import { maintainSession } from '@/lib/auth-session';
@@ -21,19 +21,6 @@ const AuthContext = createContext<AuthContextType>({
   login: async () => {},
   logout: async () => {},
 });
-
-async function configurePersistentSignIn() {
-  // Use durable same-origin storage when available. Leave Firebase's normal
-  // fallback hierarchy in place if the browser blocks local storage.
-  try {
-    const probe = `betwise:auth-storage:${crypto.randomUUID()}`;
-    localStorage.setItem(probe, '1');
-    localStorage.removeItem(probe);
-    await setPersistence(auth, browserLocalPersistence);
-  } catch {
-    // Persistence may be restricted in private browsing or managed profiles.
-  }
-}
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -70,7 +57,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, [user]);
 
   const signup = async (email: string, password: string) => {
-    await configurePersistentSignIn();
     const userCredential = await createUserWithEmailAndPassword(auth, email, password);
     // Create a user document in Firestore
     const userDocRef = doc(db, 'users', userCredential.user.uid);
@@ -82,8 +68,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     return userCredential;
   }
 
-  const login = async (email: string, password: string) => {
-    await configurePersistentSignIn();
+  const login = (email: string, password: string) => {
     return signInWithEmailAndPassword(auth, email, password);
   }
 
