@@ -54,6 +54,8 @@ export interface Bet {
   accountName?: string | null;
   accountCpf?: string | null;
   notes?: string;
+  tipKickoff?: string | null; // Horário de Brasília, sem segundos.
+  operationCoverage?: string | null; // Confirmação associada aos termos registrados.
   earnedFreebetValue?: number | null; // Valor da freebet ganha com esta aposta
   realizedProfit?: number | null; // Lucro final real inserido manualmente
   outcomeScenario?: OutcomeScenario | null; // Cenário de resolução da aposta

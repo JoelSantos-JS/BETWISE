@@ -17,7 +17,7 @@ import { LogOut, Shield } from "lucide-react";
 
 
 export function UserNav() {
-  const { user, logout } = useAuth();
+  const { user, loading, logout } = useAuth();
   const router = useRouter();
 
   const handleLogout = async () => {
@@ -28,6 +28,8 @@ export function UserNav() {
       console.error("Failed to log out", error);
     }
   };
+
+  if (loading) return <span role="status" className="text-sm text-muted-foreground">Restaurando sessão…</span>;
 
   if (!user) {
     return (
