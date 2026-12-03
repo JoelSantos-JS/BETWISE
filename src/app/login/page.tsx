@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -22,7 +22,7 @@ const formSchema = z.object({
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, user, loading } = useAuth();
   const { toast } = useToast();
   const [isLoading, setIsLoading] = useState(false);
 
@@ -34,12 +34,16 @@ export default function LoginPage() {
     },
   });
 
+  useEffect(() => {
+    if (!loading && user) router.replace('/dashboard');
+  }, [loading, user, router]);
+
   const onSubmit = async (values: z.infer<typeof formSchema>) => {
     setIsLoading(true);
     try {
       await login(values.email, values.password);
       toast({ title: 'Login bem-sucedido!', description: 'Bem-vindo de volta.' });
-      router.push('/dashboard');
+      router.replace('/dashboard');
     } catch (error: any) {
       console.error(error);
       const errorCode = error.code;
@@ -56,6 +60,10 @@ export default function LoginPage() {
         setIsLoading(false);
     }
   };
+
+  if (loading || user) {
+    return <AuthShell><p role="status" className="text-sm text-muted-foreground">Restaurando sessão…</p></AuthShell>;
+  }
 
   return (
     <AuthShell>

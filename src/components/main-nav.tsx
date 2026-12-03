@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import {
   LayoutDashboard,
   ListChecks,
+  CalendarDays,
   PlusCircle,
   Calculator,
   Settings2,
@@ -23,6 +24,12 @@ export function MainNav({
       label: "Visão geral",
       icon: LayoutDashboard,
       active: pathname === `/dashboard`,
+    },
+    {
+      href: "/dashboard/operacao",
+      label: "Operação",
+      icon: CalendarDays,
+      active: pathname === "/dashboard/operacao",
     },
     {
       href: "/dashboard/add-bet",
