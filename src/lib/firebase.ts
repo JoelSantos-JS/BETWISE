@@ -1,6 +1,13 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getFirestore } from "firebase/firestore";
-import { getAuth } from "firebase/auth";
+import {
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  browserSessionPersistence,
+  getAuth,
+  indexedDBLocalPersistence,
+  initializeAuth,
+} from "firebase/auth";
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_API_KEY || "AIzaSyBTpEZ2WYDQgm-SEnRcGzVATKvTwFe3PsI",
@@ -13,6 +20,17 @@ const firebaseConfig = {
 
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 const db = getFirestore(app);
-const auth = getAuth(app);
+const auth = typeof window === "undefined"
+  ? getAuth(app)
+  : initializeAuth(app, {
+      popupRedirectResolver: browserPopupRedirectResolver,
+      // Use the same first choice on login and on cold reload. Firebase can
+      // still restore and migrate existing IndexedDB sessions.
+      persistence: [
+        browserLocalPersistence,
+        indexedDBLocalPersistence,
+        browserSessionPersistence,
+      ],
+    });
 
 export { app, db, auth };
