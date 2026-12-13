@@ -10,7 +10,7 @@ const LABEL = { won: 'Green ✅', lost: 'Red ❌', void: 'Devolvida ↩️' } as
 /** Aviso de uma aposta que a conferência levou a um fim. null se não há o que avisar. */
 export function betNotice(bet: Bet): Notice | null {
   const c = bet.autoCheck;
-  const url = '/dashboard/operacao', tag = `bet-${bet.id}`;
+  const url = bet.prop ? '/dashboard/ao-vivo' : '/dashboard/operacao', tag = `bet-${bet.id}`;
   const what = bet.type === 'single' ? bet.betType ?? '' : bet.type === 'pa_surebet' ? 'P.A. Surebet' : 'Surebet';
   if (bet.status === 'won' || bet.status === 'lost' || bet.status === 'void') {
     const profit = bet.realizedProfit != null && bet.status !== 'void' ? ` · ${bet.realizedProfit > 0 ? '+' : ''}${brl(bet.realizedProfit)}` : '';
@@ -27,6 +27,6 @@ export function propNotice(p: PlayerProp & { id?: string }, r: PropResult): Noti
   return {
     title: `${title} · ${p.athleteName}`,
     body: `${propText(p).replace(p.athleteName + ' · ', '')} · ${r.value !== null ? 'fez ' : ''}${propResultText(p, r)} · ${game}`,
-    url: '/dashboard/operacao', tag: `prop-${p.id ?? p.eventId + p.athleteId}`,
+    url: '/dashboard/ao-vivo', tag: `prop-${p.id ?? p.eventId + p.athleteId}`,
   };
 }

@@ -21,3 +21,14 @@ export function propBetUpdate(bet: Bet, prop: PlayerProp, result: PropResult): P
     autoCheck: { ...base, settledAt: result.settledAt, legs: [{ label: bet.betType ?? '', outcome: result.outcome === 'win' ? 'win' : result.outcome === 'push' ? 'push' : 'loss' }] },
   };
 }
+
+export type PropLink = { reason: string; note: string; terms: string; at: string };
+
+/** Acompanhamento novo para uma aposta já registrada, e o que gravar na aposta. */
+export function trackerForBet(prop: PlayerProp, bet: Pick<Bet, 'id' | 'bookmaker' | 'stake'>, trackerId: string) {
+  const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date(prop.gameDate));
+  return {
+    tracker: { ...prop, day, betId: bet.id, bookmaker: bet.bookmaker ?? null, stake: bet.stake ?? null, result: null, linkedFrom: 'bet', createdAt: new Date().toISOString() },
+    bet: { prop: { ...prop, trackerId }, propLink: null },
+  };
+}

@@ -2,6 +2,8 @@
 // Busca no servidor (/api/nba) com cache curto no navegador.
 import type { NbaPlayer, PlayerInsight } from '@/lib/props/espn-nba';
 import type { BoxScore } from '@/lib/props/model';
+import type { LinkResult } from '@/lib/props/link';
+import type { PropCandidate } from '@/lib/props/parse';
 
 const insights = new Map<string, { at: number; p: Promise<PlayerInsight> }>();
 const INSIGHT_TTL = 15 * 60_000;
@@ -23,6 +25,8 @@ export function loadInsight(athleteId: string, teamId: string, fresh = false): P
   p.catch(() => insights.delete(key));
   return p;
 }
+
+export const linkBet = (c: PropCandidate) => json<LinkResult>(`/api/nba?link=${encodeURIComponent(c.text)}&event=${encodeURIComponent(c.event)}&day=${c.day}${c.odds ? `&odds=${c.odds}` : ''}${c.strict ? '&strict=1' : ''}`);
 
 export const loadBox = (eventId: string, final = false) => json<BoxScore>(`/api/nba?box=${eventId}${final ? '&final=1' : ''}`);
 

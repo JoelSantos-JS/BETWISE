@@ -1,0 +1,108 @@
+// Lê o texto de uma aposta de jogador já registrada ("Kevin Durant mais de 17,5 pontos",
+// "Durant - Over 17.5 Points", "S. Barnes 20+ pontos") e separa jogador, mercado, lado e linha.
+// Quando o texto não é claro, devolve null e a aposta segue como antes.
+import { plain } from '../results/market';
+import type { PropDir, PropMarket } from './model';
+
+export type ParsedProp = { player: string; initial: string | null; market: PropMarket; dir: PropDir; line: number };
+
+const THREES = /\b(cestas? de (3|tres)|bolas? de (3|tres)|arremessos? de (3|tres)( pontos)?|lances? de (3|tres)|(3|tres) pontos (convertidos|marcados)?|triplos?|3pts?|3-pt|3 pt|threes?|three pointers?|3 pointers?|3-pointers?)\b/;
+const PTS = /\b(pontos|points|pts|ponto)\b/;
+const REB = /\b(rebotes?|rebounds?|reb)\b/;
+const AST = /\b(assistencias?|assists?|ast)\b/;
+const STL = /\b(roubos?( de bola)?|roubadas?( de bola)?|steals?|stl)\b/;
+const BLK = /\b(tocos?|bloqueios?|blocks?|blk)\b/;
+const TOV = /\b(turnovers?|perdas? de bola|bolas? perdidas?|erros?)\b/;
+
+function marketOf(t: string): PropMarket | null {
+  if (/\b(pra|p ?\+ ?r ?\+ ?a|pts ?\+ ?reb ?\+ ?ast)\b/.test(t)) return 'pra';
+  if (/\b(p ?\+ ?r|pts ?\+ ?reb)\b/.test(t)) return 'pr';
+  if (/\b(p ?\+ ?a|pts ?\+ ?ast)\b/.test(t)) return 'pa';
+  if (/\b(r ?\+ ?a|reb ?\+ ?ast)\b/.test(t)) return 'ra';
+  if (THREES.test(t)) return 'threes';
+  const p = PTS.test(t), r = REB.test(t), a = AST.test(t);
+  if (p && r && a) return 'pra';
+  if (p && r) return 'pr';
+  if (p && a) return 'pa';
+  if (r && a) return 'ra';
+  if (p) return 'points';
+  if (r) return 'rebounds';
+  if (a) return 'assists';
+  if (STL.test(t)) return 'steals';
+  if (BLK.test(t)) return 'blocks';
+  if (TOV.test(t)) return 'turnovers';
+  return null;
+}
+
+const NUM = '(\\d+(?:\\.\\d+)?)';
+function sideOf(t: string): { dir: PropDir; line: number } | null {
+  let m = new RegExp(`\\b(mais de|acima de|over|o|maior que|\\+ de)\\s*${NUM}`).exec(t);
+  if (m) return { dir: 'over', line: Number(m[2]) };
+  m = new RegExp(`\\b(menos de|abaixo de|under|u|menor que)\\s*${NUM}`).exec(t);
+  if (m) return { dir: 'under', line: Number(m[2]) };
+  // "20+ pontos", "pelo menos 20", "20 ou mais": precisa de 20, igual a mais de 19,5.
+  m = new RegExp(`(?:^|\\s)${NUM}\\s*\\+(?!\\s*\\d)`).exec(t) ?? new RegExp(`\\b(?:pelo menos|no minimo|at least)\\s*${NUM}`).exec(t) ?? new RegExp(`${NUM}\\s*(?:ou mais|or more)\\b`).exec(t);
+  if (m && Number.isInteger(Number(m[1]))) return { dir: 'over', line: Number(m[1]) - 0.5 };
+  m = new RegExp(`(?:^|\\s)\\+\\s*${NUM}\\b`).exec(t);
+  if (m) return { dir: 'over', line: Number(m[1]) };
+  return null;
+}
+
+const NOISE = new Set(['mais', 'menos', 'de', 'do', 'da', 'dos', 'das', 'acima', 'abaixo', 'over', 'under', 'o', 'u', 'e', 'and', 'ou', 'or',
+  'total', 'totais', 'jogador', 'jogadores', 'player', 'players', 'prop', 'props', 'linha', 'nba', 'basquete', 'pelo', 'menos', 'minimo', 'no', 'at', 'least',
+  'pontos', 'ponto', 'points', 'pts', 'rebotes', 'rebote', 'rebounds', 'rebound', 'reb', 'assistencias', 'assistencia', 'assists', 'assist', 'ast',
+  'cestas', 'cesta', 'bolas', 'bola', 'arremessos', 'arremesso', 'lances', 'lance', 'tres', 'triplos', 'triplo', 'threes', 'three', 'pointers', 'pointer', 'pt', 'convertidos', 'marcados',
+  'roubos', 'roubo', 'roubadas', 'roubada', 'steals', 'steal', 'stl', 'tocos', 'toco', 'bloqueios', 'bloqueio', 'blocks', 'block', 'blk',
+  'turnovers', 'turnover', 'perdas', 'perda', 'perdidas', 'perdida', 'erros', 'erro', 'pra', 'p', 'r', 'a', 'maior', 'menor', 'que', 'more', 'mercado',
+  'aposta', 'simples', 'single', 'live', 'ao', 'vivo', 'jogo', 'partida', 'incluindo', 'prorrogacao', 'ot', 'sim', 'yes']);
+
+/** Separa jogador, mercado, lado e linha. null quando falta qualquer um. */
+export function parsePropText(raw: string | null | undefined): ParsedProp | null {
+  if (!raw) return null;
+  const t = plain(raw);
+  const market = marketOf(t), side = sideOf(t);
+  if (!market || !side || !(side.line >= 0) || side.line > 200) return null;
+  const words = t.replace(/[^a-z0-9.'\- ]/g, ' ').replace(/\b\d+(?:\.\d+)?\b/g, ' ').split(/\s+/).map(w => w.replace(/^[.'-]+|[.'-]+$/g, '')).filter(Boolean);
+  const keep = words.filter(w => !NOISE.has(w) && /[a-z]/.test(w));
+  // "K. Durant": a inicial ajuda a escolher entre jogadores de mesmo sobrenome.
+  const initial = keep.length > 1 && keep[0].length === 1 ? keep[0] : null;
+  const name = keep.filter(w => w.length > 1);
+  if (!name.length || name.join('').length < 3 || name.length > 4) return null;
+  return { player: name.join(' '), initial, market, dir: side.dir, line: side.line };
+}
+
+const NOT_BASKETBALL = /tenis|volei|americano|american|mma|ufc|e-?sports?|beisebol|baseball|hockey|hoquei|handebol|cricket/;
+const BASKETBALL_ONLY: PropMarket[] = ['points', 'rebounds', 'threes', 'blocks', 'pra', 'pr', 'pa', 'ra'];
+
+export type PropCandidate = { text: string; event: string; day: string; odds: number | null; strict: boolean; terms: string };
+
+/** Dia de Brasília (YYYY-MM-DD), igual ao da conferência. */
+const brDay = (d: Date) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(d);
+
+/**
+ * Aposta simples pendente que parece prop de jogador da NBA e ainda não está ligada.
+ * O esporte padrão do cadastro é Futebol, então só fica de fora o que é claramente outro esporte;
+ * com Futebol marcado e um mercado que existe nos dois (assistências), exige que o time do jogador esteja no evento.
+ */
+export function propCandidate(bet: { type?: string; status?: string; sport?: string | null; event?: string | null; betType?: string | null; odds?: number | null; tipKickoff?: string | null; date?: Date | null; prop?: unknown }): PropCandidate | null {
+  if (bet.type !== 'single' || bet.status !== 'pending' || bet.prop || !bet.betType) return null;
+  const sport = plain(bet.sport ?? '');
+  if (NOT_BASKETBALL.test(sport)) return null;
+  const parsed = parsePropText(bet.betType);
+  if (!parsed) return null;
+  const basketball = /basquete|basket|nba/.test(sport);
+  const day = /^\d{4}-\d{2}-\d{2}/.test(bet.tipKickoff ?? '') ? bet.tipKickoff!.slice(0, 10) : bet.date instanceof Date && !isNaN(bet.date.getTime()) ? brDay(bet.date) : null;
+  if (!day) return null;
+  const odds = Number(bet.odds);
+  return {
+    text: bet.betType, event: bet.event ?? '', day, odds: Number.isFinite(odds) && odds > 1 ? odds : null,
+    strict: !basketball && !BASKETBALL_ONLY.includes(parsed.market), terms: `${bet.betType}|${bet.event ?? ''}|${day}`,
+  };
+}
+
+/** Quando tentar ligar de novo uma aposta que não deu: texto mudou, ou passou o tempo para o jogo aparecer na ESPN. */
+export function shouldRetryLink(link: { terms?: string; at?: string; reason?: string } | null | undefined, c: PropCandidate, now: Date) {
+  if (!link || link.terms !== c.terms) return true;
+  const wait = link.reason === 'fonte' ? 10 * 60_000 : link.reason === 'jogo' ? 3 * 3_600_000 : 24 * 3_600_000;
+  return now.getTime() - new Date(link.at ?? 0).getTime() > wait;
+}

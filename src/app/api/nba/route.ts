@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { boxScore, playerInsight, searchPlayers } from '@/lib/props/espn-nba';
+import { linkPropBet } from '@/lib/props/link';
 
 // Dados de jogador da NBA pela ESPN: busca, forma recente, status e box score ao vivo.
 export const maxDuration = 20;
@@ -18,6 +19,12 @@ export async function GET(req: NextRequest) {
     if (player || team) {
       if (!ID.test(player ?? '') || !ID.test(team ?? '')) return Response.json({ error: 'Jogador inválido.' }, { status: 400 });
       return Response.json(await playerInsight(player!, team!));
+    }
+    const link = p.get('link');
+    if (link != null) {
+      const day = p.get('day') ?? '', event = p.get('event') ?? '', odds = Number(p.get('odds'));
+      if (!link.trim() || link.length > 200 || event.length > 200 || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return Response.json({ error: 'Pedido inválido.' }, { status: 400 });
+      return Response.json(await linkPropBet({ text: link, event, day, odds: Number.isFinite(odds) && odds > 1 ? odds : null, strict: p.get('strict') === '1' }));
     }
     const box = p.get('box');
     if (box) {

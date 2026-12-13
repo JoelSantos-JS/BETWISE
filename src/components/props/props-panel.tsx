@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, deleteDoc, doc, onSnapshot, query, runTransaction, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDocs, onSnapshot, query, runTransaction, Timestamp, where, writeBatch } from 'firebase/firestore';
 import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useBets } from '@/context/bet-provider';
@@ -9,12 +9,14 @@ import { db } from '@/lib/firebase';
 import { brDay, brKickoff, shiftBrDay } from '@/lib/results/auto-check';
 import { BETS_CHANGED_EVENT, withoutUndefined } from '@/lib/results/settings';
 import { propText, settleProp, type BoxScore, type PlayerProp } from '@/lib/props/model';
-import { propBetUpdate } from '@/lib/props/settle-bet';
+import { propBetUpdate, trackerForBet } from '@/lib/props/settle-bet';
+import { parsePropText, propCandidate, shouldRetryLink } from '@/lib/props/parse';
 import type { Bet } from '@/lib/types';
 import { PushCard } from '@/components/pwa/push-card';
-import { loadBox } from './data';
+import { linkBet, loadBox } from './data';
 import { PropCard, type PropRow } from './prop-card';
 import { PropForm, type NewProp } from './prop-form';
+import { PropsStrip } from './props-strip';
 
 const MIN = 60_000;
 const eventName = (p: PlayerProp) => p.home ? `${p.teamName} x ${p.opponentName}` : `${p.opponentName} x ${p.teamName}`;
@@ -26,7 +28,9 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
   const [adding, setAdding] = useState(false), [busy, setBusy] = useState(false), [feedback, setFeedback] = useState('');
   const [boxes, setBoxes] = useState<Record<string, BoxScore>>({});
   const [now, setNow] = useState(() => new Date());
-  const settling = useRef(new Set<string>());
+  const [openRows, setOpenRows] = useState<PropRow[]>([]);
+  const [pending, setPending] = useState<Bet[]>([]), [pendingRound, setPendingRound] = useState(0);
+  const settling = useRef(new Set<string>()), linking = useRef(new Set<string>());
 
   useEffect(() => { const t = window.setInterval(() => setNow(new Date()), 30_000); return () => window.clearInterval(t); }, []);
   useEffect(() => {
@@ -35,9 +39,61 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
     return onSnapshot(q, s => setRows(s.docs.map(d => ({ ...d.data(), id: d.id }) as PropRow)), () => setError('Não consegui carregar os props.'));
   }, [uid, day]);
 
-  const shown = useMemo(() => (rows ?? [])
-    .filter(r => r.day === day || (day === today && !r.result && r.day > shiftBrDay(today, -3)))
-    .sort((a, b) => Number(!!a.result) - Number(!!b.result) || a.gameDate.localeCompare(b.gameDate)), [rows, day, today]);
+  // Props ainda abertos de qualquer dia (inclui apostas antigas ligadas agora), só na visão de hoje.
+  useEffect(() => {
+    if (day !== today) { setOpenRows([]); return; }
+    const q = query(collection(db, 'users', uid, 'playerProps'), where('result', '==', null));
+    return onSnapshot(q, s => setOpenRows(s.docs.map(d => ({ ...d.data(), id: d.id }) as PropRow)), () => setOpenRows([]));
+  }, [uid, day, today]);
+
+  // Apostas pendentes já registradas: as que forem prop de jogador entram no painel sozinhas.
+  useEffect(() => {
+    const again = () => setPendingRound(x => x + 1);
+    window.addEventListener(BETS_CHANGED_EVENT, again);
+    return () => window.removeEventListener(BETS_CHANGED_EVENT, again);
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    getDocs(query(collection(db, 'users', uid, 'bets'), where('status', '==', 'pending')))
+      .then(s => { if (alive) setPending(s.docs.map(d => ({ ...d.data(), id: d.id, date: d.data().date?.toDate?.() ?? new Date(d.data().date) }) as Bet)); })
+      .catch(() => { /* sem lista, nada a ligar */ });
+    return () => { alive = false; };
+  }, [uid, pendingRound]);
+  useEffect(() => {
+    const now0 = new Date();
+    const todo = pending.map(b => ({ b, c: propCandidate(b) })).filter(x => x.c && !linking.current.has(x.b.id) && shouldRetryLink(x.b.propLink, x.c, now0));
+    if (!todo.length) return;
+    todo.forEach(x => linking.current.add(x.b.id));
+    (async () => {
+      let changed = false;
+      for (const { b, c } of todo) {
+        const r = await linkBet(c!).catch(() => ({ ok: false as const, reason: 'fonte', note: 'A ESPN não respondeu agora.' }));
+        const betRef = doc(db, 'users', uid, 'bets', b.id), trackerRef = doc(collection(db, 'users', uid, 'playerProps'));
+        await runTransaction(db, async t => {
+          const fresh = await t.get(betRef);
+          if (!fresh.exists()) return;
+          const cur = { ...fresh.data(), id: fresh.id, date: fresh.data().date?.toDate?.() ?? new Date() } as Bet;
+          if (propCandidate(cur)?.terms !== c!.terms) return;
+          if (r.ok) { const made = trackerForBet(r.prop, cur, trackerRef.id); t.set(trackerRef, withoutUndefined(made.tracker)); t.set(betRef, withoutUndefined(made.bet), { merge: true }); }
+          else t.set(betRef, { propLink: { reason: r.reason, note: r.note, terms: c!.terms, at: new Date().toISOString() } }, { merge: true });
+          changed = true;
+        }).catch(() => { /* tenta de novo na próxima abertura */ });
+        linking.current.delete(b.id);
+      }
+      if (changed) setPendingRound(x => x + 1);
+    })();
+  }, [pending, uid]);
+
+  const unlinked = useMemo(() => pending.filter(b => !b.prop && b.type === 'single').flatMap(b => {
+    const c = propCandidate(b);
+    if (c && b.propLink?.terms === c.terms) return [{ b, note: b.propLink.note }];
+    if (!c && /basquete|basket|nba/i.test(b.sport ?? '') && !parsePropText(b.betType)) return [{ b, note: 'Não reconheci jogador, mercado e linha no texto.' }];
+    return [];
+  }), [pending]);
+
+  const shown = useMemo(() => [...new Map([...(rows ?? []), ...openRows].map(r => [r.id, r])).values()]
+    .filter(r => r.day === day || (day === today && !r.result))
+    .sort((a, b) => Number(!!a.result) - Number(!!b.result) || a.gameDate.localeCompare(b.gameDate)), [rows, openRows, day, today]);
 
   // Box score dos jogos em andamento ou perto de começar. Repete a cada 45 s enquanto houver jogo.
   const watched = useMemo(() => [...new Set(shown.filter(r => !r.result && new Date(r.gameDate).getTime() - now.getTime() < 30 * MIN).map(r => r.eventId))], [shown, now]);
@@ -152,7 +208,14 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
       {error ? <p role="alert" className="mt-3 text-sm text-rose-300">{error}</p>
         : !rows ? <p role="status" className="mt-3 text-sm text-muted-foreground">Carregando os props…</p>
         : !shown.length ? <p className="mt-3 text-sm text-muted-foreground">Nenhum prop {day === today ? 'aberto ou de hoje' : 'neste dia'}.</p>
-        : <div className="mt-4 grid gap-3 lg:grid-cols-2">{shown.map(r => <PropCard key={r.id} row={r} box={boxes[r.eventId] ?? null} now={now} busy={busy} onRemove={remove} onEdit={edit} />)}</div>}
+        : <>{shown.length > 1 && <PropsStrip rows={shown} boxes={boxes} />}<div className="mt-4 grid gap-3 lg:grid-cols-2">{shown.map(r => <PropCard key={r.id} row={r} box={boxes[r.eventId] ?? null} now={now} busy={busy} onRemove={remove} onEdit={edit} />)}</div></>}
+      {day === today && unlinked.length > 0 && (
+        <details className="mt-4 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 text-sm">
+          <summary className="cursor-pointer font-semibold text-amber-200">{unlinked.length === 1 ? '1 aposta de jogador pendente ficou fora do painel' : `${unlinked.length} apostas de jogador pendentes ficaram fora do painel`}</summary>
+          <ul className="mt-2 space-y-1.5">{unlinked.map(({ b, note }) => <li key={b.id}><span className="font-medium">{b.betType}</span>{b.event ? <span className="text-muted-foreground"> · {b.event}</span> : null}<br /><span className="text-xs text-muted-foreground">{note}</span></li>)}</ul>
+          <p className="mt-2 text-xs text-muted-foreground">Funciona melhor escrito como “Kevin Durant mais de 17,5 pontos”, com o jogo no evento. Ao corrigir o texto em Minhas apostas, ela entra sozinha.</p>
+        </details>
+      )}
       {day === today && <PushCard uid={uid} compact className="mt-4 bg-background/40" />}
     </section>
   );

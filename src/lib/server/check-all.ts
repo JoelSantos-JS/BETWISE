@@ -11,7 +11,9 @@ import { sportKind } from '../results/settle';
 import { boxScore } from '../props/espn-nba';
 import { settleProp, type BoxScore, type PlayerProp, type PropResult } from '../props/model';
 import { betNotice, propNotice } from '../props/notice';
-import { propBetUpdate } from '../props/settle-bet';
+import { propBetUpdate, trackerForBet } from '../props/settle-bet';
+import { linkPropBet } from '../props/link';
+import { propCandidate, shouldRetryLink } from '../props/parse';
 import { pushToUser } from './push';
 
 const MIN = 60_000, HOUR = 60 * MIN;
@@ -59,6 +61,25 @@ async function checkUser(db: Firestore, uid: string, now: Date, report: CheckRep
   const bets = db.collection(`users/${uid}/bets`);
   const settings = readResultsSettings((await db.doc(`users/${uid}/settings/results`).get()).data());
 
+  // 0) Apostas de jogador registradas pelo cadastro comum: liga ao jogador e ao jogo na ESPN.
+  const pending0 = await bets.where('status', '==', 'pending').get();
+  for (const d of pending0.docs) {
+    const bet = toBet(d), c = propCandidate(bet);
+    if (!c || !shouldRetryLink(bet.propLink, c, now)) continue;
+    const r = await linkPropBet(c);
+    const trackerRef = db.collection(`users/${uid}/playerProps`).doc();
+    await db.runTransaction(async t => {
+      const fresh = await t.get(d.ref);
+      const cur = fresh.exists ? toBet(fresh) : null;
+      if (!cur || propCandidate(cur)?.terms !== c.terms) return;
+      if (r.ok) {
+        const made = trackerForBet(r.prop, cur, trackerRef.id);
+        t.set(trackerRef, made.tracker);
+        t.set(d.ref, made.bet, { merge: true });
+      } else t.set(d.ref, { propLink: { reason: r.reason, note: r.note, terms: c.terms, at: now.toISOString() } }, { merge: true });
+    }).catch(() => { report.errors++; });
+  }
+
   // 1) Props de jogador (painel da Operação), e a aposta ligada quando tem stake.
   const settleTracker = async (ref: FirebaseFirestore.DocumentReference, p: PlayerProp & { betId?: string | null }, result: PropResult) => {
     const done = await db.runTransaction(async t => {
@@ -76,7 +97,7 @@ async function checkUser(db: Firestore, uid: string, now: Date, report: CheckRep
   for (const d of open.docs) {
     const p = d.data() as PlayerProp & { betId?: string | null };
     const start = new Date(p.gameDate).getTime();
-    if (!p.eventId || !(start < now.getTime()) || now.getTime() - start > 3 * 24 * HOUR) continue;
+    if (!p.eventId || !(start < now.getTime()) || now.getTime() - start > 10 * 24 * HOUR) continue;
     const b = await box(p.eventId);
     const result = b && settleProp(p, b, now);
     if (result) await settleTracker(d.ref, p, result);

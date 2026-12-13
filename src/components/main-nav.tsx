@@ -10,6 +10,7 @@ import {
   PlusCircle,
   Calculator,
   Settings2,
+  Radio,
 } from "lucide-react";
 
 export function MainNav({
@@ -30,6 +31,12 @@ export function MainNav({
       label: "Operação",
       icon: CalendarDays,
       active: pathname === "/dashboard/operacao",
+    },
+    {
+      href: "/dashboard/ao-vivo",
+      label: "Ao vivo",
+      icon: Radio,
+      active: pathname === "/dashboard/ao-vivo",
     },
     {
       href: "/dashboard/add-bet",

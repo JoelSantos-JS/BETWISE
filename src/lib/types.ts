@@ -60,6 +60,7 @@ export interface Bet {
   autoCheck?: AutoCheck | null; // Conferência automática do resultado.
   prop?: (PlayerProp & { trackerId?: string | null }) | null; // Prop de jogador: conferida pelo box score da ESPN.
   pushPending?: boolean | null; // Conferida sozinha e ainda não avisada no celular.
+  propLink?: { reason: string; note: string; terms: string; at: string } | null; // Prop de jogador que não deu para ligar na ESPN.
   operationCoverage?: string | null; // Confirmação associada aos termos registrados.
   earnedFreebetValue?: number | null; // Valor da freebet ganha com esta aposta
   realizedProfit?: number | null; // Lucro final real inserido manualmente

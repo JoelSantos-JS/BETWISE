@@ -59,7 +59,7 @@ export function PropCard({ row, box, now, busy, onRemove, onEdit }: {
   }
 
   return (
-    <article className={cn('rounded-2xl border bg-background/40 p-3 sm:p-4', tone === 'live' && 'border-primary/40', tone === 'won' && 'border-emerald-400/40', tone === 'lost' && 'border-rose-400/40')}>
+    <article id={`prop-${row.id}`} className={cn('scroll-mt-28 rounded-2xl border bg-background/40 p-3 sm:p-4', tone === 'live' && 'border-primary/40', tone === 'won' && 'border-emerald-400/40', tone === 'lost' && 'border-rose-400/40')}>
       <div className="flex items-start gap-3">
         <QuarterRing src={row.headshot} alt={row.athleteName} elapsed={elapsed} tone={tone} />
         <div className="min-w-0 flex-1">
