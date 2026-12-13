@@ -74,7 +74,10 @@ export interface Bet {
   // For 'single' bets
   bookmaker?: string | null; // Associated bookmaker
   betType?: string | null;
-  stake?: number | null;
+  stake?: number | null; // Sempre em reais.
+  currency?: 'USD' | 'EUR' | null; // Moeda em que a aposta foi feita, quando não foi em reais.
+  stakeOriginal?: number | null; // Valor na moeda original.
+  fxRate?: number | null; // Reais por 1 unidade da moeda, usada na conversão.
   odds?: number | null;
   isBoostedBet?: boolean | null;
   cashbackValue?: number | null;

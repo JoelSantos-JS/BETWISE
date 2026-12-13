@@ -8,7 +8,7 @@ import { useBets } from '@/context/bet-provider';
 import { db } from '@/lib/firebase';
 import { brDay, brKickoff, shiftBrDay } from '@/lib/results/auto-check';
 import { BETS_CHANGED_EVENT, withoutUndefined } from '@/lib/results/settings';
-import { PROP_MARKETS, propText, settleProp, type BoxScore, type PlayerProp, type PropMarket } from '@/lib/props/model';
+import { lineDecided, PROP_MARKETS, propText, settleProp, type BoxScore, type PlayerProp, type PropMarket } from '@/lib/props/model';
 import { propBetUpdate, trackerForBet } from '@/lib/props/settle-bet';
 import { parsePropText, propCandidate, shouldRetryLink } from '@/lib/props/parse';
 import type { Bet } from '@/lib/types';
@@ -118,7 +118,13 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
     for (const r of shown) {
       const box = boxes[r.eventId];
       if (r.result || !box || settling.current.has(r.id)) continue;
-      const result = settleProp(r, box, new Date());
+      // Linha já decidida ao vivo: marca a hora e fecha no intervalo do quarto ou na próxima leitura, 3 min depois.
+      if (!r.hitAt && lineDecided(r, box)) {
+        const hitAt = new Date().toISOString();
+        r.hitAt = hitAt;
+        void updateDoc(doc(db, 'users', uid, 'playerProps', r.id), { hitAt }).catch(() => { r.hitAt = null; });
+      }
+      const result = settleProp(r, box, new Date(), r.hitAt);
       if (!result) continue;
       settling.current.add(r.id);
       const ref = doc(db, 'users', uid, 'playerProps', r.id);

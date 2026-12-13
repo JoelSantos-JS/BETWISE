@@ -164,7 +164,7 @@ export function OperationWorkspace() {
     </form></li>
     :<li key={x.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border py-2"><span className="mr-auto break-all">{x.title}</span>{x.kind!=='note'&&<strong className={tone(x.amountCents??0)}>{signed(x.amountCents??0)}</strong>}<span className="flex gap-1"><Button type="button" variant="ghost" size="sm" disabled={busy} aria-label={'Corrigir '+x.title} onClick={()=>setEditing(x.id)}>Corrigir</Button><Button type="button" variant="ghost" size="sm" disabled={busy} aria-label={'Remover '+x.title} onClick={()=>void remove(x.id)}>Remover</Button></span></li>;
   return <div className="space-y-5 text-foreground">
-    <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 betwise-hero rounded-2xl border p-3 backdrop-blur lg:top-20">
+    <header className="flex flex-wrap items-center justify-between gap-3 betwise-hero rounded-2xl border p-3">
       <div><p className="betwise-eyebrow">Controle diário</p><h1 className="text-2xl font-bold">Operação</h1></div>
       <div className="flex flex-wrap items-center gap-1">
         <Button size="icon" variant="outline" aria-label="Dia anterior" onClick={()=>move(shiftDay(day,-1))}><ArrowLeft className="size-4"/></Button>

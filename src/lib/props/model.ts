@@ -244,7 +244,11 @@ export function propProgress(p: Pick<PlayerProp, 'athleteId' | 'market' | 'dir' 
   if (!box || box.state === 'pre') {
     return { current: null, target, headline, hint: over ? `${target === 1 ? 'Falta' : 'Faltam'} ${target} para bater a linha` : `Pode fazer até ${Math.max(0, target)}`, ratio: 0, state: 'waiting', pace: null };
   }
-  if (box.state === 'post' && (!player || player.dnp)) return { current: null, target, headline, hint: 'Não entrou em quadra', ratio: 0, state: 'dnp', pace: null };
+  if (box.state === 'post' && (!player || player.dnp || (player.min ?? 0) <= 0)) return { current: null, target, headline, hint: 'Não entrou em quadra: aposta devolvida', ratio: 0, state: 'dnp', pace: null };
+  if (box.state === 'in' && (!player || player.dnp || (player.min ?? 0) <= 0)) {
+    const late = box.period >= 2;
+    return { current: player?.dnp || !player ? null : 0, target, headline, hint: late ? 'Ainda não entrou em quadra. Se não jogar, a casa devolve' : 'Ainda não entrou em quadra', ratio: 0, state: 'dnp', pace: null };
+  }
   const elapsed = gameElapsed(box);
   const pace = current !== null && elapsed > 0.1 && box.state === 'in' ? current / Math.min(1, elapsed) : null;
   if (box.state === 'post' && current !== null) {
@@ -259,16 +263,54 @@ export function propProgress(p: Pick<PlayerProp, 'athleteId' | 'market' | 'dir' 
   return { current, target, headline, hint: spare >= 0 ? (spare ? `${spare === 1 ? 'Sobra' : 'Sobram'} ${spare} até estourar` : 'No limite: mais um estoura') : 'Estourou a linha', ratio: Math.min(1, shown / Math.max(1, target + 1)), state: 'live', pace };
 }
 
-/** Conferência pelo box score final. null enquanto o jogo não acabou. */
-export function settleProp(p: Pick<PlayerProp, 'athleteId' | 'market' | 'dir' | 'line'>, box: BoxScore, now: Date): PropResult | null {
+/** O jogador ainda não pisou em quadra neste box score (fora da súmula, DNP ou 0 minuto). */
+export function notPlayed(box: Pick<BoxScore, 'players'>, athleteId: string) {
+  const pl = box.players[athleteId];
+  return !pl || !!pl.dnp || (pl.min ?? 0) <= 0;
+}
+
+/** Intervalo entre quartos, intervalo do meio ou fim do tempo: bom momento para confirmar a linha. */
+export function atBreak(box: Pick<BoxScore, 'state' | 'clock' | 'detail'>) {
+  if (box.state !== 'in') return false;
+  return /^0(?::00|\.0|:00\.0)?$/.test(box.clock.trim()) || /end of|halftime|half time|intervalo|fim do/i.test(box.detail);
+}
+
+/** Linha já decidida com o jogo rolando: "mais de" que já bateu, ou "menos de" que já estourou. */
+export function lineDecided(p: Pick<PlayerProp, 'athleteId' | 'market' | 'dir' | 'line'>, box: BoxScore): 'win' | 'loss' | null {
+  if (box.state !== 'in' || notPlayed(box, p.athleteId)) return null;
+  const v = statValue(box.players[p.athleteId], p.market);
+  if (v === null) return null;
+  if (p.dir === 'over' && v > p.line) return 'win';
+  if (p.dir === 'under' && v > p.line) return 'loss';
+  return null;
+}
+
+/** Depois de ver a linha batida, espera este tempo e confere de novo antes de fechar. */
+export const RECHECK_AFTER = 3 * 60_000;
+
+/**
+ * Conferência pelo box score. Fecha no fim do jogo, ou antes quando a linha já está decidida
+ * (a estatística não diminui): no intervalo de um quarto ou quando a mesma leitura se repete
+ * depois de RECHECK_AFTER desde a primeira vez (hitAt). null enquanto não dá para fechar.
+ */
+export function settleProp(p: Pick<PlayerProp, 'athleteId' | 'market' | 'dir' | 'line'>, box: BoxScore, now: Date, hitAt?: string | null): PropResult | null {
   const at = now.toISOString();
   if (box.postponed) return { state: 'manual', value: null, outcome: null, note: 'Jogo adiado ou cancelado: confira a regra da casa.', settledAt: at };
-  if (box.state !== 'post' || !box.completed) return null;
-  const player = box.players[p.athleteId];
-  if (!player || player.dnp || (player.min ?? 0) <= 0) {
-    return { state: 'manual', value: null, outcome: null, note: 'O jogador não entrou em quadra: a casa costuma devolver, confira a regra.', settledAt: at };
+  if (box.state === 'in') {
+    const decided = lineDecided(p, box);
+    const waited = hitAt ? now.getTime() - new Date(hitAt).getTime() >= RECHECK_AFTER : false;
+    if (!decided || !(atBreak(box) || waited)) return null;
+    const value = statValue(box.players[p.athleteId], p.market)!;
+    const when = box.period > 4 ? 'na prorrogação' : `no ${box.period}º quarto`;
+    return { state: 'settled', value, outcome: decided, note: decided === 'win' ? `Linha batida ${when}.` : `Linha estourada ${when}.`, settledAt: at };
   }
-  const value = statValue(player, p.market);
+  if (box.state !== 'post' || !box.completed) return null;
+  if (!Object.keys(box.players).length) return { state: 'manual', value: null, outcome: null, note: 'A ESPN não trouxe o box score deste jogo.', settledAt: at };
+  if (notPlayed(box, p.athleteId)) {
+    // Regra das casas (Bet365, Betano e outras): jogador que não entra em quadra, aposta devolvida.
+    return { state: 'settled', value: null, outcome: 'push', note: 'Não entrou em quadra: aposta devolvida.', settledAt: at };
+  }
+  const value = statValue(box.players[p.athleteId], p.market);
   if (value === null) return { state: 'manual', value: null, outcome: null, note: 'A ESPN não trouxe esta estatística no box score.', settledAt: at };
   return { state: 'settled', value, outcome: propOutcome(value, p.dir, p.line), settledAt: at };
 }

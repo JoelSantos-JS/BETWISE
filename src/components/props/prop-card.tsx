@@ -11,7 +11,7 @@ import { FormTiles, ProjectionCard, StatusBadge } from './insight';
 import { QuarterRing } from './quarter-ring';
 import { gameWhen, loadInsight, n1, parseNum } from './data';
 
-export type PropRow = PlayerProp & { id: string; day: string; betId?: string | null; result?: PropResult | null; bookmaker?: string | null; stake?: number | null };
+export type PropRow = PlayerProp & { id: string; day: string; hitAt?: string | null; betId?: string | null; result?: PropResult | null; bookmaker?: string | null; stake?: number | null };
 
 const input = 'w-full min-w-0 rounded-lg border border-input bg-background px-2.5 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
@@ -59,9 +59,9 @@ export function PropCard({ row, box, now, busy, onRemove, onEdit }: {
   }
 
   return (
-    <article id={`prop-${row.id}`} className={cn('scroll-mt-28 rounded-2xl border bg-background/40 p-3 sm:p-4', tone === 'live' && 'border-primary/40', tone === 'won' && 'border-emerald-400/40', tone === 'lost' && 'border-rose-400/40')}>
+    <article id={`prop-${row.id}`} className={cn('min-w-0 scroll-mt-28 rounded-2xl border bg-background/40 p-3 sm:p-4', tone === 'live' && 'border-primary/40', tone === 'won' && 'border-emerald-400/40', tone === 'lost' && 'border-rose-400/40')}>
       <div className="flex items-start gap-3">
-        <QuarterRing src={row.headshot} alt={row.athleteName} elapsed={elapsed} tone={tone} />
+        <QuarterRing src={row.headshot} alt={row.athleteName} elapsed={elapsed} tone={tone} className="size-14 sm:size-[76px]" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
@@ -94,11 +94,11 @@ export function PropCard({ row, box, now, busy, onRemove, onEdit }: {
       ) : null}
       {error && <p role="alert" className="mt-2 text-xs text-rose-300">{error}</p>}
 
-      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-2">
-        <Button type="button" variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(x => !x)}><ChevronDown className={cn('mr-1 size-4 transition-transform', open && 'rotate-180')} aria-hidden="true" />Leitura e forma</Button>
-        <span className="mr-auto" />
-        {!result && !started && !editing && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setEditing(true)}><Pencil className="mr-1 size-3.5" aria-hidden="true" />Editar</Button>}
-        <Button type="button" variant="ghost" size="sm" disabled={busy} className="text-rose-300 hover:text-rose-200" onClick={() => onRemove(row)}><Trash2 className="mr-1 size-3.5" aria-hidden="true" />Remover</Button>
+      <div className="mt-3 flex items-center gap-1 border-t border-border pt-2">
+        <Button type="button" variant="ghost" size="sm" className="-ml-2 px-2" aria-expanded={open} onClick={() => setOpen(x => !x)}><ChevronDown className={cn('mr-1 size-4 transition-transform', open && 'rotate-180')} aria-hidden="true" />Leitura e forma</Button>
+        <span className="ml-auto" />
+        {!result && !started && !editing && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setEditing(true)}><Pencil className="size-3.5 sm:mr-1" aria-hidden="true" /><span className="sr-only sm:not-sr-only">Editar</span></Button>}
+        <Button type="button" variant="ghost" size="sm" disabled={busy} className="-mr-2 px-2 text-rose-300 hover:text-rose-200" onClick={() => onRemove(row)}><Trash2 className="size-3.5 sm:mr-1" aria-hidden="true" /><span className="sr-only sm:not-sr-only">Remover</span></Button>
       </div>
       {open && <div className="mt-3 space-y-3">
         {!insight ? <p role="status" className="text-sm text-muted-foreground">{error || 'Carregando os jogos do jogador…'}</p> : <>

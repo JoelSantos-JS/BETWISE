@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fromGamelog, fromSearch, fromSummary, nextGame, rosterStatus, gamelogSeason } from '../src/lib/props/espn-nba';
-import { projectProp, propProgress, settleProp, gameElapsed, propText, type GameLine, type PlayerProp, type BoxScore } from '../src/lib/props/model';
+import { projectProp, propProgress, settleProp, gameElapsed, propText, lineDecided, atBreak, type GameLine, type PlayerProp, type BoxScore } from '../src/lib/props/model';
 import { propBetUpdate } from '../src/lib/props/settle-bet';
 import { betNotice, propNotice } from '../src/lib/props/notice';
 import { markPush, planCheck, betTerms } from '../src/lib/results/auto-check';
@@ -88,8 +88,33 @@ test('reads the box score, shows live progress and settles the prop', () => {
   assert.equal(settleProp({ ...prop, dir: 'under' }, done, now)?.outcome, 'loss');
   assert.equal(settleProp({ ...prop, market: 'pra', line: 33 }, done, now)?.outcome, 'push');
   assert.equal(settleProp({ ...prop, market: 'threes', line: 2.5 }, done, now)?.value, 3);
-  assert.equal(settleProp({ ...prop, athleteId: '99' }, done, now)?.state, 'manual');
+  assert.deepEqual(settleProp({ ...prop, athleteId: '99' }, done, now), { state: 'settled', value: null, outcome: 'push', note: 'Não entrou em quadra: aposta devolvida.', settledAt: now.toISOString() });
+  assert.equal(settleProp({ ...prop, athleteId: '12345' }, done, now)?.outcome, 'push', 'fora da súmula também devolve');
+  assert.equal(settleProp(prop, { ...done, players: {} }, now)?.state, 'manual', 'box score vazio não devolve');
   assert.equal(propProgress(prop, done).state, 'won');
+});
+
+test('fecha sozinho quando a linha bate ao vivo: no intervalo do quarto ou conferindo 3 min depois', () => {
+  const live = fromSummary(summary('in', '5'), '401') as BoxScore; // 5 assistências, linha 2,5
+  const now = new Date('2026-12-14T01:00:00Z');
+  assert.equal(lineDecided(prop, live), 'win');
+  assert.equal(settleProp(prop, live, now), null, 'primeira leitura só marca a hora');
+  assert.equal(settleProp(prop, live, now, new Date(now.getTime() - 60_000).toISOString()), null, 'menos de 3 min: espera');
+  const again = settleProp(prop, live, now, new Date(now.getTime() - 3 * 60_000).toISOString());
+  assert.equal(again?.outcome, 'win');
+  assert.equal(again?.value, 5);
+  assert.equal(again?.note, 'Linha batida no 3º quarto.');
+  const brk = { ...live, clock: '0.0', detail: 'End of 3rd Quarter' };
+  assert.ok(atBreak(brk));
+  assert.equal(settleProp(prop, brk, now)?.outcome, 'win', 'no intervalo do quarto fecha na hora');
+  assert.equal(settleProp({ ...prop, dir: 'under', line: 4.5 }, brk, now)?.outcome, 'loss', 'menos de que estourou');
+  assert.equal(lineDecided({ ...prop, dir: 'under', line: 6.5 }, live), null, 'menos de ainda vivo');
+  assert.equal(lineDecided({ ...prop, line: 5.5 }, live), null, 'ainda falta');
+  // Jogador fora: mostra que não entrou, não marca linha.
+  const out = propProgress({ ...prop, athleteId: '99' }, live);
+  assert.equal(out.state, 'dnp');
+  assert.match(out.hint, /Ainda não entrou em quadra/);
+  assert.equal(lineDecided({ ...prop, athleteId: '99' }, live), null);
 });
 
 test('projects a prop from recent form, odds and status', () => {

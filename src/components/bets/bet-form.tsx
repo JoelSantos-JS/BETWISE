@@ -8,7 +8,9 @@ import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import React, { useEffect, useRef, useState } from 'react';
 
-import type { Bet, Bookmaker, Account } from "@/lib/types";
+import type { Bet, Bookmaker } from "@/lib/types";
+import { CURRENCIES, currencySymbol, toBrl, type Currency } from "@/lib/fx";
+import { getFxRates, useFxRates } from "@/hooks/use-fx";
 import type { ExtractBetFromImageOutput } from "@/ai/flows/extract-bet-from-image";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,8 +54,8 @@ const subBetSchema = z.object({
   }).nullable().optional(),
   isFreebet: z.boolean().optional(),
   hasPa: z.boolean().optional(),
-  accountName: z.string().min(1, "A conta é obrigatória."),
-  accountCpf: z.string().min(1, "O CPF é obrigatório."),
+  accountName: z.string().optional().nullable(),
+  accountCpf: z.string().optional().nullable(),
   cashbackValue: z.coerce.number().min(0).optional(),
   cashbackMode: z.enum(['percent','fixed']).optional(),
 }).superRefine((leg, ctx) => {
@@ -78,13 +80,13 @@ const baseBetSchema = z.object({
 
 const singleBetSchema = baseBetSchema.extend({
   type: z.literal('single'),
-  accountName: z.string().min(1, "A conta é obrigatória."),
-  accountCpf: z.string().min(1, "O CPF é obrigatório."),
   betType: z.string().min(3, "O tipo de aposta é obrigatório."),
   stake: z.coerce.number().min(0.01, "O valor apostado deve ser maior que zero."),
   odds: z.coerce.number().min(1.01, "As odds devem ser maiores que 1.00."),
   bookmaker: z.string().min(1, "A casa de apostas é obrigatória."),
   isBoostedBet: z.boolean().optional().nullable(),
+  currency: z.enum(['BRL', 'USD', 'EUR']).optional(),
+  fxRate: z.coerce.number().optional().nullable(),
 });
 
 const surebetSchema = baseBetSchema.extend({
@@ -116,6 +118,8 @@ type BetFormValues = z.infer<typeof baseBetSchema> & {
   stake?: number;
   odds?: number;
   isBoostedBet?: boolean | null;
+  currency?: Currency;
+  fxRate?: number | null;
   subBets?: z.infer<typeof subBetSchema>[];
   totalStake?: number;
   guaranteedProfit?: number | null;
@@ -153,20 +157,13 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
   const spinsSavingRef = useRef(false);
   const [activeTab, setActiveTab] = useState<string>(betToEdit ? (betToEdit.type || 'single') : 'single');
   const [applyGainDiscount, setApplyGainDiscount] = useState(false);
-  const { addFreeSpin, addAccount, accounts } = useBets();
+  const { addFreeSpin } = useBets();
   const { user } = useAuth();
   const { toast } = useToast();
-  const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const [extractPreview, setExtractPreview] = useState<string | null>(null);
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractError, setExtractError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const accountOptions = React.useMemo(() => {
-    return (accounts ?? []).slice().sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-  }, [accounts]);
-
-  const normalizeCpf = (cpf: string) => cpf.replace(/\D/g, '');
 
   const form = useForm<BetFormValues>({
     resolver: zodResolver(betSchema as unknown as z.ZodSchema<BetFormValues>),
@@ -183,7 +180,9 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
         realizedProfit: betToEdit.realizedProfit,
         tipKickoff: betToEdit.tipKickoff ?? '',
         betType: betToEdit.betType || '',
-        stake: betToEdit.stake || 0,
+        stake: (betToEdit.currency && betToEdit.stakeOriginal) || betToEdit.stake || 0,
+        currency: (betToEdit.currency && betToEdit.stakeOriginal ? betToEdit.currency : 'BRL') as Currency,
+        fxRate: betToEdit.currency && betToEdit.stakeOriginal ? betToEdit.fxRate ?? null : null,
         odds: betToEdit.odds || 1.01,
         bookmaker: initialHouse(betToEdit.bookmakerId, betToEdit.bookmaker),
         isBoostedBet: Boolean(betToEdit.isBoostedBet),
@@ -231,7 +230,6 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
 
   const { control, handleSubmit, watch, formState: { isSubmitting }, setValue, getValues } = form;
   const anotherRef = useRef(false);
-  const lastAccountsKey = user?.uid ? `betwise:last-accounts:${user.uid}` : null;
   const { fields, append, remove, replace } = useFieldArray({ control, name: "subBets" as never});
 
   const watchedType = watch("type");
@@ -239,94 +237,28 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
   const watchedSubBets = watch("subBets");
   const watchedStake = watch("stake");
   const watchedOdds = watch("odds");
+  const watchedCurrency = (watch("currency") ?? 'BRL') as Currency;
+  const watchedFxRate = watch("fxRate");
+  const foreign = watchedType === 'single' && watchedCurrency !== 'BRL';
+  const { rates: fxRates, error: fxError, loading: fxLoading } = useFxRates(foreign);
+  // Moeda trocada: puxa a cotação do momento. Na edição fica a cotação gravada.
+  const fxTouched = useRef(Boolean(betToEdit?.fxRate));
+  useEffect(() => {
+    if (!foreign || !fxRates || fxTouched.current) return;
+    setValue('fxRate', fxRates[watchedCurrency as 'USD' | 'EUR']);
+  }, [foreign, fxRates, watchedCurrency, setValue]);
+  const stakeRate = foreign ? Number(watchedFxRate) || 0 : 1;
   const discountedProfitPreview = React.useMemo(() => {
-    const stake = Number(watchedStake ?? 0);
+    const stake = Number(watchedStake ?? 0) * stakeRate;
     const odds = Number(watchedOdds ?? 0);
     const grossProfit = Math.max(stake * (odds - 1), 0);
     return Math.round(grossProfit * 0.955 * 100) / 100;
-  }, [watchedStake, watchedOdds]);
+  }, [watchedStake, watchedOdds, stakeRate]);
   
   useEffect(() => {
     setActiveTab(watchedType);
   }, [watchedType]);
 
-  // Registro novo: já vem com as contas do último registro (perna por perna).
-  const fillLastAccounts = React.useCallback(() => {
-    if (betToEdit || !lastAccountsKey) return;
-    let last: { name: string; cpf: string }[] = [];
-    try { last = JSON.parse(localStorage.getItem(lastAccountsKey) ?? '[]'); } catch { return; }
-    if (!Array.isArray(last) || !last.length) {
-      if (accountOptions.length !== 1) return;
-      last = [{ name: accountOptions[0].name, cpf: accountOptions[0].cpf }];
-    }
-    const values = getValues();
-    if (values.type === 'single') {
-      const a = last[0];
-      if (a?.name && !values.accountName) {
-        setValue('accountName', a.name); setValue('accountCpf', a.cpf);
-        setSelectedAccountId(accountOptions.find(o => o.name === a.name && o.cpf === a.cpf)?.id ?? '');
-      }
-    } else {
-      (values.subBets ?? []).forEach((leg, i) => {
-        const a = last[i] ?? last[0];
-        if (a?.name && !leg.accountName) {
-          setValue(`subBets.${i}.accountName`, a.name); setValue(`subBets.${i}.accountCpf`, a.cpf);
-        }
-      });
-    }
-  }, [betToEdit, lastAccountsKey, accountOptions, getValues, setValue]);
-  useEffect(() => { fillLastAccounts(); }, [fillLastAccounts, activeTab, fields.length]);
-
-  const rememberAccounts = (data: BetFormValues) => {
-    if (!lastAccountsKey) return;
-    const list = data.type === 'single' ? [{ name: data.accountName ?? '', cpf: data.accountCpf ?? '' }]
-      : (data.subBets ?? []).map(l => ({ name: l.accountName, cpf: l.accountCpf }));
-    try { localStorage.setItem(lastAccountsKey, JSON.stringify(list.filter(a => a.name))); } catch { /* ok */ }
-  };
-
-  useEffect(() => {
-    if (!betToEdit) return;
-    const accountName = (betToEdit.accountName ?? '').trim();
-    const accountCpf = (betToEdit.accountCpf ?? '').trim();
-    if (!accountName && !accountCpf) return;
-    const found = accountOptions.find((a) => a.name === accountName && a.cpf === accountCpf);
-    if (found) setSelectedAccountId(found.id);
-  }, [betToEdit, accountOptions]);
-
-  const handleSaveAccount = async () => {
-    const accountName = (watch("accountName") ?? '').trim();
-    const accountCpf = (watch("accountCpf") ?? '').trim();
-
-    if (!accountName || !accountCpf) {
-      toast({
-        title: "Dados inválidos",
-        description: "Preencha Conta e CPF para salvar.",
-        className: "bg-sidebar-accent border-sidebar-border",
-      });
-      return;
-    }
-
-    const normalized = normalizeCpf(accountCpf);
-    const alreadyExists = (accounts ?? []).some((a) => normalizeCpf(a.cpf) === normalized);
-    if (alreadyExists) {
-      toast({
-        title: "Conta já existe",
-        description: "Já existe uma conta com esse CPF.",
-        className: "bg-sidebar-accent border-sidebar-border",
-      });
-      return;
-    }
-
-    const created = await addAccount({ name: accountName, cpf: accountCpf });
-    if (created) {
-      setSelectedAccountId(created.id);
-      toast({
-        title: "Conta salva",
-        description: "Conta/CPF gravados para seleção rápida.",
-        className: "bg-sidebar-accent border-sidebar-border",
-      });
-    }
-  };
   
   const normalizeText = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
 
@@ -358,24 +290,6 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     return /^(null|undefined|n\/a|-|--)$/i.test(v) ? '' : v;
   };
 
-  const matchAccount = (name: string | null, cpf: string | null, list: Account[]) => {
-    if (!list.length) return { name: name ?? "", cpf: cpf ?? "" };
-    const digits = (cpf ?? "").replace(/\D/g, "");
-    if (digits.length >= 6) {
-      const byCpf = list.find((a) => a.cpf.replace(/\D/g, "").includes(digits));
-      if (byCpf) return { name: byCpf.name, cpf: byCpf.cpf };
-    }
-    if (name) {
-      const target = normalizeText(name);
-      const byName = list.find((a) => {
-        const accName = normalizeText(a.name);
-        return accName.includes(target) || target.includes(accName);
-      });
-      if (byName) return { name: byName.name, cpf: byName.cpf };
-    }
-    return { name: name ?? "", cpf: cpf ?? "" };
-  };
-
   const fileToDataUrl = (file: File) =>
     new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
@@ -389,7 +303,6 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     // 3 pernas ou mais é sempre P.A. Surebet, independente do que o modelo classificou.
     const type = legs.length >= 3 ? 'pa_surebet' : (result.type || 'single');
     const sport = normalizeSport(result.sport);
-    const account = matchAccount(clean(result.accountName), clean(result.accountCpf), accountOptions);
 
     setValue('type', type);
     setValue('sport', sport || 'Futebol');
@@ -399,8 +312,6 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     setValue('status', result.status || 'pending');
     setWinners([]);
     setValue("realizedProfit", null);
-    setValue('accountName', account.name);
-    setValue('accountCpf', account.cpf);
     setValue('earnedFreebetValue', result.earnedFreebetValue ?? 0);
 
     if (type === 'single') {
@@ -410,14 +321,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
       setValue('odds', result.odds ?? 1.01);
       setValue('isBoostedBet', Boolean(result.isBoostedBet));
     } else {
-      // Conta padrão só entra na P.A. Surebet; nas outras abas fica o que a IA
-      // realmente reconheceu no print.
-      const defaultAccount = type === 'pa_surebet' ? accountOptions[0] : undefined;
       const subBets = legs.map((sb) => {
-        const matched = matchAccount(clean(sb.accountName), clean(sb.accountCpf), accountOptions);
-        const acc = matched.cpf || matched.name
-          ? matched
-          : { name: defaultAccount?.name ?? '', cpf: defaultAccount?.cpf ?? '' };
         return {
           id: new Date().toISOString() + Math.random().toString(36).slice(2, 8),
           bookmaker: matchBookmaker(clean(sb.bookmaker), bookmakers),
@@ -426,8 +330,8 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
           stake: sb.stake ?? 0,
           isFreebet: Boolean(sb.isFreebet),
           hasPa: Boolean(sb.hasPa),
-          accountName: acc.name,
-          accountCpf: acc.cpf,
+          accountName: '',
+          accountCpf: '',
           cashbackValue: sb.cashbackValue ?? undefined,
           cashbackMode: sb.cashbackMode ?? undefined,
         };
@@ -467,7 +371,6 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
         body: JSON.stringify({
           image: dataUrl,
           bookmakers: bookmakers.map((bk) => bk.name),
-          accounts: (accounts ?? []).map((a) => ({ name: a.name, cpf: a.cpf })),
           apiKey,
           model,
         }),
@@ -613,6 +516,10 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                 <FormLabel>Moeda</FormLabel>
                 <Select value={field.value} onValueChange={(currency: 'BRL' | 'USD' | 'EUR') => {
                   setValue(`subBets.${index}.lay`, { ...lay, currency, rate: currency === 'BRL' ? 1 : 0 }, { shouldDirty: true });
+                  if (currency !== 'BRL') void getFxRates().then(r => {
+                    const now = getValues(`subBets.${index}.lay`);
+                    if (r && now?.currency === currency && !now.rate) setValue(`subBets.${index}.lay.rate`, r[currency], { shouldDirty: true });
+                  });
                 }}>
                   <FormControl><SelectTrigger className="h-11"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent>
@@ -675,6 +582,23 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
       return;
     }
     if (finalData.type === 'single') {
+      const { currency, fxRate } = parsed as { currency?: Currency; fxRate?: number | null };
+      delete (finalData as { fxRate?: unknown }).fxRate;
+      if (currency && currency !== 'BRL') {
+        if (!fxRate || !Number.isFinite(fxRate) || fxRate <= 0) {
+          toast({ variant: 'destructive', title: 'Informe a cotação para converter em reais.' });
+          return;
+        }
+        const amount = Number(finalData.stake);
+        finalData.currency = currency;
+        finalData.stakeOriginal = amount;
+        finalData.fxRate = fxRate;
+        finalData.stake = toBrl(amount, fxRate);
+      } else {
+        finalData.currency = null;
+        finalData.stakeOriginal = null;
+        finalData.fxRate = null;
+      }
       const house = houseFor(finalData.bookmaker);
       finalData.bookmaker = house?.name ?? legacyName(finalData.bookmaker);
       finalData.bookmakerId = house?.id ?? null;
@@ -733,16 +657,16 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     anotherRef.current = false;
     const saved = await onSave(finalData, { another });
     if (saved === false) return;
-    rememberAccounts(data);
     if (another) {
-      // Próximo registro: mesmo tipo, casas e contas; o resto em branco.
+      // Próximo registro: mesmo tipo e casas; o resto em branco.
       form.reset({
         type: data.type, sport: data.sport, event: '', tipKickoff: '', status: 'pending', date: new Date(),
-        accountName: data.accountName ?? '', accountCpf: data.accountCpf ?? '', notes: '', earnedFreebetValue: 0,
+        accountName: '', accountCpf: '', notes: '', earnedFreebetValue: 0,
         realizedProfit: null, outcomeScenario: 'standard', betType: '', bookmaker: data.bookmaker ?? '',
         stake: undefined, odds: undefined, isBoostedBet: false,
+        currency: data.currency ?? 'BRL', fxRate: data.currency && data.currency !== 'BRL' ? data.fxRate ?? null : null,
         subBets: data.type === 'single' ? undefined : (data.subBets ?? []).map((l, i) => ({
-          ...emptyLeg(i), bookmaker: l.bookmaker, hasPa: l.hasPa ?? false, accountName: l.accountName, accountCpf: l.accountCpf,
+          ...emptyLeg(i), bookmaker: l.bookmaker, hasPa: l.hasPa ?? false,
         })),
       } as BetFormValues);
       setWinners([]); setApplyGainDiscount(false); setExtractPreview(null); setExtractError(null);
@@ -836,7 +760,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                                 <Sparkles className="h-4 w-4 text-primary shrink-0" />
                                 <span className="text-sm font-semibold">Extração automática por IA</span>
                             </div>
-                            <div className="flex items-center gap-2">
+                            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
                                 <Button type="button" variant="secondary" size="sm" onClick={handlePasteFromClipboard} disabled={isExtracting}>
                                     {isExtracting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardPaste className="h-4 w-4" />}
                                     {isExtracting ? 'Analisando...' : 'Colar print'}
@@ -927,8 +851,39 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
                                 <FormField control={control} name="stake" render={({ field }) => (
                                     <FormItem>
-                                        <FormLabel>Valor Apostado (R$)</FormLabel>
+                                        <div className="flex items-center justify-between gap-2">
+                                          <FormLabel>Valor apostado ({currencySymbol(watchedCurrency)})</FormLabel>
+                                          <div role="radiogroup" aria-label="Moeda" className="inline-flex rounded-md border p-0.5">
+                                            {CURRENCIES.map(c => (
+                                              <button key={c.code} type="button" role="radio" aria-checked={watchedCurrency === c.code} title={c.label}
+                                                onClick={() => { fxTouched.current = false; setValue('currency', c.code, { shouldDirty: true }); setValue('fxRate', c.code === 'BRL' ? null : fxRates?.[c.code] ?? null); }}
+                                                className={cn('min-h-8 rounded px-2 text-xs font-medium transition-colors', watchedCurrency === c.code ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
+                                                {c.symbol}
+                                              </button>
+                                            ))}
+                                          </div>
+                                        </div>
                                         <FormControl><Input className="h-11" type="number" inputMode="decimal" step="0.01" {...field} value={field.value ?? ''} /></FormControl>
+                                        {foreign && (
+                                          <div className="space-y-1 rounded-md border bg-muted/30 p-2 text-xs">
+                                            <label className="flex flex-wrap items-center gap-2">
+                                              <span className="text-muted-foreground">1 {currencySymbol(watchedCurrency)} =</span>
+                                              <span>R$</span>
+                                              <Input aria-label="Cotação em reais" className="h-8 w-24 text-xs" type="number" inputMode="decimal" step="0.0001"
+                                                value={watchedFxRate ?? ''} onChange={e => { fxTouched.current = true; setValue('fxRate', e.target.value === '' ? null : Number(e.target.value), { shouldDirty: true }); }} />
+                                              {fxTouched.current && fxRates && (
+                                                <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => { fxTouched.current = false; setValue('fxRate', fxRates[watchedCurrency as 'USD' | 'EUR'], { shouldDirty: true }); }}>usar cotação de agora</button>
+                                              )}
+                                            </label>
+                                            <p className="text-muted-foreground">
+                                              {stakeRate > 0 && Number(field.value) > 0 && <span className="font-medium text-foreground">{toBrl(Number(field.value), stakeRate).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} em reais. </span>}
+                                              {fxLoading ? 'Buscando a cotação…'
+                                                : fxError && !fxRates ? 'Não consegui buscar a cotação agora. Digite a da sua casa.'
+                                                : fxRates && !fxTouched.current ? `Cotação de ${fxRates.source}.`
+                                                : 'Os totais e o lucro ficam em reais.'}
+                                            </p>
+                                          </div>
+                                        )}
                                         <FormMessage />
                                     </FormItem>
                                 )} />
@@ -947,48 +902,6 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                                     <FormMessage />
                                 </FormItem>
                             )} />
-                        <div className="grid grid-cols-1 gap-3 mt-3 sm:grid-cols-2 sm:gap-4 sm:mt-4">
-                            {accountOptions.length > 0 && (
-                              <div className="sm:col-span-2">
-                                <FormLabel>Conta salva</FormLabel>
-                                <Select
-                                  onValueChange={(id) => {
-                                    setSelectedAccountId(id);
-                                    const found = accountOptions.find((a) => a.id === id);
-                                    if (found) {
-                                      setValue('accountName', found.name, { shouldValidate: true });
-                                      setValue('accountCpf', found.cpf, { shouldValidate: true });
-                                    }
-                                  }}
-                                  value={selectedAccountId}
-                                >
-                                  <FormControl><SelectTrigger className="min-h-11"><SelectValue placeholder="Selecione uma conta" /></SelectTrigger></FormControl>
-                                  <SelectContent>
-                                    {accountOptions.map((a) => <SelectItem key={a.id} value={a.id}>{a.name} ({a.cpf})</SelectItem>)}
-                                  </SelectContent>
-                                </Select>
-                              </div>
-                            )}
-                            <FormField control={control} name="accountName" render={({ field }) => (
-                                <FormItem>
-                                    <FormLabel>Conta</FormLabel>
-                                    <FormControl><Input className="h-11" autoComplete="on" placeholder="Ex: Conta 1 / Betano João" {...field} value={field.value ?? ''} /></FormControl>
-                                    <FormMessage />
-                                </FormItem>
-                            )} />
-                            <FormField control={control} name="accountCpf" render={({ field }) => (
-                                <FormItem>
-                                    <FormLabel>CPF</FormLabel>
-                                    <FormControl><Input className="h-11" autoComplete="on" inputMode="numeric" placeholder="Ex: 123.456.789-00" {...field} value={field.value ?? ''} /></FormControl>
-                                    <FormMessage />
-                                </FormItem>
-                            )} />
-                            <div className="sm:col-span-2">
-                              <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={handleSaveAccount}>
-                                Salvar Conta/CPF
-                              </Button>
-                            </div>
-                        </div>
                             <details className="rounded-lg border bg-card p-3">
                               <summary className="cursor-pointer text-sm font-medium">Promoções e ajustes da aposta</summary>
                               <div className="mt-3 space-y-3">
@@ -1067,47 +980,6 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                                             </FormItem>
                                         )} />
                                         {renderLegPricing(index)}
-                                        {accountOptions.length > 0 && (
-                                          <div className="space-y-2">
-                                            <FormLabel>Conta salva</FormLabel>
-                                            <Select
-                                              onValueChange={(id) => {
-                                                const found = accountOptions.find((a) => a.id === id);
-                                                if (found) {
-                                                  setValue(`subBets.${index}.accountName`, found.name, { shouldValidate: true });
-                                                  setValue(`subBets.${index}.accountCpf`, found.cpf, { shouldValidate: true });
-                                                }
-                                              }}
-                                              value={
-                                                accountOptions.find((a) => (
-                                                  a.name === ((watchedSubBets ?? [])[index]?.accountName ?? '') &&
-                                                  a.cpf === ((watchedSubBets ?? [])[index]?.accountCpf ?? '')
-                                                ))?.id ?? ''
-                                              }
-                                            >
-                                              <FormControl><SelectTrigger className="min-h-11"><SelectValue placeholder="Selecione uma conta" /></SelectTrigger></FormControl>
-                                              <SelectContent>
-                                                {accountOptions.map((a) => <SelectItem key={a.id} value={a.id}>{a.name} ({a.cpf})</SelectItem>)}
-                                              </SelectContent>
-                                            </Select>
-                                          </div>
-                                        )}
-                                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
-                                          <FormField control={control} name={`subBets.${index}.accountName`} render={({ field }) => (
-                                            <FormItem>
-                                              <FormLabel>Conta</FormLabel>
-                                              <FormControl><Input className="h-11" autoComplete="on" placeholder="Ex: Conta 1 / Betano João" {...field} value={field.value ?? ''} /></FormControl>
-                                              <FormMessage />
-                                            </FormItem>
-                                          )} />
-                                          <FormField control={control} name={`subBets.${index}.accountCpf`} render={({ field }) => (
-                                            <FormItem>
-                                              <FormLabel>CPF</FormLabel>
-                                              <FormControl><Input className="h-11" autoComplete="on" inputMode="numeric" placeholder="Ex: 123.456.789-00" {...field} value={field.value ?? ''} /></FormControl>
-                                              <FormMessage />
-                                            </FormItem>
-                                          )} />
-                                        </div>
                                         <details className="rounded-lg border bg-card p-3">
                                           <summary className="cursor-pointer text-sm font-medium">Cashback, freebet e P.A.</summary>
                                           <div className="mt-3">
@@ -1217,47 +1089,6 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                                             </FormItem>
                                         )} />
                                         {renderLegPricing(index)}
-                                        {accountOptions.length > 0 && (
-                                          <div className="space-y-2">
-                                            <FormLabel>Conta salva</FormLabel>
-                                            <Select
-                                              onValueChange={(id) => {
-                                                const found = accountOptions.find((a) => a.id === id);
-                                                if (found) {
-                                                  setValue(`subBets.${index}.accountName`, found.name, { shouldValidate: true });
-                                                  setValue(`subBets.${index}.accountCpf`, found.cpf, { shouldValidate: true });
-                                                }
-                                              }}
-                                              value={
-                                                accountOptions.find((a) => (
-                                                  a.name === ((watchedSubBets ?? [])[index]?.accountName ?? '') &&
-                                                  a.cpf === ((watchedSubBets ?? [])[index]?.accountCpf ?? '')
-                                                ))?.id ?? ''
-                                              }
-                                            >
-                                              <FormControl><SelectTrigger className="min-h-11"><SelectValue placeholder="Selecione uma conta" /></SelectTrigger></FormControl>
-                                              <SelectContent>
-                                                {accountOptions.map((a) => <SelectItem key={a.id} value={a.id}>{a.name} ({a.cpf})</SelectItem>)}
-                                              </SelectContent>
-                                            </Select>
-                                          </div>
-                                        )}
-                                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
-                                          <FormField control={control} name={`subBets.${index}.accountName`} render={({ field }) => (
-                                            <FormItem>
-                                              <FormLabel>Conta</FormLabel>
-                                              <FormControl><Input className="h-11" autoComplete="on" placeholder="Ex: Conta 1 / Betano João" {...field} value={field.value ?? ''} /></FormControl>
-                                              <FormMessage />
-                                            </FormItem>
-                                          )} />
-                                          <FormField control={control} name={`subBets.${index}.accountCpf`} render={({ field }) => (
-                                            <FormItem>
-                                              <FormLabel>CPF</FormLabel>
-                                              <FormControl><Input className="h-11" autoComplete="on" inputMode="numeric" placeholder="Ex: 123.456.789-00" {...field} value={field.value ?? ''} /></FormControl>
-                                              <FormMessage />
-                                            </FormItem>
-                                          )} />
-                                        </div>
                                         <details className="rounded-lg border bg-card p-3">
                                           <summary className="cursor-pointer text-sm font-medium">Cashback, freebet e P.A.</summary>
                                           <div className="mt-3">

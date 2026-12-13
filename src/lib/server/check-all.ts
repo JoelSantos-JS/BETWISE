@@ -9,7 +9,7 @@ import type { Fixture } from '../results/fixtures';
 import { readResultsSettings } from '../results/settings';
 import { sportKind } from '../results/settle';
 import { boxScore } from '../props/espn-nba';
-import { settleProp, type BoxScore, type PlayerProp, type PropResult } from '../props/model';
+import { lineDecided, settleProp, type BoxScore, type PlayerProp, type PropResult } from '../props/model';
 import { betNotice, propNotice } from '../props/notice';
 import { propBetUpdate, trackerForBet } from '../props/settle-bet';
 import { linkPropBet } from '../props/link';
@@ -95,11 +95,13 @@ async function checkUser(db: Firestore, uid: string, now: Date, report: CheckRep
   };
   const open = await db.collection(`users/${uid}/playerProps`).where('result', '==', null).get();
   for (const d of open.docs) {
-    const p = d.data() as PlayerProp & { betId?: string | null };
+    const p = d.data() as PlayerProp & { betId?: string | null; hitAt?: string | null };
     const start = new Date(p.gameDate).getTime();
     if (!p.eventId || !(start < now.getTime()) || now.getTime() - start > 10 * 24 * HOUR) continue;
     const b = await box(p.eventId);
-    const result = b && settleProp(p, b, now);
+    if (!b) continue;
+    if (!p.hitAt && lineDecided(p, b)) { await d.ref.set({ hitAt: now.toISOString() }, { merge: true }); continue; }
+    const result = settleProp(p, b, now, p.hitAt);
     if (result) await settleTracker(d.ref, p, result);
   }
 

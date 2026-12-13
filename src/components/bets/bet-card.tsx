@@ -1,5 +1,6 @@
 "use client";
 
+import { currencySymbol } from "@/lib/fx";
 import type { Bet } from "@/lib/types";
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -159,7 +160,7 @@ export function BetCard({ bet, onEdit, onDelete, onResolve }: BetCardProps) {
             : bet.subBets?.map(sub => sub.bookmaker).filter(Boolean).join(" · ")}
         </p>
         <div className="grid grid-cols-3 overflow-hidden rounded-lg border bg-background/45 text-left text-sm">
-          <MetricBox label="Investido" value={formatBRL(stake)} />
+          <MetricBox label="Investido" value={formatBRL(stake)} hint={bet.type === "single" && bet.currency && bet.stakeOriginal ? `${currencySymbol(bet.currency)} ${bet.stakeOriginal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : undefined} />
           <MetricBox label={isPending ? "Retorno estimado" : "Recebido"} value={returned == null ? "—" : formatBRL(returned)} />
           <MetricBox label={isPending ? "Cenário previsto" : "Realizado"} value={profit == null ? "—" : formatBRL(profit)}
             valueClassName={isPending ? "text-amber-200" : profit == null ? undefined : profit < 0 ? "text-rose-300" : "text-emerald-300"} />
@@ -242,11 +243,12 @@ export function BetCard({ bet, onEdit, onDelete, onResolve }: BetCardProps) {
   );
 }
 
-function MetricBox({ label, value, valueClassName }: { label: string; value: string; valueClassName?: string }) {
+function MetricBox({ label, value, valueClassName, hint }: { label: string; value: string; valueClassName?: string; hint?: string }) {
   return (
     <div className="min-w-0 border-r p-2 last:border-r-0">
       <p className="text-[10px] font-semibold text-muted-foreground">{label}</p>
       <p className={cn("mt-0.5 break-words text-xs font-semibold tabular-nums sm:text-sm", valueClassName)}>{value}</p>
+      {hint && <p className="text-[10px] tabular-nums text-muted-foreground">{hint}</p>}
     </div>
   );
 }

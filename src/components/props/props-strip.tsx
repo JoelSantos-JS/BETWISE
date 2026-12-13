@@ -17,10 +17,11 @@ export function PropsStrip({ rows, boxes }: { rows: PropRow[]; boxes: Record<str
         const won = r.result?.outcome === 'win' || (!r.result && r.dir === 'over' && prog.state === 'live' && (prog.current ?? 0) >= prog.target);
         const lost = r.result?.outcome === 'loss' || (!r.result && prog.hint === 'Estourou a linha');
         const live = !r.result && box?.state === 'in';
-        const tone = won ? 'won' : lost ? 'lost' : live ? 'live' : 'idle';
+        const out = !r.result && prog.state === 'dnp';
+        const tone = won ? 'won' : lost ? 'lost' : live && !out ? 'live' : 'idle';
         const value = r.result?.value ?? prog.current ?? 0;
         const label = r.result ? (r.result.state === 'manual' ? 'Conferir' : won ? 'Green' : lost ? 'Red' : 'Devolvida')
-          : won ? 'Linha batida' : lost ? 'Estourou' : live ? 'Em quadra' : box?.state === 'post' ? 'Encerrado' : 'Aguardando';
+          : won ? 'Linha batida' : lost ? 'Estourou' : out ? (box?.state === 'post' ? 'Não jogou' : 'Fora até agora') : live ? 'Em quadra' : box?.state === 'post' ? 'Encerrado' : 'Aguardando';
         return (
           <li key={r.id} className="shrink-0">
             <a href={`#prop-${r.id}`} className="flex w-28 flex-col items-center gap-1 rounded-xl p-2 text-center hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
