@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { fromGamelog, fromSearch, fromSummary, nextGame, rosterStatus, gamelogSeason } from '../src/lib/props/espn-nba';
+import { projectProp, propProgress, settleProp, gameElapsed, propText, type GameLine, type PlayerProp, type BoxScore } from '../src/lib/props/model';
+import { propBetUpdate } from '../src/lib/props/settle-bet';
+import { betNotice, propNotice } from '../src/lib/props/notice';
+import { markPush, planCheck, betTerms } from '../src/lib/results/auto-check';
+import type { Bet } from '../src/lib/types';
+
+const names = ['minutes', 'fieldGoalsMade-fieldGoalsAttempted', 'fieldGoalPct', 'threePointFieldGoalsMade-threePointFieldGoalsAttempted', 'threePointPct', 'freeThrowsMade-freeThrowsAttempted', 'freeThrowPct', 'totalRebounds', 'assists', 'blocks', 'steals', 'fouls', 'turnovers', 'points'];
+const gamelog = {
+  filters: [{ name: 'season', value: '2027' }],
+  names,
+  events: {
+    '401909844': { id: '401909844', atVs: 'vs', gameDate: '2026-10-23T23:00:00.000+00:00', opponent: { abbreviation: 'DAL', displayName: 'Dallas Mavericks' } },
+    '401909839': { id: '401909839', atVs: '@', gameDate: '2026-10-22T00:00:00.000+00:00', opponent: { abbreviation: 'NO', displayName: 'New Orleans Pelicans' } },
+    '401914126': { id: '401914126', atVs: 'vs', gameDate: '2026-10-16T23:00:00.000+00:00', opponent: { abbreviation: 'MIL', displayName: 'Milwaukee Bucks' } },
+  },
+  seasonTypes: [
+    { displayName: '2026-27 Regular Season', categories: [{ displayName: 'october', type: 'event', events: [
+      { eventId: '401909844', stats: ['32', '8-17', '47.1', '0-4', '0.0', '2-2', '100.0', '6', '7', '2', '1', '0', '3', '18'] },
+      { eventId: '401909839', stats: ['34', '8-15', '53.3', '2-6', '33.3', '5-5', '100.0', '2', '12', '0', '1', '0', '3', '23'] },
+    ], totals: [] }] },
+    { displayName: '2026-27 Preseason', categories: [{ displayName: 'Preseason', type: 'event', events: [
+      { eventId: '401914126', stats: ['20', '7-14', '50.0', '3-6', '50.0', '0-1', '0.0', '3', '6', '0', '1', '1', '1', '17'] },
+    ] }] },
+  ],
+};
+
+test('reads the ESPN gamelog, search, roster status and next game', () => {
+  const games = fromGamelog(gamelog);
+  assert.equal(games.length, 2, 'pré-temporada fica de fora');
+  assert.deepEqual(games[0], { eventId: '401909844', date: '2026-10-23T23:00:00.000+00:00', home: true, opponent: 'DAL', opponentName: 'Dallas Mavericks',
+    min: 32, pts: 18, reb: 6, ast: 7, stl: 1, blk: 2, to: 3, threes: 0, season: 'current' });
+  assert.equal(games[1].home, false);
+  assert.equal(games[1].threes, 2);
+  assert.equal(gamelogSeason(gamelog), 2027);
+
+  const players = fromSearch({ items: [
+    { id: '4396993', displayName: 'Tyrese Haliburton', type: 'player', league: 'nba', jersey: '0', position: { abbreviation: 'G' }, headshot: { href: 'h.png' },
+      teamRelationships: [{ type: 'team', core: { id: '11', abbreviation: 'IND', displayName: 'Indiana Pacers' } }] },
+    { id: '1', displayName: 'Demarcus Haliburton', type: 'player', league: 'college-football' },
+  ] });
+  assert.deepEqual(players, [{ id: '4396993', name: 'Tyrese Haliburton', jersey: '0', position: 'G', headshot: 'h.png', teamId: '11', teamAbbr: 'IND', teamName: 'Indiana Pacers' }]);
+
+  assert.deepEqual(rosterStatus({ athletes: [{ id: '4396993', injuries: [{ status: 'Day-To-Day', date: '2026-12-11T20:12Z' }] }, { id: '2', injuries: [] }] }, '4396993'), { status: 'Day-To-Day', date: '2026-12-11T20:12Z' });
+  assert.equal(rosterStatus({ athletes: [{ id: '2', injuries: [] }] }, '2'), null);
+
+  const next = nextGame({ team: { nextEvent: [{ id: '401909328', date: '2026-11-28T00:30Z', competitions: [{ status: { type: { state: 'pre' } }, competitors: [
+    { id: '11', homeAway: 'home', team: { id: '11', displayName: 'Indiana Pacers', abbreviation: 'IND' } },
+    { id: '20', homeAway: 'away', team: { id: '20', displayName: 'Philadelphia 76ers', abbreviation: 'PHI' } },
+  ] }] }] } }, '11');
+  assert.deepEqual(next, { eventId: '401909328', date: '2026-11-28T00:30Z', home: true, opponentName: 'Philadelphia 76ers', opponentAbbr: 'PHI', state: 'pre' });
+});
+
+const summary = (state: 'pre' | 'in' | 'post', ast: string, extra: Record<string, unknown> = {}) => ({
+  header: { competitions: [{ status: { period: state === 'in' ? 3 : 4, displayClock: state === 'in' ? '6:00' : '0.0', type: { state, completed: state === 'post', name: state === 'post' ? 'STATUS_FINAL' : 'STATUS_IN_PROGRESS', shortDetail: state === 'in' ? '6:00 - 3rd' : 'Final' } },
+    competitors: [{ homeAway: 'home', score: '101', team: { abbreviation: 'IND' } }, { homeAway: 'away', score: '99', team: { abbreviation: 'DET' } }] }] },
+  boxscore: { players: [{ team: { id: '11' }, statistics: [{
+    keys: ['minutes', 'points', 'fieldGoalsMade-fieldGoalsAttempted', 'threePointFieldGoalsMade-threePointFieldGoalsAttempted', 'freeThrowsMade-freeThrowsAttempted', 'rebounds', 'assists', 'turnovers', 'steals', 'blocks', 'offensiveRebounds', 'defensiveRebounds', 'fouls', 'plusMinus'],
+    athletes: [
+      { athlete: { id: '4396993' }, didNotPlay: false, stats: ['30', '20', '7-14', '3-7', '3-3', '4', ast, '2', '1', '0', '1', '3', '2', '+5'] },
+      { athlete: { id: '99' }, didNotPlay: true, stats: [] },
+    ], ...extra }] }] },
+});
+
+const prop: PlayerProp = { league: 'nba', athleteId: '4396993', athleteName: 'Tyrese Haliburton', teamId: '11', teamAbbr: 'IND', teamName: 'Indiana Pacers',
+  opponentName: 'Detroit Pistons', opponentAbbr: 'DET', home: true, eventId: '401', gameDate: '2026-12-13T22:00:00Z', market: 'assists', dir: 'over', line: 2.5, odds: 1.5 };
+
+test('reads the box score, shows live progress and settles the prop', () => {
+  const live = fromSummary(summary('in', '2'), '401') as BoxScore;
+  assert.equal(live.state, 'in');
+  assert.deepEqual(live.players['4396993'], { min: 30, pts: 20, reb: 4, ast: 2, stl: 1, blk: 0, to: 2, threes: 3 });
+  assert.deepEqual(live.players['99'], { dnp: true });
+  assert.equal(gameElapsed(live), 30 / 48);
+  const p = propProgress(prop, live);
+  assert.equal(p.headline, '2/3 assistências');
+  assert.equal(p.hint, 'Falta 1 para bater a linha');
+  assert.equal(p.state, 'live');
+  assert.ok(p.pace && Math.abs(p.pace - 3.2) < 0.01);
+  assert.equal(propProgress(prop, null).hint, 'Faltam 3 para bater a linha');
+  assert.equal(propProgress({ ...prop, dir: 'under' }, live).hint, 'No limite: mais um estoura');
+  assert.equal(settleProp(prop, live, new Date()), null, 'jogo em andamento não confere');
+
+  const now = new Date('2026-12-14T01:00:00Z');
+  const done = fromSummary(summary('post', '9'), '401') as BoxScore;
+  assert.deepEqual(settleProp(prop, done, now), { state: 'settled', value: 9, outcome: 'win', settledAt: now.toISOString() });
+  assert.equal(settleProp({ ...prop, dir: 'under' }, done, now)?.outcome, 'loss');
+  assert.equal(settleProp({ ...prop, market: 'pra', line: 33 }, done, now)?.outcome, 'push');
+  assert.equal(settleProp({ ...prop, market: 'threes', line: 2.5 }, done, now)?.value, 3);
+  assert.equal(settleProp({ ...prop, athleteId: '99' }, done, now)?.state, 'manual');
+  assert.equal(propProgress(prop, done).state, 'won');
+});
+
+test('projects a prop from recent form, odds and status', () => {
+  const games: GameLine[] = [9, 8, 7, 10, 8, 6, 9, 7, 8, 9, 7, 8].map((ast, i) => ({ eventId: String(i), date: `2026-12-${String(12 - i).padStart(2, '0')}`, home: i % 2 === 0, opponent: 'X', min: 30, ast }));
+  const p = projectProp({ games, market: 'assists', dir: 'over', line: 2.5, odds: 1.5, home: true, status: null });
+  assert.ok(p.projection! > 7 && p.projection! < 9.5);
+  assert.equal(p.chance, 0.95, 'sem veredito extremo');
+  assert.ok(Math.abs(p.implied! - 1 / 1.5) < 1e-9);
+  assert.equal(p.verdict, 'valor');
+  assert.deepEqual(p.tiles.map(t => [t.label, t.games, t.hits]), [['Temporada', 12, 12], ['Últimos 5', 5, 5], ['Últimos 10', 10, 10]]);
+  assert.ok(p.adjustments.includes('sem veredito extremo'));
+
+  const tight = projectProp({ games, market: 'assists', dir: 'over', line: 8.5, odds: 1.9, status: { status: 'Day-To-Day' } });
+  assert.ok(tight.chance! > 0.2 && tight.chance! < 0.6);
+  assert.ok(tight.adjustments.includes('status: dia a dia'));
+  const under = projectProp({ games, market: 'assists', dir: 'under', line: 8.5, odds: 1.9 });
+  assert.ok(Math.abs(under.chance! + projectProp({ games, market: 'assists', dir: 'over', line: 8.5, odds: 1.9 }).chance! - 1) < 0.02);
+  assert.equal(projectProp({ games, market: 'assists', dir: 'over', line: 2.5, odds: 1.5, status: { status: 'Out' } }).verdict, 'fora');
+  assert.equal(projectProp({ games: games.slice(0, 4), market: 'assists', dir: 'over', line: 7.5, odds: 2 }).adjustments.includes('amostra curta (4 jogos)'), true);
+  assert.equal(projectProp({ games: [], market: 'points', dir: 'over', line: 20.5, odds: 1.8 }).verdict, 'sem_dados');
+});
+
+test('settles the linked bet and writes the phone notices', () => {
+  const bet: Bet = { id: 'b1', type: 'single', sport: 'Basquete', event: 'Indiana Pacers x Detroit Pistons', date: new Date('2026-12-13T18:00:00Z'), status: 'pending',
+    betType: propText(prop), stake: 20, odds: 1.5, bookmaker: 'Bet365', prop: { ...prop, trackerId: 't1' } };
+  assert.equal(bet.betType, 'Tyrese Haliburton · Mais de 2,5 assistências');
+  assert.deepEqual(planCheck(bet, new Date(), { espn: true, daily: true, serp: true }), { action: 'skip' });
+  const now = new Date('2026-12-14T01:00:00Z');
+  const won = propBetUpdate(bet, prop, { state: 'settled', value: 9, outcome: 'win', settledAt: now.toISOString() });
+  assert.equal(won.status, 'won');
+  assert.equal(won.realizedProfit, 10);
+  assert.equal(won.autoCheck.state, 'settled');
+  assert.equal(won.autoCheck.score, '9 assistências');
+  assert.equal(won.autoCheck.terms, betTerms(bet));
+  assert.equal(propBetUpdate(bet, prop, { state: 'settled', value: 1, outcome: 'loss', settledAt: '' }).realizedProfit, -20);
+  const voided = propBetUpdate(bet, prop, { state: 'settled', value: 3, outcome: 'push', settledAt: '' });
+  assert.equal(voided.status, 'void');
+  assert.equal(voided.realizedProfit, null);
+  assert.equal(propBetUpdate(bet, prop, { state: 'manual', value: null, outcome: null, note: 'Não jogou', settledAt: '' }).status, undefined);
+
+  const n = betNotice({ ...bet, ...won } as Bet)!;
+  assert.equal(n.title, 'Green ✅ · Indiana Pacers x Detroit Pistons');
+  assert.ok(n.body.includes('9 assistências') && n.body.includes('+R$'));
+  assert.equal(betNotice(bet), null);
+  const pn = propNotice({ ...prop, id: 't1' }, { state: 'settled', value: 1, outcome: 'loss', settledAt: '' });
+  assert.equal(pn.title, 'Red ❌ · Tyrese Haliburton');
+  assert.equal(pn.body, 'Mais de 2,5 assistências · fez 1 assistência · IND x DET');
+  assert.equal(pn.tag, 'prop-t1');
+});
+
+test('marks a check that reached its end for the phone notice, once', () => {
+  const settled = { autoCheck: { state: 'settled' as const, terms: 'x' }, status: 'won' as const };
+  assert.equal(markPush(null, settled).pushPending, true);
+  assert.equal(markPush({ state: 'scheduled', terms: 'x' }, { autoCheck: { state: 'manual', terms: 'x' } }).pushPending, true);
+  assert.equal(markPush({ state: 'manual', terms: 'x' }, { autoCheck: { state: 'manual', terms: 'x' } }).pushPending, undefined);
+  assert.equal(markPush(null, { autoCheck: { state: 'scheduled', terms: 'x' } }).pushPending, undefined);
+});

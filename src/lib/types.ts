@@ -1,5 +1,6 @@
 import type { RecordedLay } from './recorded-lay';
 import type { AutoCheck } from './results/auto-check';
+import type { PlayerProp } from './props/model';
 
 export interface SubBet {
     id: string;
@@ -57,6 +58,8 @@ export interface Bet {
   notes?: string;
   tipKickoff?: string | null; // Horário do jogo em Brasília, sem segundos (YYYY-MM-DDTHH:mm).
   autoCheck?: AutoCheck | null; // Conferência automática do resultado.
+  prop?: (PlayerProp & { trackerId?: string | null }) | null; // Prop de jogador: conferida pelo box score da ESPN.
+  pushPending?: boolean | null; // Conferida sozinha e ainda não avisada no celular.
   operationCoverage?: string | null; // Confirmação associada aos termos registrados.
   earnedFreebetValue?: number | null; // Valor da freebet ganha com esta aposta
   realizedProfit?: number | null; // Lucro final real inserido manualmente

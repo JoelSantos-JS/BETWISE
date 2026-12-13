@@ -85,7 +85,8 @@ export function serpQuery(event: string) {
 /** O que fazer com uma aposta pendente agora. Não toca em nada; só decide. */
 export function planCheck(bet: Bet, now: Date, sources: Sources = { daily: true, serp: false }): Plan {
   const sport = sportKind(bet.sport);
-  if (bet.status !== 'pending' || !sport) return { action: 'skip' };
+  // Prop de jogador: quem confere é o painel de props, pelo box score.
+  if (bet.status !== 'pending' || !sport || bet.prop) return { action: 'skip' };
   const check = bet.autoCheck && bet.autoCheck.terms === betTerms(bet) ? bet.autoCheck : null;
   const next = check?.nextCheckAt ? new Date(check.nextCheckAt) : null;
   if (check && (check.state === 'manual' || check.state === 'settled')) return { action: 'skip' };
@@ -127,6 +128,13 @@ export function planCheck(bet: Bet, now: Date, sources: Sources = { daily: true,
 }
 
 export type CheckUpdate = { autoCheck: AutoCheck; tipKickoff?: string } & Partial<Pick<Bet, 'status' | 'realizedProfit' | 'outcomeScenario' | 'bankrollTracked' | 'houseReturns'>>;
+
+const FINAL: AutoCheckState[] = ['settled', 'manual', 'postponed'];
+/** Marca para o aviso no celular quando a conferência chega a um fim (resultado, conferir à mão ou adiado). */
+export function markPush<T extends CheckUpdate>(previous: AutoCheck | null | undefined, update: T): T & { pushPending?: boolean } {
+  const reached = FINAL.includes(update.autoCheck.state) && !(previous && FINAL.includes(previous.state) && previous.state === update.autoCheck.state);
+  return reached ? { ...update, pushPending: true } : update;
+}
 
 const scoreText = (s: NonNullable<ReturnType<typeof betScore>>) =>
   `${s.ft[0]} x ${s.ft[1]}` + (s.ht ? ` (1º tempo ${s.ht[0]} x ${s.ht[1]})` : '');

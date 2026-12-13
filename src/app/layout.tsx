@@ -1,13 +1,19 @@
-import type {Metadata} from 'next';
+import type {Metadata, Viewport} from 'next';
 import './globals.css';
 import { Toaster } from "@/components/ui/toaster"
 import { AuthProvider } from '@/context/auth-context';
 import { BetProvider } from '@/context/bet-provider';
+import { ServiceWorkerRegister } from '@/components/pwa/service-worker-register';
 
 export const metadata: Metadata = {
   title: 'BetWise | Controle de apostas',
   description: 'Registre apostas e acompanhe suas bancas e resultados.',
+  applicationName: 'BetWise',
+  appleWebApp: { capable: true, title: 'BetWise', statusBarStyle: 'black-translucent' },
+  icons: { apple: '/icons/apple-touch-icon.png' },
 };
+
+export const viewport: Viewport = { themeColor: '#0f141a', colorScheme: 'dark' };
 
 export default function RootLayout({
   children,
@@ -23,6 +29,7 @@ export default function RootLayout({
           </BetProvider>
         </AuthProvider>
         <Toaster />
+        <ServiceWorkerRegister />
       </body>
     </html>
   );

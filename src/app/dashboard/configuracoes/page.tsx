@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAuth } from "@/context/auth-context";
 import { ResultsSettingsCard } from "@/components/results/results-settings-card";
+import { PushCard } from "@/components/pwa/push-card";
 import { useToast } from "@/hooks/use-toast";
 import { db } from "@/lib/firebase";
 import { doc, getDoc, setDoc, deleteField } from "firebase/firestore";
@@ -124,6 +125,7 @@ export default function ConfiguracoesPage() {
         </p>
       </div>
 
+      <PushCard uid={user.uid} />
       <ResultsSettingsCard uid={user.uid} />
 
       <Card>

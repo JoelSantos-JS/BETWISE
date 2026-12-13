@@ -1,0 +1,56 @@
+import { fromEspn, type Fixture } from './fixtures';
+
+// ESPN: os scoreboards públicos (sem chave) trazem placar, minuto e estatística de cada jogo.
+// Não é uma API oficial: pode mudar sem aviso. Por isso o app guarda a última resposta e cai para as outras fontes.
+// Usado pela rota /api/resultados e pela conferência do servidor (avisos no celular).
+export const ESPN_SOCCER_LEAGUES: string[] = [
+  'bra.1', 'bra.2', 'bra.copa_do_brazil', 'conmebol.libertadores', 'conmebol.sudamericana',
+  'eng.1', 'eng.2', 'eng.fa', 'eng.league_cup', 'esp.1', 'esp.2', 'esp.copa_del_rey', 'ita.1', 'ita.2', 'ita.coppa_italia',
+  'ger.1', 'ger.2', 'ger.dfb_pokal', 'fra.1', 'fra.2', 'fra.coupe_de_france', 'por.1', 'ned.1', 'bel.1', 'tur.1', 'sco.1', 'gre.1', 'aut.1', 'sui.1',
+  'den.1', 'nor.1', 'swe.1', 'arg.1', 'mex.1', 'usa.1', 'sau.1', 'jpn.1', 'chn.1', 'col.1', 'chi.1', 'uru.1', 'par.1', 'ecu.1', 'per.1',
+  'uefa.champions', 'uefa.europa', 'uefa.europa.conf', 'uefa.nations', 'fifa.world', 'fifa.worldq.conmebol', 'fifa.friendly', 'fifa.cwc',
+];
+const ESPN_TTL_LIVE = 45_000, ESPN_TTL = 10 * 60_000;
+const espnCache = new Map<string, { at: number; fixtures: Fixture[]; live: boolean }>();
+const etDay = (d: Date) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York' }).format(d).replaceAll('-', '');
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+async function espnLeague(sport: 'football' | 'basketball', league: string, date: string) {
+  const key = `${sport}:${league}:${date}`;
+  const hit = espnCache.get(key);
+  if (hit && Date.now() - hit.at < (hit.live ? ESPN_TTL_LIVE : ESPN_TTL)) return hit.fixtures;
+  const path = sport === 'basketball' ? 'basketball/nba' : `soccer/${league}`;
+  const res = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${path}/scoreboard?dates=${date}&limit=300`,
+    { cache: 'no-store', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+  if (res.status === 400 || res.status === 404) { espnCache.set(key, { at: Date.now(), fixtures: [], live: false }); return []; }
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const fixtures = fromEspn(await res.json(), sport, league);
+  const live = fixtures.some(f => f.status === 'live' || (f.status === 'scheduled' && Math.abs(new Date(f.kickoff).getTime() - Date.now()) < 3 * 3_600_000));
+  espnCache.set(key, { at: Date.now(), fixtures, live });
+  if (espnCache.size > 600) espnCache.delete(espnCache.keys().next().value!);
+  return fixtures;
+}
+
+/** Jogos de um dia de Brasília. null quando nenhuma liga respondeu. */
+export async function espnDay(day: string, sport: 'football' | 'basketball', asked?: unknown[]): Promise<{ fixtures: Fixture[]; partial: boolean } | null> {
+  if (!DAY.test(day)) return null;
+  const wanted = (asked ?? []).filter((l): l is string => typeof l === 'string' && ESPN_SOCCER_LEAGUES.includes(l));
+  const leagues = sport === 'basketball' ? ['nba'] : wanted.length ? wanted : ESPN_SOCCER_LEAGUES;
+  const start = new Date(day + 'T00:00:00-03:00'), end = new Date(start.getTime() + 24 * 3_600_000);
+  // As datas da ESPN seguem o horário de Nova York: o dia de Brasília pode cair em duas.
+  const dates = [...new Set([etDay(start), etDay(new Date(end.getTime() - 1))])];
+  const jobs: [string, string][] = leagues.flatMap(l => dates.map(d => [l, d] as [string, string]));
+  const out: Fixture[] = [];
+  let failed = 0;
+  for (let i = 0; i < jobs.length; i += 12) {
+    const part = await Promise.allSettled(jobs.slice(i, i + 12).map(([l, d]) => espnLeague(sport, l, d)));
+    for (const r of part) r.status === 'fulfilled' ? out.push(...r.value) : failed++;
+  }
+  if (failed === jobs.length) return null;
+  const seen = new Set<string>();
+  const fixtures = out.filter(f => {
+    const t = new Date(f.kickoff).getTime();
+    return t >= start.getTime() && t < end.getTime() && !seen.has(f.id) && !!seen.add(f.id);
+  });
+  return { fixtures, partial: failed > 0 };
+}

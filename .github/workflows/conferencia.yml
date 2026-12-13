@@ -1,0 +1,21 @@
+# Confere os jogos das pendentes e manda os avisos no celular, mesmo com o app fechado.
+# Precisa do segredo CRON_SECRET no repositório (Settings > Secrets and variables > Actions),
+# igual ao CRON_SECRET da Vercel. O GitHub pode atrasar alguns minutos os horários agendados.
+name: Conferência de resultados
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Chamar a conferência do site
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then echo "Sem CRON_SECRET: nada a fazer."; exit 0; fi
+          URL="${SITE_URL:-https://betwise-pearl.vercel.app}"
+          curl -fsS --max-time 70 -H "Authorization: Bearer $CRON_SECRET" "$URL/api/cron/resultados"

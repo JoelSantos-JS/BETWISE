@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { LiveBoard } from '@/components/results/live-board';
+import { PropsPanel } from '@/components/props/props-panel';
 import Link from 'next/link';
 import { eachDayOfInterval, endOfMonth, format, startOfMonth } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -175,6 +176,7 @@ export function OperationWorkspace() {
     <p className="capitalize text-sm text-muted-foreground" aria-live="polite">{format(date,"EEEE, d 'de' MMMM",{locale:ptBR})}</p>
     <div role="status" aria-live="polite" className={feedback?'rounded-xl border border-primary/30 p-2 text-sm':'sr-only'}>{feedback}</div>
     {day===today&&<LiveBoard/>}
+    <PropsPanel uid={uid} day={day} today={today}/>
     {error?.key===key?<div role="alert" className={style.panel}>{error.text} <Button variant="outline" onClick={()=>setRound(x=>x+1)}>Tentar de novo</Button></div>:!current?<p role="status" className={style.muted}>Carregando o período…</p>:null}
     {current&&<>
     <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">

@@ -8,7 +8,7 @@ import { useToast } from '@/hooks/use-toast';
 import { db } from '@/lib/firebase';
 import type { Bet } from '@/lib/types';
 import { matchFixture, espnLeagueOf, type FeedId, type Fixture } from '@/lib/results/fixtures';
-import { applyFixtures, applySerp, betTerms, brDay, planCheck, typedKickoff, type Sources } from '@/lib/results/auto-check';
+import { applyFixtures, applySerp, betTerms, brDay, planCheck, typedKickoff, type Sources, markPush } from '@/lib/results/auto-check';
 import { publishLive, type LiveEntry } from '@/lib/results/live-store';
 import { sportKind, type SportKind } from '@/lib/results/settle';
 import { BET_SAVED_EVENT, BETS_CHANGED_EVENT, RESULTS_SETTINGS_EVENT, readResultsSettings, withoutUndefined, type ResultsSettings } from '@/lib/results/settings';
@@ -190,7 +190,7 @@ export function AutoSettleRunner() {
           const fresh = await getDoc(ref);
           const current = fresh.exists() ? { ...fresh.data(), id: fresh.id } as Bet : null;
           if (!current || current.status !== 'pending' || betTerms(current) !== betTerms(bet)) continue;
-          await setDoc(ref, withoutUndefined(update), { merge: true });
+          await setDoc(ref, withoutUndefined(markPush(current.autoCheck, update)), { merge: true });
           changed = true;
           const next = update.autoCheck.nextCheckAt;
           if (next) sleep = Math.min(sleep, new Date(next).getTime() - Date.now());
@@ -231,7 +231,7 @@ export function AutoSettleRunner() {
           const fresh = await getDoc(ref);
           const current = fresh.exists() ? { ...fresh.data(), id: fresh.id } as Bet : null;
           if (!current || current.status !== 'pending' || betTerms(current) !== betTerms(claimed)) continue;
-          await setDoc(ref, withoutUndefined(update), { merge: true });
+          await setDoc(ref, withoutUndefined(markPush(current.autoCheck, update)), { merge: true });
           changed = true;
           const next = update.autoCheck.nextCheckAt;
           if (next) sleep = Math.min(sleep, new Date(next).getTime() - Date.now());
