@@ -2,7 +2,8 @@ import type { Bet } from '../types';
 import type { LegCheck } from './settle';
 import type { Fixture, ProviderId } from './fixtures';
 import { betScore, matchFixture } from './fixtures';
-import { settleFromScore } from './settle';
+import { settleFromScore, sportKind, type SportKind } from './settle';
+import { splitEvent } from './market';
 
 export type AutoCheckState = 'waiting' | 'scheduled' | 'not_found' | 'manual' | 'postponed' | 'settled';
 export type AutoCheck = {
@@ -18,6 +19,7 @@ export type AutoCheck = {
   score?: string | null; // "2 x 1 (1º tempo 1 x 0)", na ordem do evento
   legs?: LegCheck[] | null;
   settledAt?: string | null;
+  serpTries?: number | null; // buscas na SerpApi gastas com esta aposta
 };
 
 const MIN = 60_000, HOUR = 60 * MIN;
@@ -26,6 +28,14 @@ export const FIRST_CHECK_AFTER = 115 * MIN;
 const RETRY_LIVE = 15 * MIN;
 const RETRY_NOT_FOUND = 3 * HOUR;
 const GIVE_UP_AFTER = 3 * 24 * HOUR;
+/** Fim provável do jogo depois do início: futebol 90 + intervalo + acréscimos; NBA ~2h30. */
+export const GAME_LENGTH: Record<SportKind, number> = { football: FIRST_CHECK_AFTER, basketball: 150 * MIN };
+/** SerpApi grátis tem 250 buscas por mês: no máximo isto por aposta. */
+export const SERP_MAX_TRIES = 3;
+const SERP_RETRY_LIVE = 40 * MIN;
+const SERP_RETRY_MISSING = 3 * HOUR;
+/** Sem horário informado, a primeira busca é 2h depois do registro. */
+const SERP_NO_KICKOFF_DELAY = 2 * HOUR;
 
 export const brDay = (d: Date) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(d);
 export const brKickoff = (d: Date) => new Intl.DateTimeFormat('sv-SE', {
@@ -42,7 +52,7 @@ export function betTerms(bet: Pick<Bet, 'event' | 'type' | 'betType' | 'subBets'
   return JSON.stringify([bet.event.trim(), bet.tipKickoff ?? '', markets]);
 }
 
-export const isFootball = (bet: Pick<Bet, 'sport'>) => !bet.sport || /futebol|soccer|football/i.test(bet.sport) && !/americano/i.test(bet.sport);
+export const isFootball = (bet: Pick<Bet, 'sport'>) => sportKind(bet.sport) === 'football';
 
 /** Kickoff informado na aposta (Brasília) ou null. */
 export function typedKickoff(bet: Pick<Bet, 'tipKickoff'>) {
@@ -55,14 +65,40 @@ export type Plan =
   | { action: 'skip' }
   | { action: 'wait'; at: Date }
   | { action: 'lookup'; days: string[] }
-  | { action: 'result'; day: string };
+  | { action: 'result'; day: string }
+  | { action: 'serp'; query: string; sport: SportKind };
+
+/** Quais fontes têm chave: daily = football-data/API-Football; serp = SerpApi. */
+export type Sources = { daily: boolean; serp: boolean };
+
+/** "Flamengo x Palmeiras" → "Flamengo vs Palmeiras", o jeito que o Google entende melhor. */
+export function serpQuery(event: string) {
+  const teams = splitEvent(event);
+  return teams ? `${teams[0]} vs ${teams[1]}` : null;
+}
 
 /** O que fazer com uma aposta pendente agora. Não toca em nada; só decide. */
-export function planCheck(bet: Bet, now: Date): Plan {
-  if (bet.status !== 'pending' || !isFootball(bet)) return { action: 'skip' };
+export function planCheck(bet: Bet, now: Date, sources: Sources = { daily: true, serp: false }): Plan {
+  const sport = sportKind(bet.sport);
+  if (bet.status !== 'pending' || !sport) return { action: 'skip' };
   const check = bet.autoCheck && bet.autoCheck.terms === betTerms(bet) ? bet.autoCheck : null;
   const next = check?.nextCheckAt ? new Date(check.nextCheckAt) : null;
   if (check && (check.state === 'manual' || check.state === 'settled')) return { action: 'skip' };
+  if (check?.state === 'postponed' && !next) return { action: 'skip' };
+  // A fonte diária não cobre basquete; e se ela não achou o jogo, a SerpApi tenta.
+  const dailyMissed = check?.state === 'not_found' && check.provider !== 'serpapi';
+  const useSerp = sources.serp && (sport === 'basketball' || !sources.daily || check?.provider === 'serpapi' || dailyMissed);
+  if (useSerp) {
+    const query = serpQuery(bet.event);
+    const tries = check?.provider === 'serpapi' ? check.serpTries ?? 0 : 0;
+    if (!query || tries >= SERP_MAX_TRIES) return { action: 'skip' };
+    if (check?.provider === 'serpapi' && next && next > now) return { action: 'wait', at: next };
+    const kickoff = check?.kickoff ? new Date(check.kickoff) : typedKickoff(bet);
+    const due = kickoff ? new Date(kickoff.getTime() + GAME_LENGTH[sport]) : new Date(new Date(bet.date).getTime() + SERP_NO_KICKOFF_DELAY);
+    if (due > now) return { action: 'wait', at: due };
+    return { action: 'serp', query, sport };
+  }
+  if (sport !== 'football' || !sources.daily) return { action: 'skip' };
   if (check && !next && (check.state === 'postponed' || check.state === 'not_found')) return { action: 'skip' };
   if (next && next > now) return { action: 'wait', at: next };
   if (check?.fixtureId && check.kickoff) {
@@ -108,9 +144,17 @@ export function applyFixtures(bet: Bet, fixtures: Fixture[], now: Date, provider
     const at = due > now ? due : new Date(now.getTime() + RETRY_LIVE);
     return { ...withKickoff, autoCheck: { ...fixtureInfo, terms: betTerms({ ...bet, ...withKickoff }), state: 'scheduled', nextCheckAt: at.toISOString() } };
   }
-  const score = betScore(f, match.swapped)!;
-  const result = settleFromScore(bet, score);
+  return finish(bet, f, match.swapped, fixtureInfo, withKickoff, now);
+}
+
+function finish(bet: Bet, f: Fixture, swapped: boolean, fixtureInfo: Omit<AutoCheck, 'state'>, withKickoff: { tipKickoff?: string }, now: Date): CheckUpdate {
   const updatedTerms = betTerms({ ...bet, ...withKickoff });
+  const score = betScore(f, swapped);
+  if (!score) {
+    return { ...withKickoff, autoCheck: { ...fixtureInfo, terms: updatedTerms, state: 'manual', nextCheckAt: null,
+      note: 'O jogo foi para a prorrogação e a fonte não separou o placar dos 90 minutos.' } };
+  }
+  const result = settleFromScore(bet, score);
   if (!result.ok) {
     return { ...withKickoff, autoCheck: { ...fixtureInfo, terms: updatedTerms, state: 'manual', nextCheckAt: null, score: scoreText(score), note: result.reason } };
   }
@@ -119,6 +163,44 @@ export function applyFixtures(bet: Bet, fixtures: Fixture[], now: Date, provider
     status: result.status, realizedProfit: result.realizedProfit, outcomeScenario: null, bankrollTracked: false, houseReturns: null,
     autoCheck: { ...fixtureInfo, terms: updatedTerms, state: 'settled', nextCheckAt: null, score: scoreText(score), legs: result.legs, settledAt: now.toISOString() },
   };
+}
+
+const dayGap = (a: string, b: string) => Math.round(Math.abs(Date.parse(a + 'T12:00:00Z') - Date.parse(b + 'T12:00:00Z')) / (24 * HOUR));
+
+/** Resultado de uma busca na SerpApi para uma aposta: o que gravar. Cada chamada conta uma busca gasta. */
+export function applySerp(bet: Bet, fixtures: Fixture[], now: Date): CheckUpdate {
+  const terms = betTerms(bet);
+  const sport = sportKind(bet.sport) ?? 'football';
+  const prior = bet.autoCheck && bet.autoCheck.terms === terms ? bet.autoCheck : null;
+  const tries = (prior?.provider === 'serpapi' ? prior.serpTries ?? 0 : 0) + 1;
+  const last = tries >= SERP_MAX_TRIES;
+  const kickoff = typedKickoff(bet) ?? (prior?.kickoff ? new Date(prior.kickoff) : null);
+  // Só vale o jogo do dia certo: a busca pode mostrar o confronto anterior entre os dois times.
+  const candidates = fixtures.filter(f => kickoff ? dayGap(brDay(new Date(f.kickoff)), brDay(kickoff)) <= 1
+    : brDay(new Date(f.kickoff)) >= shiftBrDay(brDay(new Date(bet.date)), -1));
+  const match = matchFixture(bet.event, candidates, kickoff ?? undefined);
+  const base = { terms, provider: 'serpapi' as const, serpTries: tries, note: null };
+  const retry = (ms: number, note: string): CheckUpdate => last
+    ? { autoCheck: { ...prior, ...base, state: 'manual', nextCheckAt: null, note } }
+    : { autoCheck: { ...prior, ...base, state: prior?.kickoff ? 'scheduled' : 'not_found', nextCheckAt: new Date(now.getTime() + ms).toISOString(), note: prior?.kickoff ? null : note } };
+  if (!match) return retry(SERP_RETRY_MISSING, 'A busca do Google não mostrou este jogo na data certa. Confira o evento como "Time A x Time B".');
+  const f = match.fixture;
+  const fixtureInfo = { ...base, fixtureId: f.id, kickoff: f.kickoff, swapped: match.swapped,
+    fixture: `${f.home} x ${f.away}${f.competition ? ' · ' + f.competition : ''}` };
+  const withKickoff = bet.tipKickoff || f.timeKnown === false ? {} : { tipKickoff: brKickoff(new Date(f.kickoff)) };
+  const withTerms = { ...fixtureInfo, terms: betTerms({ ...bet, ...withKickoff }) };
+  if (f.status === 'postponed' || f.status === 'cancelled') {
+    return { ...withKickoff, autoCheck: { ...withTerms, state: 'postponed', nextCheckAt: null,
+      note: f.status === 'postponed' ? 'Jogo adiado. Confira a regra da casa para anulação.' : 'Jogo cancelado ou abandonado. Confira a regra da casa.' } };
+  }
+  if (f.status === 'finished') return finish(bet, f, match.swapped, withTerms, withKickoff, now);
+  const end = new Date(new Date(f.kickoff).getTime() + GAME_LENGTH[sport]);
+  if (f.status === 'scheduled' && f.timeKnown !== false && end > now) {
+    // Descobriu o horário: a próxima busca fica para depois do fim do jogo.
+    return { ...withKickoff, autoCheck: { ...withTerms, state: 'scheduled', nextCheckAt: end.toISOString() } };
+  }
+  if (last) return { ...withKickoff, autoCheck: { ...withTerms, state: 'manual', nextCheckAt: null, note: 'O jogo ainda não tinha terminado nas buscas. Finalize à mão.' } };
+  return { ...withKickoff, autoCheck: { ...withTerms, state: 'scheduled', nextCheckAt: new Date(now.getTime() + SERP_RETRY_LIVE).toISOString() } };
 }
 
 export function autoCheckText(bet: Bet): string | null {

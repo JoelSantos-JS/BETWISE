@@ -1,7 +1,11 @@
-import type { ProviderId } from './fixtures';
+import type { DailyProviderId } from './fixtures';
 
 /** users/{uid}/settings/results */
-export type ResultsSettings = { enabled: boolean; provider: ProviderId; token: string };
+export type ResultsSettings = {
+  enabled: boolean;
+  provider: DailyProviderId; token: string; // football-data.org ou API-Football: todos os jogos do dia
+  serpToken: string; // SerpApi: uma busca no Google por aposta, depois do fim do jogo
+};
 
 export const RESULTS_SETTINGS_EVENT = 'betwise:results-settings-changed';
 export const BETS_CHANGED_EVENT = 'betwise:bets-changed';
@@ -13,6 +17,7 @@ export function readResultsSettings(data: Record<string, unknown> | undefined): 
     enabled: data?.enabled === true,
     provider: data?.provider === 'api-football' ? 'api-football' : 'football-data',
     token: typeof data?.token === 'string' ? data.token : '',
+    serpToken: typeof data?.serpToken === 'string' ? data.serpToken : '',
   };
 }
 

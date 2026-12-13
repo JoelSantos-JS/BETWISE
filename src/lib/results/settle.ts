@@ -1,7 +1,7 @@
 import type { Bet, SubBet } from '../types';
 import { recordedLayAmounts, needsLayConfirmation } from '../recorded-lay';
 import { cents } from '../bankroll';
-import { parseMarket, type Market, type Period, type TeamRef } from './market';
+import { parseMarket, plain, type Market, type Period, type TeamRef } from './market';
 
 export type Goals = { home: number; away: number };
 export type FinalScore = { ft: Goals; ht: Goals | null };
@@ -84,7 +84,18 @@ export type Settlement =
   | { ok: true; status: Bet['status']; realizedProfit: number | null; legs: LegCheck[] }
   | { ok: false; reason: string };
 
+export type SportKind = 'football' | 'basketball';
+
+/** Futebol e basquete são os esportes que a conferência sabe ler. */
+export function sportKind(sport?: string | null): SportKind | null {
+  const t = plain(sport ?? '');
+  if (!t || (/futebol|soccer|football/.test(t) && !/americano|american/.test(t))) return 'football';
+  if (/basquete|basket|nba/.test(t)) return 'basketball';
+  return null;
+}
+
 export function settleFromScore(bet: Bet, score: BetScore): Settlement {
+  const basketball = sportKind(bet.sport) === 'basketball';
   const legs: (LegTerms & { label: string })[] = bet.type === 'single'
     ? [{ stake: bet.stake ?? 0, odds: bet.odds ?? 0, isFreebet: false, lay: null, hasPa: false, betType: bet.betType ?? '', label: bet.betType ?? '' }]
     : (bet.subBets ?? []).map(l => ({ ...l, label: `${l.bookmaker} · ${l.betType}` }));
@@ -96,6 +107,10 @@ export function settleFromScore(bet: Bet, score: BetScore): Settlement {
   for (const leg of legs) {
     const parsed = parseMarket(leg.betType ?? '', bet.event);
     if (!parsed) return { ok: false, reason: `Não sei conferir o mercado "${leg.betType || '—'}".` };
+    // No basquete o placar da fonte já inclui a prorrogação.
+    if (basketball && (/tempo regulamentar|regular time|regulation|3 ?vias|3-way|sem prorroga/.test(plain(leg.betType ?? ''))
+      || (parsed.market.kind === '1x2' && parsed.market.pick === 'draw')))
+      return { ok: false, reason: `Mercado de tempo normal no basquete ("${leg.betType}"): o placar da fonte inclui a prorrogação.` };
     if (parsed.lay !== Boolean(leg.lay)) return { ok: false, reason: `O mercado "${leg.betType}" fala em Lay, mas a perna não está configurada como Lay.` };
     const o = marketOutcome(parsed.market, score);
     if (!o) return { ok: false, reason: 'A fonte não trouxe o placar do 1º tempo.' };

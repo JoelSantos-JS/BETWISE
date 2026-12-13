@@ -33,7 +33,7 @@ export function splitEvent(event: string): [string, string] | null {
   return a && b ? [a, b] : null;
 }
 
-const UNSUPPORTED = /escanteio|canto|corner|cart(ao|oes)|card|chute|finaliza|falta|impediment|posse|jogador|artilheiro|anytime|marcar a qualquer|primeiro a marcar|ultimo a marcar|first goalscorer|player|assist|defesa|tiro de meta|lateral|penalt|expuls|minuto|intervalo\/final|ht\/ft|intervalo-final|metodo|qualifica|classifica|campeao|vencedor da (liga|copa|competicao)|to qualify|odd(s)? par|impar|range|faixa|multipl|combinad|criar aposta|bet builder/;
+const UNSUPPORTED = /escanteio|canto|corner|cart(ao|oes)|card|chute|finaliza|falta|impediment|posse|jogador|artilheiro|anytime|marcar a qualquer|primeiro a marcar|ultimo a marcar|first goalscorer|player|assist|defesa|tiro de meta|lateral|penalt|expuls|minuto|intervalo\/final|ht\/ft|intervalo-final|metodo|qualifica|classifica|campeao|vencedor da (liga|copa|competicao)|to qualify|odd(s)? par|impar|range|faixa|multipl|combinad|criar aposta|bet builder|quarto|quarter|\bq[1-4]\b|rebote|rebound|triplo|tres pontos|3 pontos|corrida|race to|double double|duplo duplo/;
 
 function periodOf(t: string): Period {
   if (/(^|\b)(2t|2o tempo|2º tempo|segundo tempo|2nd half|second half|2h)(\b|$)/.test(t)) return '2h';
@@ -42,7 +42,7 @@ function periodOf(t: string): Period {
 }
 
 function stripPeriod(t: string) {
-  return t.replace(/\b(1t|2t|ht|1h|2h|1o tempo|2o tempo|1º tempo|2º tempo|primeiro tempo|segundo tempo|1st half|2nd half|first half|second half|intervalo|tempo regulamentar|90 ?min(utos)?|ft)\b/g, ' ');
+  return t.replace(/\b(1t|2t|ht|1h|2h|1o tempo|2o tempo|1º tempo|2º tempo|primeiro tempo|segundo tempo|1st half|2nd half|first half|second half|intervalo|tempo regulamentar|90 ?min(utos)?|ft|incl(ui|uindo)? (a )?prorrogacao|com prorrogacao|incl(uding)? ot|prorrogacao)\b/g, ' ');
 }
 
 /** Quão parecido um trecho do mercado é com o nome do time (0..1). */
@@ -104,7 +104,7 @@ export function parseMarket(raw: string, event: string): ParsedMarket | null {
   // Totais de gols (inclui linhas asiáticas e total de um time)
   const overRe = new RegExp(`(?:over|mais de|acima de|\\bo)\\s*${NUM}`);
   const underRe = new RegExp(`(?:under|menos de|abaixo de|\\bu)\\s*${NUM}`);
-  const golsRe = new RegExp(`(\\+|-)\\s*(\\d+(?:\\.\\d+)?)\\s*gols?`);
+  const golsRe = new RegExp(`(\\+|-)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:gols?|pontos?|pts)`);
   const ov = overRe.exec(t), un = underRe.exec(t), gs = golsRe.exec(t);
   if (ov || un || gs) {
     const dir: 'over' | 'under' = ov ? 'over' : un ? 'under' : gs![1] === '+' ? 'over' : 'under';

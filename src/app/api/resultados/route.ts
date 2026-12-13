@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { fromApiFootball, fromFootballData, type Fixture, type ProviderId } from '@/lib/results/fixtures';
+import { fromApiFootball, fromFootballData, fromSerpApi, type DailyProviderId, type Fixture } from '@/lib/results/fixtures';
 
 // Busca os jogos de um dia (horário de Brasília) na fonte escolhida.
 // A chave vem das configurações do usuário ou do ambiente do servidor.
@@ -41,10 +41,54 @@ class HttpError extends Error {
   constructor(readonly status: number, message?: string) { super(message ?? `HTTP ${status}`); }
 }
 
+// SerpApi: uma busca no Google por aposta. O plano grátis tem 250 buscas por mês.
+async function serpApi(body: any) {
+  const token = (typeof body?.token === 'string' && body.token.trim()) || process.env.SERPAPI_KEY || '';
+  if (!token || token.length > 200) return Response.json({ error: 'Configure a chave da SerpApi em Configurações.' }, { status: 400 });
+  try {
+    if (body?.test === true) {
+      // A consulta da conta é grátis e não gasta busca.
+      const res = await fetch(`https://serpapi.com/account.json?api_key=${encodeURIComponent(token)}`, { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.error) throw new HttpError(res.status === 200 ? 401 : res.status);
+      return Response.json({ searchesLeft: typeof data.total_searches_left === 'number' ? data.total_searches_left : data.plan_searches_left ?? null,
+        usedThisMonth: data.this_month_usage ?? null, perMonth: data.searches_per_month ?? null });
+    }
+    const query = typeof body?.query === 'string' ? body.query.trim().slice(0, 120) : '';
+    const sport = body?.sport === 'basketball' ? 'basketball' : 'football';
+    if (query.length < 3) return Response.json({ error: 'Evento inválido.' }, { status: 400 });
+    const key = `serp:${sport}:${query.toLowerCase()}:${token.slice(-6)}`;
+    const hit = cache.get(key);
+    if (hit && Date.now() - hit.at < TTL) return Response.json({ fixtures: hit.fixtures });
+    const url = new URL('https://serpapi.com/search.json');
+    url.searchParams.set('engine', 'google');
+    url.searchParams.set('q', query);
+    url.searchParams.set('hl', 'en');
+    url.searchParams.set('gl', 'br');
+    url.searchParams.set('location', 'Brazil'); // horários no fuso do Brasil
+    url.searchParams.set('api_key', token);
+    const res = await fetch(url, { cache: 'no-store' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || (data?.error && !/hasn't returned any results/i.test(String(data.error)))) {
+      const text = String(data?.error ?? '').toLowerCase();
+      throw new HttpError(/run out|limit|quota/.test(text) || res.status === 429 ? 429 : res.status === 401 || /invalid api key/.test(text) ? 401 : 502);
+    }
+    const fixtures = fromSerpApi(data, sport, new Date());
+    cache.set(key, { at: Date.now(), fixtures });
+    return Response.json({ fixtures });
+  } catch (e) {
+    const status = e instanceof HttpError ? e.status : 502;
+    const error = status === 401 || status === 403 ? 'A SerpApi recusou a chave. Confira a chave em Configurações.'
+      : status === 429 ? 'Acabaram as buscas da SerpApi deste mês.' : 'Não consegui consultar a SerpApi agora.';
+    return Response.json({ error }, { status: status === 429 ? 429 : 502 });
+  }
+}
+
 export async function POST(req: NextRequest) {
   let body: any;
   try { body = await req.json(); } catch { return Response.json({ error: 'Pedido inválido.' }, { status: 400 }); }
-  const provider: ProviderId = body?.provider === 'api-football' ? 'api-football' : 'football-data';
+  if (body?.provider === 'serpapi') return serpApi(body);
+  const provider: DailyProviderId = body?.provider === 'api-football' ? 'api-football' : 'football-data';
   const day = String(body?.day ?? '');
   if (!DAY.test(day) || !Number.isFinite(new Date(day + 'T00:00:00-03:00').getTime())) {
     return Response.json({ error: 'Data inválida.' }, { status: 400 });
