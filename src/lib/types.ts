@@ -1,4 +1,5 @@
 import type { RecordedLay } from './recorded-lay';
+import type { AutoCheck } from './results/auto-check';
 
 export interface SubBet {
     id: string;
@@ -54,7 +55,8 @@ export interface Bet {
   accountName?: string | null;
   accountCpf?: string | null;
   notes?: string;
-  tipKickoff?: string | null; // Horário de Brasília, sem segundos.
+  tipKickoff?: string | null; // Horário do jogo em Brasília, sem segundos (YYYY-MM-DDTHH:mm).
+  autoCheck?: AutoCheck | null; // Conferência automática do resultado.
   operationCoverage?: string | null; // Confirmação associada aos termos registrados.
   earnedFreebetValue?: number | null; // Valor da freebet ganha com esta aposta
   realizedProfit?: number | null; // Lucro final real inserido manualmente

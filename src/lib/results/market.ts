@@ -1,0 +1,147 @@
+// Lê o texto livre do mercado ("Vitória Time A", "Over 2.5", "AH -0.25 Time B")
+// e devolve uma forma que dá para conferir com o placar. Quando o texto não é
+// claro o bastante, devolve null: a aposta fica para conferência manual.
+
+export type TeamRef = 'team1' | 'team2';
+export type Period = 'ft' | 'ht' | '2h';
+export type Market =
+  | { kind: '1x2'; pick: TeamRef | 'draw'; period: Period }
+  | { kind: 'dc'; picks: (TeamRef | 'draw')[]; period: Period }
+  | { kind: 'ah'; pick: TeamRef; line: number; period: Period }
+  | { kind: 'total'; dir: 'over' | 'under'; line: number; team: TeamRef | null; period: Period }
+  | { kind: 'btts'; yes: boolean; period: Period }
+  | { kind: 'score'; team1: number; team2: number; period: Period };
+
+export type ParsedMarket = { market: Market; lay: boolean };
+
+export const plain = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  .replace(/(\d),(\d)/g, '$1.$2').replace(/\s+/g, ' ').trim();
+
+const NAME_NOISE = new Set(['fc', 'cf', 'sc', 'ec', 'ac', 'afc', 'cd', 'ca', 'club', 'clube', 'de', 'do', 'da', 'del', 'la', 'the',
+  'futebol', 'football', 'calcio', 'sad', 'sport', 'esporte', 'cr', 'se', 'sa', 'ud', 'rc', 'rcd', 'fk', 'sk', 'bk', 'if', 'vfb', 'vfl', 'tsg', 'ssc', 'as', 'us', 'ss']);
+
+export function nameTokens(name: string) {
+  return plain(name).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(t => t && !NAME_NOISE.has(t));
+}
+
+/** "Flamengo vs Palmeiras", "Flamengo x Palmeiras", "Flamengo - Palmeiras". */
+export function splitEvent(event: string): [string, string] | null {
+  const text = event.replace(/\s+/g, ' ').trim();
+  const parts = text.split(/\s+(?:vs\.?|v\.?|x|×|versus|contra)\s+|\s+[-–—]\s+/i);
+  if (parts.length !== 2) return null;
+  const [a, b] = parts.map(p => p.trim());
+  return a && b ? [a, b] : null;
+}
+
+const UNSUPPORTED = /escanteio|canto|corner|cart(ao|oes)|card|chute|finaliza|falta|impediment|posse|jogador|artilheiro|anytime|marcar a qualquer|primeiro a marcar|ultimo a marcar|first goalscorer|player|assist|defesa|tiro de meta|lateral|penalt|expuls|minuto|intervalo\/final|ht\/ft|intervalo-final|metodo|qualifica|classifica|campeao|vencedor da (liga|copa|competicao)|to qualify|odd(s)? par|impar|range|faixa|multipl|combinad|criar aposta|bet builder/;
+
+function periodOf(t: string): Period {
+  if (/(^|\b)(2t|2o tempo|2º tempo|segundo tempo|2nd half|second half|2h)(\b|$)/.test(t)) return '2h';
+  if (/(^|\b)(1t|ht|1o tempo|1º tempo|primeiro tempo|1st half|first half|1h|intervalo)(\b|$)/.test(t)) return 'ht';
+  return 'ft';
+}
+
+function stripPeriod(t: string) {
+  return t.replace(/\b(1t|2t|ht|1h|2h|1o tempo|2o tempo|1º tempo|2º tempo|primeiro tempo|segundo tempo|1st half|2nd half|first half|second half|intervalo|tempo regulamentar|90 ?min(utos)?|ft)\b/g, ' ');
+}
+
+/** Quão parecido um trecho do mercado é com o nome do time (0..1). */
+export function nameScore(text: string, team: string) {
+  const want = nameTokens(team);
+  if (!want.length) return 0;
+  const words = new Set(nameTokens(text));
+  const hits = want.filter(w => words.has(w) || [...words].some(x => x.length >= 4 && (x.startsWith(w) || w.startsWith(x)))).length;
+  return hits / want.length;
+}
+
+function sideFromText(t: string, team1: string, team2: string): TeamRef | 'draw' | null {
+  if (/\b(empate|draw|x)\b/.test(t) && !/empate anula|draw no bet|anula/.test(t) && nameScore(t, team1) < 0.5 && nameScore(t, team2) < 0.5) return 'draw';
+  const s1 = nameScore(t, team1), s2 = nameScore(t, team2);
+  if (s1 >= 0.5 && s1 > s2) return 'team1';
+  if (s2 >= 0.5 && s2 > s1) return 'team2';
+  if (/\b(casa|mandante|home|time 1|equipe 1)\b/.test(t) || /(^|[^\d.+-])1($|[^\d.x])/.test(t)) return 'team1';
+  if (/\b(fora|visitante|away|time 2|equipe 2)\b/.test(t) || /(^|[^\d.+-])2($|[^\d.x])/.test(t)) return 'team2';
+  return null;
+}
+
+const NUM = '([+-]?\\d+(?:\\.\\d+)?)';
+
+export function parseMarket(raw: string, event: string): ParsedMarket | null {
+  const teams = splitEvent(event);
+  if (!teams) return null;
+  const [team1, team2] = teams;
+  let t = plain(raw);
+  if (!t || UNSUPPORTED.test(t)) return null;
+  const lay = /\blay\b|\(contra\)|\bcontra\b/.test(t);
+  t = t.replace(/\blay\b|\(contra\)|\bcontra\b|\bback\b|\(a favor\)/g, ' ').replace(/\s+/g, ' ').trim();
+  const period = periodOf(t);
+  t = stripPeriod(t).replace(/\s+/g, ' ').trim();
+  const out = (market: Market): ParsedMarket => ({ market, lay });
+
+  // Ambas marcam
+  if (/ambas|ambos marcam|btts|both teams/.test(t)) {
+    const no = /\b(nao|no)\b/.test(t);
+    return out({ kind: 'btts', yes: !no, period });
+  }
+
+  // Placar exato 2-1 / 2x1
+  const exact = /(placar|resultado) (exato|correto)|correct score|exact score/.test(t) ? /(\d+)\s*[-x:]\s*(\d+)/.exec(t) : null;
+  if (exact) return out({ kind: 'score', team1: Number(exact[1]), team2: Number(exact[2]), period });
+
+  // Dupla chance: 1X, X2, 12
+  const dcCode = /(?:dupla chance|double chance|chance dupla|^|\s)(1x|x2|12|2x|x1)(?:\s|$)/.exec(t);
+  if (dcCode || /dupla chance|double chance|chance dupla/.test(t)) {
+    const code = dcCode?.[1];
+    if (code === '1x' || code === 'x1') return out({ kind: 'dc', picks: ['team1', 'draw'], period });
+    if (code === 'x2' || code === '2x') return out({ kind: 'dc', picks: ['draw', 'team2'], period });
+    if (code === '12') return out({ kind: 'dc', picks: ['team1', 'team2'], period });
+    const rest = t.replace(/dupla chance|double chance|chance dupla/, ' ');
+    const s1 = nameScore(rest, team1) >= 0.5, s2 = nameScore(rest, team2) >= 0.5, draw = /empate|draw/.test(rest);
+    const picks = [s1 && 'team1', draw && 'draw', s2 && 'team2'].filter(Boolean) as (TeamRef | 'draw')[];
+    return picks.length === 2 ? out({ kind: 'dc', picks, period }) : null;
+  }
+
+  // Totais de gols (inclui linhas asiáticas e total de um time)
+  const overRe = new RegExp(`(?:over|mais de|acima de|\\bo)\\s*${NUM}`);
+  const underRe = new RegExp(`(?:under|menos de|abaixo de|\\bu)\\s*${NUM}`);
+  const golsRe = new RegExp(`(\\+|-)\\s*(\\d+(?:\\.\\d+)?)\\s*gols?`);
+  const ov = overRe.exec(t), un = underRe.exec(t), gs = golsRe.exec(t);
+  if (ov || un || gs) {
+    const dir: 'over' | 'under' = ov ? 'over' : un ? 'under' : gs![1] === '+' ? 'over' : 'under';
+    const line = Math.abs(Number(ov?.[1] ?? un?.[1] ?? gs![2]));
+    if (!Number.isFinite(line) || line * 4 % 1 !== 0) return null;
+    const s1 = nameScore(t, team1), s2 = nameScore(t, team2);
+    const team = s1 >= 0.5 && s1 > s2 ? 'team1' : s2 >= 0.5 && s2 > s1 ? 'team2' : null;
+    if (/\b(escanteio|cart)/.test(t)) return null;
+    return out({ kind: 'total', dir, line, team, period });
+  }
+
+  // Empate anula (DNB) = handicap 0
+  if (/empate anula|draw no bet|\bdnb\b|\bea\b/.test(t)) {
+    const side = sideFromText(t.replace(/empate anula( a aposta)?|draw no bet|\bdnb\b|\bea\b/, ' '), team1, team2);
+    return side && side !== 'draw' ? out({ kind: 'ah', pick: side, line: 0, period }) : null;
+  }
+
+  // Handicap asiático: "AH -0.25 Time A", "Time A (+1.5)", "Handicap Asiático Time B -1"
+  const ahRe = new RegExp(`(?:^|[\\s(])${NUM}(?:[\\s)]|$)`);
+  const isEuro = /europeu|european|3 ?vias|3-way/.test(t);
+  if (!isEuro && (/handicap|\bah\b|\bha\b|\bhdp\b|asiatico|asian/.test(t) || /[+-]\s*\d/.test(t))) {
+    const m = ahRe.exec(t.replace(/handicap|asiatico|asian|\bah\b|\bha\b|\bhdp\b/g, ' '));
+    if (!m) return null;
+    const line = Number(m[1]);
+    if (!Number.isFinite(line) || (line * 4) % 1 !== 0 || Math.abs(line) > 10) return null;
+    const side = sideFromText(t.replace(m[0], ' ').replace(/handicap|asiatico|asian|\bah\b|\bha\b|\bhdp\b/g, ' '), team1, team2);
+    return side && side !== 'draw' ? out({ kind: 'ah', pick: side, line, period }) : null;
+  }
+  if (isEuro) return null;
+
+  // Resultado final: "Vitória Time A", "Empate", "1", "X", "2", "Time A"
+  const cleaned = t.replace(/vitoria( do| da| de)?|vence(dor)?|ganha|resultado( final)?|match odds|1x2|moneyline|ml|para vencer|to win/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/^(x|empate|draw)$/.test(cleaned)) return out({ kind: '1x2', pick: 'draw', period });
+  if (/^1$/.test(cleaned)) return out({ kind: '1x2', pick: 'team1', period });
+  if (/^2$/.test(cleaned)) return out({ kind: '1x2', pick: 'team2', period });
+  const side = sideFromText(cleaned, team1, team2);
+  if (side && (side === 'draw' || nameScore(cleaned, side === 'team1' ? team1 : team2) >= 0.5 || /casa|fora|mandante|visitante|home|away/.test(cleaned)))
+    return out({ kind: '1x2', pick: side, period });
+  return null;
+}

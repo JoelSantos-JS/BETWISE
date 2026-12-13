@@ -47,6 +47,8 @@ import { calculateSurebet } from '@/lib/surebet-calculator';
 import { formatDateSafe, toValidDate } from '@/lib/utils';
 import { DailyGoalCard } from '@/components/dashboard/daily-goal-card';
 import { QuickResolveDialog } from '@/components/bets/quick-resolve-dialog';
+import { BETS_CHANGED_EVENT, BET_SAVED_EVENT } from '@/lib/results/settings';
+import { manualResolution } from '@/lib/bet-resolution';
 
 const isSurebetType = (type: Bet['type'] | string | null | undefined) => {
     if (!type) return false;
@@ -254,6 +256,13 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
         void loadPeriod();
         return () => { active = false; };
     }, [view, uid, storageKey, filtersOwner, requestKey, period]);
+
+    useEffect(() => {
+        // A conferência automática gravou resultados: recarrega o histórico.
+        const refresh = () => setHistoryRefresh(n => n + 1);
+        window.addEventListener(BETS_CHANGED_EVENT, refresh);
+        return () => window.removeEventListener(BETS_CHANGED_EVENT, refresh);
+    }, []);
 
     useEffect(() => { setListLimit(40); }, [requestKey, historyQuery, filterStatus, dayFilter, profitFilter, minProfit, maxProfit]);
     useEffect(() => { setStatsLimit(40); }, [requestKey, statsTypeFilter, statsStatusFilter, statsSportFilter,
@@ -1199,17 +1208,12 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
     // Finalização rápida: atualiza só status/lucro/cenário, sem abrir o formulário inteiro.
     const handleQuickResolve = async (update: { status: Bet['status']; realizedProfit: number | null; outcomeScenario: Bet['outcomeScenario'] }) => {
         if (!user || !betToResolve) return;
-        const partial = sanitizeForFirestore({
-            status: update.status,
-            realizedProfit: update.realizedProfit,
-            outcomeScenario: update.outcomeScenario ?? null,
-            bankrollTracked: false,
-            houseReturns: null,
-        });
+        const correcting = betToResolve.status !== 'pending';
+        const partial = sanitizeForFirestore(manualResolution(betToResolve, update));
         try {
             await setDoc(doc(db, 'users', user.uid, 'bets', betToResolve.id), partial, { merge: true });
             setBets(prev => prev.map(b => (b.id === betToResolve.id ? { ...b, ...partial } as Bet : b)));
-            toast({ title: 'Aposta finalizada!', description: `"${betToResolve.event}" marcada como ${betStatusLabels[update.status] ?? update.status}.` });
+            toast({ title: correcting ? 'Resultado corrigido' : 'Aposta finalizada!', description: `"${betToResolve.event}" marcada como ${betStatusLabels[update.status] ?? update.status}.` });
             setBetToResolve(null);
         } catch (error) {
             console.error('Error resolving bet:', error);
@@ -1244,11 +1248,14 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
         }
     };
 
-    const handleSaveBet = async (betData: Omit<Bet, 'id'>) => {
-         if (!user) { toast({ variant: 'destructive', title: 'Erro', description: 'Você precisa estar logado.' }); return; }
+    const handleSaveBet = async (betData: Omit<Bet, 'id'>, options?: { another?: boolean }) => {
+         if (!user) { toast({ variant: 'destructive', title: 'Erro', description: 'Você precisa estar logado.' }); return false; }
         const isEditing = !!betToEdit;
         const savedFields = betData;
-        const betToSave = sanitizeForFirestore({ ...savedFields, date: Timestamp.fromDate(new Date(betData.date)) });
+        // Mudou o status à mão numa aposta conferida sozinha: a sua escolha vale.
+        const autoCheckFix = isEditing && betToEdit.autoCheck && betData.status !== betToEdit.status
+            ? { autoCheck: manualResolution(betToEdit, { status: betData.status, realizedProfit: null, outcomeScenario: null }).autoCheck ?? null } : {};
+        const betToSave = sanitizeForFirestore({ ...savedFields, ...autoCheckFix, date: Timestamp.fromDate(new Date(betData.date)) });
         const betsCollectionRef = collection(db, 'users', user.uid, 'bets');
 
         try {
@@ -1263,12 +1270,19 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
                 setBetToEdit(null);
             } else {
                 await addDoc(betsCollectionRef, betToSave);
-                toast({ title: "Aposta Adicionada!", description: `Sua aposta em "${betData.event}" foi registrada.` });
-                router.push('/dashboard/minhas-apostas');
+                if (options?.another) {
+                    toast({ title: "Aposta Adicionada!", description: `"${betData.event}" registrada. Pode lançar a próxima.` });
+                } else {
+                    toast({ title: "Aposta Adicionada!", description: `Sua aposta em "${betData.event}" foi registrada.` });
+                    router.push('/dashboard/minhas-apostas');
+                }
             }
+            window.dispatchEvent(new Event(BET_SAVED_EVENT));
+            return true;
         } catch (error) {
             console.error("Error saving bet:", error);
             toast({ variant: 'destructive', title: 'Erro ao salvar', description: 'Não foi possível salvar a aposta no banco de dados.' });
+            return false;
         }
     };
 

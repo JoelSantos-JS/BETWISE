@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAuth } from "@/context/auth-context";
+import { ResultsSettingsCard } from "@/components/results/results-settings-card";
 import { useToast } from "@/hooks/use-toast";
 import { db } from "@/lib/firebase";
 import { doc, getDoc, setDoc, deleteField } from "firebase/firestore";
@@ -119,9 +120,11 @@ export default function ConfiguracoesPage() {
       <div className="space-y-2">
         <h2 className="text-2xl font-bold tracking-tight md:text-3xl">Configurações</h2>
         <p className="text-sm text-muted-foreground md:text-base">
-          Configure a chave do Google Gemini usada na extração automática por IA.
+          Conferência automática dos resultados e a chave do Google Gemini usada na leitura de prints.
         </p>
       </div>
+
+      <ResultsSettingsCard uid={user.uid} />
 
       <Card>
         <CardHeader>

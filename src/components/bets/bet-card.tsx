@@ -14,6 +14,7 @@ import {
   Hourglass,
   List,
   MoreVertical,
+  Radar,
   ShieldCheck,
   Star,
   Target,
@@ -30,6 +31,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/
 import { cashLegs } from "@/lib/bankroll";
 import { conditionalProfit } from "@/lib/daily-results";
 import { calculateSurebet } from "@/lib/surebet-calculator";
+import { autoCheckText } from "@/lib/results/auto-check";
 
 interface BetCardProps {
   bet: Bet;
@@ -63,6 +65,7 @@ export function BetCard({ bet, onEdit, onDelete, onResolve }: BetCardProps) {
       : null;
 
   const isPending = bet.status === "pending";
+  const autoCheck = autoCheckText(bet);
   const profit = isPending ? conditionalProfit(bet) : bet.status === "void" ? 0 : getBetProfit(bet);
   const movements = cashLegs(bet);
   const stake = movements.length ? movements.reduce((sum, leg) => sum + leg.stake, 0) / 100
@@ -131,10 +134,10 @@ export function BetCard({ bet, onEdit, onDelete, onResolve }: BetCardProps) {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {bet.status === "pending" && onResolve && (
+              {onResolve && (
                 <>
                   <DropdownMenuItem onClick={onResolve}>
-                    <CheckCircle2 className="mr-2 h-4 w-4" /> Finalizar aposta
+                    <CheckCircle2 className="mr-2 h-4 w-4" /> {isPending ? "Finalizar aposta" : "Corrigir resultado"}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                 </>
@@ -220,6 +223,9 @@ export function BetCard({ bet, onEdit, onDelete, onResolve }: BetCardProps) {
               </Accordion>
             )}
 
+        {autoCheck && (
+          <p className="flex items-start gap-1.5 text-xs text-muted-foreground"><Radar className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />{autoCheck}</p>
+        )}
         {bet.notes && (
           <p className="whitespace-pre-wrap rounded-md bg-secondary/50 p-3 text-sm text-muted-foreground">{bet.notes}</p>
         )}

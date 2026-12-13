@@ -73,6 +73,7 @@ const baseBetSchema = z.object({
   earnedFreebetValue: z.coerce.number().min(0, "O valor não pode ser negativo").optional().nullable(),
   realizedProfit: z.coerce.number().optional().nullable(),
   outcomeScenario: z.enum(['standard', 'double_green', 'pa_hedge']).optional().nullable(),
+  tipKickoff: z.string().optional().nullable(),
 });
 
 const singleBetSchema = baseBetSchema.extend({
@@ -126,7 +127,8 @@ const statusOptions: Record<Bet['status'], string> = { pending: 'Pendente', won:
 
 
 interface BetFormProps {
-  onSave: (bet: Omit<Bet, 'id'>) => void | Promise<void>;
+  /** Devolve false quando não salvou. `another`: continuar no formulário para o próximo registro. */
+  onSave: (bet: Omit<Bet, 'id'>, options?: { another?: boolean }) => void | boolean | Promise<void | boolean>;
   betToEdit?: Bet | null;
   onCancel: () => void;
   onSpinsSaved?: () => Promise<void> | void;
@@ -179,6 +181,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
         notes: betToEdit.notes,
         earnedFreebetValue: betToEdit.earnedFreebetValue || 0,
         realizedProfit: betToEdit.realizedProfit,
+        tipKickoff: betToEdit.tipKickoff ?? '',
         betType: betToEdit.betType || '',
         stake: betToEdit.stake || 0,
         odds: betToEdit.odds || 1.01,
@@ -195,6 +198,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
         notes: betToEdit.notes,
         earnedFreebetValue: betToEdit.earnedFreebetValue || 0,
         realizedProfit: betToEdit.realizedProfit,
+        tipKickoff: betToEdit.tipKickoff ?? '',
         subBets: (betToEdit.subBets || []).map((sb) => ({
           ...sb,
           bookmaker: initialHouse(sb.bookmakerId, sb.bookmaker),
@@ -211,6 +215,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
         type: 'single',
         sport: "Futebol",
         event: "",
+        tipKickoff: "",
         betType: "",
         status: 'pending',
         date: new Date(),
@@ -224,7 +229,9 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     },
   });
 
-  const { control, handleSubmit, watch, formState: { isSubmitting }, setValue } = form;
+  const { control, handleSubmit, watch, formState: { isSubmitting }, setValue, getValues } = form;
+  const anotherRef = useRef(false);
+  const lastAccountsKey = user?.uid ? `betwise:last-accounts:${user.uid}` : null;
   const { fields, append, remove, replace } = useFieldArray({ control, name: "subBets" as never});
 
   const watchedType = watch("type");
@@ -242,6 +249,40 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
   useEffect(() => {
     setActiveTab(watchedType);
   }, [watchedType]);
+
+  // Registro novo: já vem com as contas do último registro (perna por perna).
+  const fillLastAccounts = React.useCallback(() => {
+    if (betToEdit || !lastAccountsKey) return;
+    let last: { name: string; cpf: string }[] = [];
+    try { last = JSON.parse(localStorage.getItem(lastAccountsKey) ?? '[]'); } catch { return; }
+    if (!Array.isArray(last) || !last.length) {
+      if (accountOptions.length !== 1) return;
+      last = [{ name: accountOptions[0].name, cpf: accountOptions[0].cpf }];
+    }
+    const values = getValues();
+    if (values.type === 'single') {
+      const a = last[0];
+      if (a?.name && !values.accountName) {
+        setValue('accountName', a.name); setValue('accountCpf', a.cpf);
+        setSelectedAccountId(accountOptions.find(o => o.name === a.name && o.cpf === a.cpf)?.id ?? '');
+      }
+    } else {
+      (values.subBets ?? []).forEach((leg, i) => {
+        const a = last[i] ?? last[0];
+        if (a?.name && !leg.accountName) {
+          setValue(`subBets.${i}.accountName`, a.name); setValue(`subBets.${i}.accountCpf`, a.cpf);
+        }
+      });
+    }
+  }, [betToEdit, lastAccountsKey, accountOptions, getValues, setValue]);
+  useEffect(() => { fillLastAccounts(); }, [fillLastAccounts, activeTab, fields.length]);
+
+  const rememberAccounts = (data: BetFormValues) => {
+    if (!lastAccountsKey) return;
+    const list = data.type === 'single' ? [{ name: data.accountName ?? '', cpf: data.accountCpf ?? '' }]
+      : (data.subBets ?? []).map(l => ({ name: l.accountName, cpf: l.accountCpf }));
+    try { localStorage.setItem(lastAccountsKey, JSON.stringify(list.filter(a => a.name))); } catch { /* ok */ }
+  };
 
   useEffect(() => {
     if (!betToEdit) return;
@@ -686,7 +727,27 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
       finalData.bankrollTracked = false;
       finalData.houseReturns = null;
     }
-    await onSave(finalData);
+    const kickoff = typeof data.tipKickoff === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(data.tipKickoff) ? data.tipKickoff.slice(0, 16) : null;
+    finalData.tipKickoff = kickoff;
+    const another = anotherRef.current && !betToEdit;
+    anotherRef.current = false;
+    const saved = await onSave(finalData, { another });
+    if (saved === false) return;
+    rememberAccounts(data);
+    if (another) {
+      // Próximo registro: mesmo tipo, casas e contas; o resto em branco.
+      form.reset({
+        type: data.type, sport: data.sport, event: '', tipKickoff: '', status: 'pending', date: new Date(),
+        accountName: data.accountName ?? '', accountCpf: data.accountCpf ?? '', notes: '', earnedFreebetValue: 0,
+        realizedProfit: null, outcomeScenario: 'standard', betType: '', bookmaker: data.bookmaker ?? '',
+        stake: undefined, odds: undefined, isBoostedBet: false,
+        subBets: data.type === 'single' ? undefined : (data.subBets ?? []).map((l, i) => ({
+          ...emptyLeg(i), bookmaker: l.bookmaker, hasPa: l.hasPa ?? false, accountName: l.accountName, accountCpf: l.accountCpf,
+        })),
+      } as BetFormValues);
+      setWinners([]); setApplyGainDiscount(false); setExtractPreview(null); setExtractError(null);
+      window.setTimeout(() => form.setFocus('event'), 0);
+    }
   };
   
   const emptyLeg = (index: number) => ({
@@ -739,12 +800,82 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
         </DialogDescription>
       </DialogHeader>}
       <Form {...(form as any)}>
-        <form onSubmit={(event) => {
+        <form onPaste={(event) => {
+          // Ctrl+V de um print em qualquer parte do formulário, fora dos campos de texto.
+          const target = event.target as HTMLElement;
+          if (event.defaultPrevented || activeTab === 'free_spins' || target.closest('input, textarea, [contenteditable="true"]')) return;
+          if (consumeClipboardData(event.clipboardData)) { event.preventDefault(); setExtractError(null); }
+        }} onSubmit={(event) => {
           if (activeTab === 'free_spins') { event.preventDefault(); void handleSaveFreeSpins(); return; }
           void handleSubmit(onSubmit)(event);
         }} className="flex min-h-0 flex-1 flex-col">
             <FormBody className="flex-1 min-h-0">
                 <div className="space-y-3 px-4 py-2 sm:space-y-4 sm:px-6">
+                    {activeTab !== 'free_spins' && (
+                      <details open={!betToEdit || undefined} className="rounded-lg border bg-card p-3">
+                        <summary className="cursor-pointer text-sm font-medium">Preencher a partir de um print</summary>
+                        <div className="mt-3">
+                    <div
+                        className={cn(
+                            "rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-3 transition-colors",
+                            isDraggingImage && "border-primary bg-primary/15"
+                        )}
+                        tabIndex={0}
+                        onPaste={(e) => {
+                            if (consumeClipboardData(e.clipboardData)) {
+                                e.preventDefault();
+                                setExtractError(null);
+                            }
+                        }}
+                        onDragOver={(e) => { e.preventDefault(); setIsDraggingImage(true); }}
+                        onDragLeave={() => setIsDraggingImage(false)}
+                        onDrop={handleImageDrop}
+                    >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                                <Sparkles className="h-4 w-4 text-primary shrink-0" />
+                                <span className="text-sm font-semibold">Extração automática por IA</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <Button type="button" variant="secondary" size="sm" onClick={handlePasteFromClipboard} disabled={isExtracting}>
+                                    {isExtracting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardPaste className="h-4 w-4" />}
+                                    {isExtracting ? 'Analisando...' : 'Colar print'}
+                                </Button>
+                                <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} disabled={isExtracting}>
+                                    <ImagePlus className="h-4 w-4" />
+                                    Enviar arquivo
+                                </Button>
+                            </div>
+                            <input
+                                ref={fileInputRef}
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    if (file) handleExtractFromImage(file);
+                                    e.target.value = '';
+                                }}
+                            />
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                            Tire o print, aperte <kbd className="rounded border px-1 text-[10px]">Ctrl</kbd>+<kbd className="rounded border px-1 text-[10px]">V</kbd> aqui (ou arraste a imagem) e os campos são preenchidos sozinhos. Não precisa salvar o arquivo.
+                        </p>
+                        {extractPreview && (
+                            <div className="flex items-center gap-3">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={extractPreview} alt="Comprovante da aposta" className="h-16 w-16 rounded border object-cover" />
+                                <Button type="button" variant="ghost" size="sm" onClick={() => { setExtractPreview(null); setExtractError(null); }}>
+                                    <X className="h-4 w-4" /> Remover
+                                </Button>
+                            </div>
+                        )}
+                        {extractError && <p className="text-xs text-destructive">{extractError}</p>}
+                    </div>
+
+                        </div>
+                      </details>
+                    )}
                     <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
                         <TabsList aria-label="Tipo de registro" className="grid h-auto w-full grid-cols-2 gap-1 p-1 sm:grid-cols-4">
                             <TabsTrigger className="min-h-10 px-1" value="single">Simples</TabsTrigger>
@@ -771,6 +902,14 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                                 <FormItem>
                                     <FormLabel>Evento</FormLabel>
                                     <FormControl><Input className="h-11" autoComplete="on" autoCapitalize="words" {...field} placeholder="Ex: Time A vs Time B" /></FormControl>
+                                    <FormMessage />
+                                </FormItem>
+                            )} />
+                            <FormField control={control} name="tipKickoff" render={({ field }) => (
+                                <FormItem className="sm:col-span-2">
+                                    <FormLabel>Horário do jogo (Brasília, opcional)</FormLabel>
+                                    <FormControl><Input className="h-11" type="datetime-local" {...field} value={field.value ?? ''} /></FormControl>
+                                    <p className="text-xs text-muted-foreground">Com o horário, a conferência automática acha o jogo mais rápido. Sem ele, o app procura no dia da aposta e no seguinte.</p>
                                     <FormMessage />
                                 </FormItem>
                             )} />
@@ -1279,71 +1418,6 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                         </div>
                       </details>
                     )}
-                    {activeTab !== 'free_spins' && (
-                      <details className="rounded-lg border bg-card p-3">
-                        <summary className="cursor-pointer text-sm font-medium">Preencher a partir de um print</summary>
-                        <div className="mt-3">
-                    <div
-                        className={cn(
-                            "rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-3 transition-colors",
-                            isDraggingImage && "border-primary bg-primary/15"
-                        )}
-                        tabIndex={0}
-                        onPaste={(e) => {
-                            if (consumeClipboardData(e.clipboardData)) {
-                                e.preventDefault();
-                                setExtractError(null);
-                            }
-                        }}
-                        onDragOver={(e) => { e.preventDefault(); setIsDraggingImage(true); }}
-                        onDragLeave={() => setIsDraggingImage(false)}
-                        onDrop={handleImageDrop}
-                    >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                                <Sparkles className="h-4 w-4 text-primary shrink-0" />
-                                <span className="text-sm font-semibold">Extração automática por IA</span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <Button type="button" variant="secondary" size="sm" onClick={handlePasteFromClipboard} disabled={isExtracting}>
-                                    {isExtracting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardPaste className="h-4 w-4" />}
-                                    {isExtracting ? 'Analisando...' : 'Colar print'}
-                                </Button>
-                                <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} disabled={isExtracting}>
-                                    <ImagePlus className="h-4 w-4" />
-                                    Enviar arquivo
-                                </Button>
-                            </div>
-                            <input
-                                ref={fileInputRef}
-                                type="file"
-                                accept="image/*"
-                                className="hidden"
-                                onChange={(e) => {
-                                    const file = e.target.files?.[0];
-                                    if (file) handleExtractFromImage(file);
-                                    e.target.value = '';
-                                }}
-                            />
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                            Tire o print, aperte <kbd className="rounded border px-1 text-[10px]">Ctrl</kbd>+<kbd className="rounded border px-1 text-[10px]">V</kbd> aqui (ou arraste a imagem) e os campos são preenchidos sozinhos. Não precisa salvar o arquivo.
-                        </p>
-                        {extractPreview && (
-                            <div className="flex items-center gap-3">
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img src={extractPreview} alt="Comprovante da aposta" className="h-16 w-16 rounded border object-cover" />
-                                <Button type="button" variant="ghost" size="sm" onClick={() => { setExtractPreview(null); setExtractError(null); }}>
-                                    <X className="h-4 w-4" /> Remover
-                                </Button>
-                            </div>
-                        )}
-                        {extractError && <p className="text-xs text-destructive">{extractError}</p>}
-                    </div>
-
-                        </div>
-                      </details>
-                    )}
                 </div>
               </FormBody>
              <DialogFooter className="flex-col items-stretch gap-3 border-t p-4 pt-3 md:flex-row md:items-center md:justify-between sm:p-6 sm:pt-4">
@@ -1388,9 +1462,17 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                         {isSavingSpins ? "Salvando…" : "Salvar giros"}
                       </Button>
                     ) : (
-                      <Button className="w-full sm:w-auto" type="submit" disabled={isSubmitting}>
-                        {isSubmitting ? <Loader2 className="animate-spin" /> : (betToEdit ? "Salvar alterações" : "Salvar registro")}
-                      </Button>
+                      <>
+                        {!betToEdit && (
+                          <Button className="order-first col-span-2 w-full sm:order-none sm:w-auto" type="submit" variant="outline" disabled={isSubmitting}
+                            onClick={() => { anotherRef.current = true; }}>
+                            Salvar e registrar outra
+                          </Button>
+                        )}
+                        <Button className="w-full sm:w-auto" type="submit" disabled={isSubmitting} onClick={() => { anotherRef.current = false; }}>
+                          {isSubmitting ? <Loader2 className="animate-spin" /> : (betToEdit ? "Salvar alterações" : "Salvar registro")}
+                        </Button>
+                      </>
                     )}
                 </div>
             </DialogFooter>

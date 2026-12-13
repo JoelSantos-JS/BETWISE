@@ -1,0 +1,26 @@
+import type { ProviderId } from './fixtures';
+
+/** users/{uid}/settings/results */
+export type ResultsSettings = { enabled: boolean; provider: ProviderId; token: string };
+
+export const RESULTS_SETTINGS_EVENT = 'betwise:results-settings-changed';
+export const BETS_CHANGED_EVENT = 'betwise:bets-changed';
+/** Uma aposta foi criada ou editada: vale conferir já. */
+export const BET_SAVED_EVENT = 'betwise:bet-saved';
+
+export function readResultsSettings(data: Record<string, unknown> | undefined): ResultsSettings {
+  return {
+    enabled: data?.enabled === true,
+    provider: data?.provider === 'api-football' ? 'api-football' : 'football-data',
+    token: typeof data?.token === 'string' ? data.token : '',
+  };
+}
+
+/** Firestore recusa undefined: tira os campos vazios de qualquer nível. */
+export function withoutUndefined<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(withoutUndefined) as T;
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined).map(([k, v]) => [k, withoutUndefined(v)])) as T;
+  }
+  return value;
+}

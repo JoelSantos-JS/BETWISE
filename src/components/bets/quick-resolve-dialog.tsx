@@ -6,13 +6,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ArrowLeft, DollarSign, GitCommitHorizontal, Loader2, TrendingDown, TrendingUp } from "lucide-react";
+import { ArrowLeft, Clock, DollarSign, GitCommitHorizontal, Loader2, TrendingDown, TrendingUp } from "lucide-react";
 import { cn, formatBRL } from "@/lib/utils";
 import { SettlementWinner } from "./settlement-winner";
 import { hasRecordedLay, needsLayConfirmation } from "@/lib/recorded-lay";
 import { settleBetProfit } from "@/lib/bet-settlement";
 
-type ResolveStatus = "won" | "lost" | "cashed_out" | "void";
+type ResolveStatus = "won" | "lost" | "cashed_out" | "void" | "pending";
 
 interface QuickResolveDialogProps {
   bet: Bet | null;
@@ -35,6 +35,8 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
 
   if (!bet) return null;
 
+  const correcting = bet.status !== "pending";
+  const currentLabel = { won: "ganha", lost: "perdida", cashed_out: "cash out", void: "anulada", pending: "pendente" }[bet.status];
   const hasLay = hasRecordedLay(bet.subBets);
   const legacyLay = bet.subBets?.some(needsLayConfirmation);
   const needsWinner = status === "won" && bet.type !== "single";
@@ -49,7 +51,7 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
   };
 
   const handleConfirm = async (finalStatus: ResolveStatus) => {
-    if (result == null && finalStatus !== "void") return;
+    if (result == null && finalStatus !== "void" && finalStatus !== "pending") return;
     setIsSaving(true);
     try {
       await onConfirm({
@@ -66,8 +68,10 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
     <Dialog open={!!bet} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92svh] max-w-md overflow-y-auto" onInteractOutside={(e) => e.preventDefault()}>
         <DialogHeader>
-          <DialogTitle className="line-clamp-2">Finalizar aposta</DialogTitle>
-          <DialogDescription className="line-clamp-2">{bet.event}</DialogDescription>
+          <DialogTitle className="line-clamp-2">{correcting ? "Corrigir resultado" : "Finalizar aposta"}</DialogTitle>
+          <DialogDescription className="line-clamp-2">
+            {bet.event}{correcting ? ` · hoje está como ${currentLabel}` : ""}
+          </DialogDescription>
         </DialogHeader>
 
         {legacyLay && (
@@ -105,6 +109,11 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
             >
               <GitCommitHorizontal className="h-5 w-5" /> Anular
             </Button>
+            {correcting && (
+              <Button variant="outline" className="col-span-2 h-12 gap-2 text-muted-foreground" onClick={() => handlePickStatus("pending")}>
+                <Clock className="h-5 w-5" /> Voltar para pendente
+              </Button>
+            )}
           </div>
         ) : (
           <div className="space-y-4 py-2">
@@ -120,7 +129,8 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
             )}
             {!needsWinner && !isCashOut && (
               <p className={cn("text-sm", status === "lost" ? "text-destructive" : "text-muted-foreground")}>
-                {status === "void" ? "A aposta será marcada como anulada, sem lucro ou prejuízo."
+                {status === "pending" ? "A aposta volta para pendente e o resultado gravado é apagado."
+                  : status === "void" ? "A aposta será marcada como anulada, sem lucro ou prejuízo."
                   : result != null ? `Resultado calculado: ${formatBRL(result)}` : "Confira o valor apostado e a odd antes de finalizar."}
               </p>
             )}
@@ -136,7 +146,7 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
             <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancelar</Button>
           )}
           {status !== null && (
-            <Button onClick={() => handleConfirm(status)} disabled={isSaving || (result == null && status !== "void")}>
+            <Button onClick={() => handleConfirm(status)} disabled={isSaving || (result == null && status !== "void" && status !== "pending")}>
               {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Confirmar
             </Button>
