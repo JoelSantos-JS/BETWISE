@@ -1,9 +1,11 @@
 import { nameTokens, plain, splitEvent } from './market';
-import type { BetScore } from './settle';
+import type { BetScore, TeamStats } from './settle';
 
-export type ProviderId = 'football-data' | 'api-football' | 'serpapi';
-/** Fontes que trazem todos os jogos de um dia. */
-export type DailyProviderId = Exclude<ProviderId, 'serpapi'>;
+export type ProviderId = 'espn' | 'football-data' | 'api-football' | 'serpapi';
+/** Fontes com chave que trazem todos os jogos de um dia. */
+export type DailyProviderId = 'football-data' | 'api-football';
+/** Fontes consultadas por dia (a ESPN não pede chave). */
+export type FeedId = 'espn' | DailyProviderId;
 export type FixtureStatus = 'scheduled' | 'live' | 'finished' | 'postponed' | 'cancelled';
 /** Jogo normalizado, igual para qualquer fonte. kickoff em ISO (UTC). */
 export type Fixture = {
@@ -12,6 +14,15 @@ export type Fixture = {
   status: FixtureStatus; ft: { home: number; away: number } | null; ht: { home: number; away: number } | null;
   /** false quando a fonte deu só o dia (o horário em kickoff é estimado). */
   timeKnown?: boolean;
+  /** Estatística ao vivo/final (ESPN): escanteios, cartões, faltas e chutes de cada time. */
+  stats?: { home: TeamStats; away: TeamStats } | null;
+  /** Minuto ou tempo de jogo para mostrar: "1ºT 45'+5'", "Intervalo", "3º Q 5:12". */
+  clock?: string | null;
+  /** O jogo teve prorrogação (estatísticas da fonte incluem ela). */
+  extraTime?: boolean;
+  logos?: { home: string | null; away: string | null } | null;
+  /** Placar parcial enquanto o jogo está rolando. */
+  live?: { home: number; away: number } | null;
 };
 
 const ALIASES: Record<string, string> = {
@@ -69,7 +80,8 @@ export function matchFixture(event: string, fixtures: Fixture[], near?: Date): F
 export function betScore(f: Fixture, swapped: boolean): BetScore | null {
   if (!f.ft) return null;
   const pair = (g: { home: number; away: number }): [number, number] => swapped ? [g.away, g.home] : [g.home, g.away];
-  return { ft: pair(f.ft), ht: f.ht ? pair(f.ht) : null };
+  const stats = f.stats ? (swapped ? { team1: f.stats.away, team2: f.stats.home } : { team1: f.stats.home, team2: f.stats.away }) : null;
+  return { ft: pair(f.ft), ht: f.ht ? pair(f.ht) : null, stats, extraTime: Boolean(f.extraTime) };
 }
 
 // ---- Normalização das fontes (servidor) ----
@@ -222,3 +234,86 @@ export function fromSerpApi(body: any, sport: 'football' | 'basketball', now: Da
   const seen = new Set<string>();
   return list.filter((f): f is Fixture => !!f && !seen.has(f.id) && !!seen.add(f.id));
 }
+
+// ---- ESPN (placar e estatística ao vivo, sem chave) ----
+
+const espnInt = (v: unknown) => { const x = typeof v === 'number' ? v : typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v) : NaN; return Number.isInteger(x) && x >= 0 ? x : null; };
+/** "45'+2'" → 45; "90'+4'" → 90. */
+const espnMinute = (d: any) => { const m = /^(\d+)/.exec(String(d?.clock?.displayValue ?? '')); return m ? Number(m[1]) : null; };
+
+function espnStat(team: any, name: string) {
+  const row = Array.isArray(team?.statistics) ? team.statistics.find((s: any) => s?.name === name) : null;
+  return row ? espnInt(String(row.displayValue ?? row.value ?? '').replace(/\.0+$/, '')) : null;
+}
+
+function espnStatus(type: any): FixtureStatus {
+  const name = String(type?.name ?? '').toUpperCase();
+  if (/POSTPONED|DELAYED/.test(name)) return 'postponed';
+  if (/CANCEL|ABANDON|FORFEIT/.test(name)) return 'cancelled';
+  if (type?.state === 'post' || type?.completed === true) return 'finished';
+  if (type?.state === 'in') return 'live';
+  return 'scheduled';
+}
+
+/** Um jogo do scoreboard da ESPN (futebol ou NBA). league = slug da liga, ex. "esp.1". */
+export function fromEspnEvent(ev: any, sport: 'football' | 'basketball', league: string, leagueName = ''): Fixture | null {
+  const c = ev?.competitions?.[0];
+  const teams = Array.isArray(c?.competitors) ? c.competitors : [];
+  const home = teams.find((t: any) => t?.homeAway === 'home'), away = teams.find((t: any) => t?.homeAway === 'away');
+  if (!ev?.id || !ev.date || !home?.team?.displayName || !away?.team?.displayName) return null;
+  const st = c.status ?? ev.status ?? {};
+  const type = st.type ?? {};
+  const status = espnStatus(type);
+  const typeName = String(type.name ?? '').toUpperCase();
+  const period = espnInt(st.period) ?? 0;
+  const sh = espnInt(home.score), sa = espnInt(away.score);
+  const score = sh !== null && sa !== null ? { home: sh, away: sa } : null;
+  let ft: Fixture['ft'] = null, ht: Fixture['ht'] = null, stats: Fixture['stats'] = null, extraTime = false, clock: string | null = null;
+  const clockText = String(st.displayClock ?? '');
+  if (sport === 'basketball') {
+    extraTime = period > 4;
+    ft = score;
+    const q = (t: any, i: number) => Array.isArray(t.linescores) ? espnInt(t.linescores[i]?.value) : null;
+    const h = [q(home, 0), q(home, 1), q(away, 0), q(away, 1)];
+    if (h.every(x => x !== null)) ht = { home: h[0]! + h[1]!, away: h[2]! + h[3]! };
+    clock = /HALFTIME/.test(typeName) ? 'Intervalo' : status === 'live' ? `${period > 4 ? 'Prorr.' : period + 'º Q'} ${clockText}`.trim() : null;
+  } else {
+    extraTime = /AET|PEN|EXTRA|SHOOTOUT|OVERTIME/.test(typeName) || period > 2;
+    const details = Array.isArray(c.details) ? c.details : [];
+    const id = (t: any) => String(t?.team?.id ?? t?.id ?? '');
+    const goals = details.filter((d: any) => d?.scoringPlay && !d?.shootout);
+    const count = (side: any, until: number) => goals.filter((d: any) => String(d?.team?.id ?? '') === id(side) && (espnMinute(d) ?? 999) <= until).length;
+    // Os gols listados só valem se fecham com o placar (gol contra pode vir creditado ao outro time).
+    const goalsOk = score !== null && count(home, 999) === score.home && count(away, 999) === score.away && goals.every((d: any) => espnMinute(d) !== null);
+    // Mercados valem para 90 minutos: com prorrogação, só aceita se os minutos dos gols fecham a conta.
+    if (score) ft = !extraTime ? score : goalsOk ? { home: count(home, 90), away: count(away, 90) } : null;
+    if (goalsOk) ht = { home: count(home, 45), away: count(away, 45) };
+    const cards = details.filter((d: any) => d?.yellowCard || d?.redCard);
+    // Sem nenhum cartão listado não dá para saber se a fonte traz cartões: fica sem número.
+    const cardsOf = (side: any, red: boolean) => cards.length ? cards.filter((d: any) => String(d?.team?.id ?? '') === id(side) && Boolean(red ? d.redCard : d.yellowCard && !d.redCard)).length : null;
+    const teamStats = (side: any): TeamStats => ({
+      corners: espnStat(side, 'wonCorners'), fouls: espnStat(side, 'foulsCommitted'), shots: espnStat(side, 'totalShots'),
+      shotsOnTarget: espnStat(side, 'shotsOnTarget'), cards: cardsOf(side, false), red: cardsOf(side, true),
+    });
+    stats = { home: teamStats(home), away: teamStats(away) };
+    clock = /HALFTIME/.test(typeName) ? 'Intervalo' : status === 'live' ? `${period === 1 ? '1ºT' : period === 2 ? '2ºT' : 'Prorr.'} ${clockText}`.trim() : null;
+  }
+  return {
+    id: `espn:${league}:${ev.id}`, provider: 'espn', kickoff: new Date(ev.date).toISOString(), competition: leagueName,
+    home: home.team.displayName, away: away.team.displayName,
+    homeNames: names(home.team.displayName, home.team.shortDisplayName, home.team.name, home.team.location),
+    awayNames: names(away.team.displayName, away.team.shortDisplayName, away.team.name, away.team.location),
+    status, ft: status === 'finished' ? ft : null, ht: status === 'finished' ? ht : null,
+    live: status === 'live' ? score : null, stats, clock, extraTime,
+    logos: { home: typeof home.team.logo === 'string' ? home.team.logo : null, away: typeof away.team.logo === 'string' ? away.team.logo : null },
+  };
+}
+
+/** Scoreboard inteiro de uma liga da ESPN. */
+export function fromEspn(body: any, sport: 'football' | 'basketball', league: string): Fixture[] {
+  const leagueName = String(body?.leagues?.[0]?.name ?? body?.leagues?.[0]?.abbreviation ?? '');
+  return (Array.isArray(body?.events) ? body.events : []).map((ev: any) => fromEspnEvent(ev, sport, league, leagueName)).filter((f: Fixture | null): f is Fixture => !!f);
+}
+
+/** Liga ESPN dentro do id do jogo ("espn:esp.1:401882776" → "esp.1"). */
+export const espnLeagueOf = (id?: string | null) => id?.startsWith('espn:') ? id.split(':')[1] ?? null : null;

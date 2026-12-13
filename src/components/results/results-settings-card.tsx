@@ -33,6 +33,7 @@ export function ResultsSettingsCard({ uid }: { uid: string }) {
   const { toast } = useToast();
   const ref = doc(db, 'users', uid, 'settings', 'results');
   const [enabled, setEnabled] = useState(false);
+  const [espn, setEspn] = useState(true);
   const [provider, setProvider] = useState<DailyProviderId>('football-data');
   const [token, setToken] = useState('');
   const [savedToken, setSavedToken] = useState('');
@@ -44,22 +45,22 @@ export function ResultsSettingsCard({ uid }: { uid: string }) {
   useEffect(() => {
     getDoc(doc(db, 'users', uid, 'settings', 'results')).then(snap => {
       const s = readResultsSettings(snap.data());
-      setEnabled(s.enabled); setProvider(s.provider); setSavedToken(s.token); setSavedSerp(s.serpToken);
+      setEnabled(s.enabled); setEspn(s.espn); setProvider(s.provider); setSavedToken(s.token); setSavedSerp(s.serpToken);
     }).catch(() => undefined);
   }, [uid]);
 
   const tokenToUse = token.trim() || savedToken;
   const serpToUse = serp.trim() || savedSerp;
-  const anyKey = Boolean(tokenToUse || serpToUse);
+  const anySource = Boolean(espn || tokenToUse || serpToUse);
 
-  const save = async (next = { enabled, provider }) => {
+  const save = async (next = { enabled, provider, espn }) => {
     setBusy('save');
     try {
-      await setDoc(ref, { enabled: next.enabled, provider: next.provider, token: tokenToUse, serpToken: serpToUse }, { merge: true });
+      await setDoc(ref, { enabled: next.enabled, espn: next.espn, provider: next.provider, token: tokenToUse, serpToken: serpToUse }, { merge: true });
       setSavedToken(tokenToUse); setToken(''); setSavedSerp(serpToUse); setSerp('');
       window.dispatchEvent(new Event(RESULTS_SETTINGS_EVENT));
       toast({ title: next.enabled ? 'Conferência automática ligada' : 'Conferência automática salva',
-        description: next.enabled ? 'As pendentes de futebol serão conferidas depois de cada jogo, com o app aberto.' : undefined });
+        description: next.enabled ? 'As pendentes serão acompanhadas ao vivo e conferidas no fim de cada jogo, com o app aberto.' : undefined });
     } catch {
       toast({ variant: 'destructive', title: 'Não foi possível salvar.' });
     } finally { setBusy(null); }
@@ -94,17 +95,27 @@ export function ResultsSettingsCard({ uid }: { uid: string }) {
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><Radar className="h-5 w-5 text-primary" />Conferência automática</CardTitle>
         <CardDescription>
-          As apostas pendentes de futebol são conferidas sozinhas: o app acha o jogo, espera o fim e marca green, red ou devolvida (inclusive meio green e meio red em asiático).
+          As apostas pendentes são acompanhadas ao vivo e conferidas sozinhas: o app acha o jogo, mostra placar e estatística na tela e, no fim, marca green, red ou devolvida (inclusive meio green e meio red em asiático).
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex items-center justify-between gap-3 rounded-md border p-3">
           <Label htmlFor="results-enabled" className="text-sm">Conferir pendentes sozinho</Label>
-          <Switch id="results-enabled" checked={enabled} disabled={busy !== null || (!anyKey && !enabled)}
-            onCheckedChange={v => { setEnabled(v); void save({ enabled: v, provider }); }} />
+          <Switch id="results-enabled" checked={enabled} disabled={busy !== null || (!anySource && !enabled)}
+            onCheckedChange={v => { setEnabled(v); void save({ enabled: v, provider, espn }); }} />
+        </div>
+        <div className="flex items-start justify-between gap-3 rounded-md border p-3">
+          <div className="space-y-1">
+            <Label htmlFor="results-espn" className="text-sm">Placar ao vivo da ESPN (grátis, sem chave)</Label>
+            <p className="text-xs text-muted-foreground">
+              Primeira fonte: placar, minuto, escanteios, faltas, chutes e cartões ao vivo de mais de 50 ligas e da NBA. Não é uma API oficial e pode mudar sem aviso; se falhar ou não tiver o jogo, o app passa para as fontes abaixo.
+            </p>
+          </div>
+          <Switch id="results-espn" checked={espn} disabled={busy !== null}
+            onCheckedChange={v => { setEspn(v); void save({ enabled, provider, espn: v }); }} />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="results-provider">Fonte 1: placares do dia (futebol)</Label>
+          <Label htmlFor="results-provider">Fonte 2: placares do dia (futebol, opcional)</Label>
           <Select value={provider} onValueChange={v => setProvider(v as DailyProviderId)}>
             <SelectTrigger id="results-provider" className="min-h-11"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -114,7 +125,7 @@ export function ResultsSettingsCard({ uid }: { uid: string }) {
           <p className="text-xs text-muted-foreground">{info.help}</p>
         </div>
         <div className="space-y-2">
-          <Label htmlFor="results-token">Chave da fonte 1</Label>
+          <Label htmlFor="results-token">Chave da fonte 2</Label>
           <Input id="results-token" type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)}
             placeholder={savedToken ? '•••••••••••• (chave já configurada)' : 'Cole a chave aqui'} />
           <p className="text-xs text-muted-foreground">
@@ -122,12 +133,12 @@ export function ResultsSettingsCard({ uid }: { uid: string }) {
           </p>
         </div>
         <div className="space-y-2 rounded-md border p-3">
-          <Label htmlFor="results-serp">Fonte 2: SerpApi (busca do Google, futebol de qualquer liga e NBA)</Label>
+          <Label htmlFor="results-serp">Fonte 3: SerpApi (busca do Google, opcional)</Label>
           <Input id="results-serp" type="password" autoComplete="off" value={serp} onChange={e => setSerp(e.target.value)}
             placeholder={savedSerp ? '•••••••••••• (chave já configurada)' : 'Cole a chave da SerpApi aqui'} />
           <p className="text-xs text-muted-foreground">
             Grátis com 250 buscas por mês. O app gasta no máximo 3 buscas por aposta, só depois do horário de fim do jogo.
-            Com as duas chaves, a fonte 1 confere o que ela cobre e a SerpApi fica com basquete e com os jogos que a fonte 1 não achou.
+            Ela só entra quando a ESPN e a fonte 2 não têm o jogo.
             Crie em <a href="https://serpapi.com/users/sign_up" target="_blank" rel="noopener noreferrer" className="text-primary underline">serpapi.com</a>.
           </p>
           <Button type="button" variant="outline" size="sm" onClick={() => void testSerp()} disabled={busy !== null || !serpToUse}>
@@ -139,15 +150,16 @@ export function ResultsSettingsCard({ uid }: { uid: string }) {
             {busy === 'save' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}Salvar
           </Button>
           <Button type="button" variant="outline" onClick={() => void runTest()} disabled={busy !== null || !tokenToUse}>
-            {busy === 'test' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />}Testar fonte 1
+            {busy === 'test' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />}Testar fonte 2
           </Button>
         </div>
         {test && <p role="status" className="text-sm text-muted-foreground">{test}</p>}
         <ul className="list-inside list-disc space-y-1 rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground">
           <li>Funciona com o app aberto em alguma aba (computador ou celular). Fechado, confere quando você abrir.</li>
           <li>O evento precisa estar como &quot;Time A x Time B&quot;. Informe o horário do jogo no registro para achar mais rápido.</li>
-          <li>Futebol: resultado, dupla chance, empate anula, handicap asiático, gols (total e por time), ambas marcam e placar exato, no jogo e no 1º tempo. Escanteios, cartões e jogador ficam para você.</li>
-          <li>Basquete (pela SerpApi): vencedor, handicap e total de pontos (jogo, time e 1º tempo), com a prorrogação incluída. Quartos e jogador ficam para você.</li>
+          <li>Futebol: resultado, dupla chance, empate anula, handicap asiático, gols (total e por time), ambas marcam e placar exato, no jogo e no 1º tempo.</li>
+          <li>Pela ESPN, também totais de escanteios, faltas, chutes, chutes no gol e cartões (jogo ou time, 90 minutos). Com prorrogação ou cartão vermelho, esses ficam para você. 1º tempo e jogador também.</li>
+          <li>Basquete: vencedor, handicap e total de pontos (jogo, time e 1º tempo), com a prorrogação incluída. Quartos e jogador ficam para você.</li>
           <li>Perna com P.A. que perdeu no placar fica para conferir à mão.</li>
         </ul>
       </CardContent>

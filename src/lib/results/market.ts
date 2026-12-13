@@ -10,7 +10,15 @@ export type Market =
   | { kind: 'ah'; pick: TeamRef; line: number; period: Period }
   | { kind: 'total'; dir: 'over' | 'under'; line: number; team: TeamRef | null; period: Period }
   | { kind: 'btts'; yes: boolean; period: Period }
-  | { kind: 'score'; team1: number; team2: number; period: Period };
+  | { kind: 'score'; team1: number; team2: number; period: Period }
+  /** Total de escanteios, cartões, faltas ou chutes do jogo (ou de um time), em 90 minutos. */
+  | { kind: 'stat'; stat: StatKey; dir: 'over' | 'under'; line: number; team: TeamRef | null; period: Period };
+
+export type StatKey = 'corners' | 'cards' | 'fouls' | 'shots' | 'shotsOnTarget';
+export const STAT_LABEL: Record<StatKey, { one: string; many: string }> = {
+  corners: { one: 'escanteio', many: 'escanteios' }, cards: { one: 'cartão', many: 'cartões' }, fouls: { one: 'falta', many: 'faltas' },
+  shots: { one: 'chute', many: 'chutes' }, shotsOnTarget: { one: 'chute no gol', many: 'chutes no gol' },
+};
 
 export type ParsedMarket = { market: Market; lay: boolean };
 
@@ -33,7 +41,8 @@ export function splitEvent(event: string): [string, string] | null {
   return a && b ? [a, b] : null;
 }
 
-const UNSUPPORTED = /escanteio|canto|corner|cart(ao|oes)|card|chute|finaliza|falta|impediment|posse|jogador|artilheiro|anytime|marcar a qualquer|primeiro a marcar|ultimo a marcar|first goalscorer|player|assist|defesa|tiro de meta|lateral|penalt|expuls|minuto|intervalo\/final|ht\/ft|intervalo-final|metodo|qualifica|classifica|campeao|vencedor da (liga|copa|competicao)|to qualify|odd(s)? par|impar|range|faixa|multipl|combinad|criar aposta|bet builder|quarto|quarter|\bq[1-4]\b|rebote|rebound|triplo|tres pontos|3 pontos|corrida|race to|double double|duplo duplo/;
+const STAT_WORDS = /escanteio|\bcantos?\b|corner|cart(ao|oes)|\bcards?\b|booking|chute|finaliza|remate|\bshots?\b|falta|\bfouls?\b/;
+const UNSUPPORTED = /impediment|posse|jogador|artilheiro|anytime|marcar a qualquer|primeiro a marcar|ultimo a marcar|first goalscorer|player|assist|defesa|tiro de meta|lateral|penalt|expuls|minuto|intervalo\/final|ht\/ft|intervalo-final|metodo|qualifica|classifica|campeao|vencedor da (liga|copa|competicao)|to qualify|odd(s)? par|impar|range|faixa|multipl|combinad|criar aposta|bet builder|quarto|quarter|\bq[1-4]\b|rebote|rebound|triplo|tres pontos|3 pontos|corrida|race to|double double|duplo duplo/;
 
 function periodOf(t: string): Period {
   if (/(^|\b)(2t|2o tempo|2º tempo|segundo tempo|2nd half|second half|2h)(\b|$)/.test(t)) return '2h';
@@ -78,6 +87,11 @@ export function parseMarket(raw: string, event: string): ParsedMarket | null {
   t = stripPeriod(t).replace(/\s+/g, ' ').trim();
   const out = (market: Market): ParsedMarket => ({ market, lay });
 
+  if (STAT_WORDS.test(t)) {
+    const stat = parseStat(t, period, team1, team2);
+    return stat ? out(stat) : null;
+  }
+
   // Ambas marcam
   if (/ambas|ambos marcam|btts|both teams/.test(t)) {
     const no = /\b(nao|no)\b/.test(t);
@@ -112,7 +126,6 @@ export function parseMarket(raw: string, event: string): ParsedMarket | null {
     if (!Number.isFinite(line) || line * 4 % 1 !== 0) return null;
     const s1 = nameScore(t, team1), s2 = nameScore(t, team2);
     const team = s1 >= 0.5 && s1 > s2 ? 'team1' : s2 >= 0.5 && s2 > s1 ? 'team2' : null;
-    if (/\b(escanteio|cart)/.test(t)) return null;
     return out({ kind: 'total', dir, line, team, period });
   }
 
@@ -144,4 +157,43 @@ export function parseMarket(raw: string, event: string): ParsedMarket | null {
   if (side && (side === 'draw' || nameScore(cleaned, side === 'team1' ? team1 : team2) >= 0.5 || /casa|fora|mandante|visitante|home|away/.test(cleaned)))
     return out({ kind: '1x2', pick: side, period });
   return null;
+}
+
+const STAT_FILLER = new Set(['total', 'totais', 'de', 'do', 'da', 'dos', 'das', 'no', 'na', 'nos', 'nas', 'o', 'a', 'os', 'as', 'em', 'e',
+  'jogo', 'partida', 'match', 'game', 'the', 'of', 'in', 'para', 'mais', 'menos', 'over', 'under', 'acima', 'abaixo', 'asiatico', 'asiaticos',
+  'asian', 'linha', 'line', 'time', 'equipe', 'mandante', 'visitante', 'casa', 'fora', 'home', 'away', 'gol', 'alvo', 'target', 'on', 'goal',
+  'certos', 'total', 'tot', 'ou']);
+
+/**
+ * Totais de estatística: "Mais de 9.5 escanteios", "Flamengo over 4.5 cartões", "Escanteios +9.5", "Under 23.5 faltas".
+ * Só o total do jogo ou de um time, nos 90 minutos. Se sobrar qualquer palavra que não entendo (um jogador, por exemplo), devolve null.
+ */
+function parseStat(t: string, period: Period, team1: string, team2: string): Market | null {
+  if (period !== 'ft') return null;
+  const stat: StatKey | null = /escanteio|\bcantos?\b|corner/.test(t) ? 'corners'
+    : /cart(ao|oes)|\bcards?\b|booking/.test(t) ? 'cards'
+    : /(chutes?|finalizac(ao|oes)|remates?) (no|ao|a|em) (gol|alvo)|chutes? certos|shots? on (target|goal)/.test(t) ? 'shotsOnTarget'
+    : /chute|finaliza|remate|\bshots?\b/.test(t) ? 'shots'
+    : /falta|\bfouls?\b/.test(t) ? 'fouls' : null;
+  if (!stat || /ponto|points|handicap|\bah\b|exato|corrida|primeiro|ultimo|\bpar\b/.test(t)) return null;
+  const ov = new RegExp(`(?:over|mais de|acima de|\\bo)\\s*${NUM}`).exec(t);
+  const un = new RegExp(`(?:under|menos de|abaixo de|\\bu)\\s*${NUM}`).exec(t);
+  const sign = ov || un ? null : /(?:^|\s)([+-])\s*(\d+(?:\.\d+)?)(?:\s|$)/.exec(t);
+  if (!ov && !un && !sign) return null;
+  const dir: 'over' | 'under' = ov ? 'over' : un ? 'under' : sign![1] === '+' ? 'over' : 'under';
+  const line = Math.abs(Number(ov?.[1] ?? un?.[1] ?? sign![2]));
+  if (!Number.isFinite(line) || line * 4 % 1 !== 0 || line > 60) return null;
+  let rest = t.replace((ov ?? un ?? sign)![0], ' ');
+  const s1 = nameScore(rest, team1), s2 = nameScore(rest, team2);
+  let team: TeamRef | null = s1 >= 0.5 && s1 > s2 ? 'team1' : s2 >= 0.5 && s2 > s1 ? 'team2' : null;
+  if (!team && /\b(casa|mandante|home)\b/.test(rest)) team = 'team1';
+  if (!team && /\b(fora|visitante|away)\b/.test(rest)) team = 'team2';
+  // "+9.5" de um time pode ser handicap: só aceito o sinal no total do jogo.
+  if (sign && team) return null;
+  rest = rest.replace(/escanteios?|cantos?|corners?|cart(ao|oes)|cards?|bookings?|chutes?|finalizac(ao|oes)|remates?|shots?|faltas?|fouls?|cometidas?/g, ' ');
+  const teamWords = [...nameTokens(team1), ...nameTokens(team2)];
+  const left = nameTokens(rest).filter(w => !STAT_FILLER.has(w) && !/^\d+(\.\d+)?$/.test(w)
+    && !teamWords.some(x => x === w || (Math.min(x.length, w.length) >= 4 && (x.startsWith(w) || w.startsWith(x)))));
+  if (left.length) return null;
+  return { kind: 'stat', stat, dir, line, team, period };
 }

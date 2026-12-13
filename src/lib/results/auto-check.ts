@@ -1,6 +1,6 @@
 import type { Bet } from '../types';
 import type { LegCheck } from './settle';
-import type { Fixture, ProviderId } from './fixtures';
+import type { DailyProviderId, FeedId, Fixture, ProviderId } from './fixtures';
 import { betScore, matchFixture } from './fixtures';
 import { settleFromScore, sportKind, type SportKind } from './settle';
 import { splitEvent } from './market';
@@ -20,12 +20,17 @@ export type AutoCheck = {
   legs?: LegCheck[] | null;
   settledAt?: string | null;
   serpTries?: number | null; // buscas na SerpApi gastas com esta aposta
+  missed?: ProviderId[] | null; // fontes que não têm este jogo; passa para a próxima
 };
 
 const MIN = 60_000, HOUR = 60 * MIN;
 /** Depois do apito inicial, quando olhar o placar: 90 min + intervalo + acréscimos. */
 export const FIRST_CHECK_AFTER = 115 * MIN;
 const RETRY_LIVE = 15 * MIN;
+/** A ESPN é grátis e sem limite conhecido: olha de novo mais cedo. */
+const ESPN_RETRY_LIVE = 5 * MIN;
+/** Se a ESPN tinha o jogo e some dele por mais que isto depois do início, passa para a próxima fonte. */
+const ESPN_LOST_AFTER = 12 * HOUR;
 const RETRY_NOT_FOUND = 3 * HOUR;
 const GIVE_UP_AFTER = 3 * 24 * HOUR;
 /** Fim provável do jogo depois do início: futebol 90 + intervalo + acréscimos; NBA ~2h30. */
@@ -64,12 +69,12 @@ export function typedKickoff(bet: Pick<Bet, 'tipKickoff'>) {
 export type Plan =
   | { action: 'skip' }
   | { action: 'wait'; at: Date }
-  | { action: 'lookup'; days: string[] }
-  | { action: 'result'; day: string }
+  | { action: 'lookup'; days: string[]; provider: FeedId }
+  | { action: 'result'; day: string; provider: FeedId; league?: string | null }
   | { action: 'serp'; query: string; sport: SportKind };
 
-/** Quais fontes têm chave: daily = football-data/API-Football; serp = SerpApi. */
-export type Sources = { daily: boolean; serp: boolean };
+/** Fontes ligadas: espn = placar grátis da ESPN; daily = football-data/API-Football (com chave); serp = SerpApi. */
+export type Sources = { espn?: boolean; daily: boolean; serp: boolean; dailyProvider?: DailyProviderId };
 
 /** "Flamengo x Palmeiras" → "Flamengo vs Palmeiras", o jeito que o Google entende melhor. */
 export function serpQuery(event: string) {
@@ -85,9 +90,16 @@ export function planCheck(bet: Bet, now: Date, sources: Sources = { daily: true,
   const next = check?.nextCheckAt ? new Date(check.nextCheckAt) : null;
   if (check && (check.state === 'manual' || check.state === 'settled')) return { action: 'skip' };
   if (check?.state === 'postponed' && !next) return { action: 'skip' };
-  // A fonte diária não cobre basquete; e se ela não achou o jogo, a SerpApi tenta.
-  const dailyMissed = check?.state === 'not_found' && check.provider !== 'serpapi';
-  const useSerp = sources.serp && (sport === 'basketball' || !sources.daily || check?.provider === 'serpapi' || dailyMissed);
+  // Ordem: ESPN (grátis, cobre muitas ligas e a NBA), depois football-data, por último a SerpApi (250 buscas por mês).
+  const feeds: FeedId[] = [];
+  if (sources.espn) feeds.push('espn');
+  if (sport === 'football' && sources.daily) feeds.push(sources.dailyProvider ?? 'football-data');
+  const missed = new Set<ProviderId>(check?.missed ?? []);
+  if (check?.state === 'not_found' && check.provider && check.provider !== 'serpapi' && !next) missed.add(check.provider);
+  const feed = feeds.find(f => !missed.has(f)) ?? null;
+  // Se a fonte com chave não achou o jogo, a SerpApi tenta sem esperar o fim das novas tentativas dela.
+  const dailyMissed = check?.state === 'not_found' && check.provider !== 'serpapi' && check.provider !== 'espn';
+  const useSerp = sources.serp && (!feed || check?.provider === 'serpapi' || dailyMissed);
   if (useSerp) {
     const query = serpQuery(bet.event);
     const tries = check?.provider === 'serpapi' ? check.serpTries ?? 0 : 0;
@@ -98,19 +110,20 @@ export function planCheck(bet: Bet, now: Date, sources: Sources = { daily: true,
     if (due > now) return { action: 'wait', at: due };
     return { action: 'serp', query, sport };
   }
-  if (sport !== 'football' || !sources.daily) return { action: 'skip' };
-  if (check && !next && (check.state === 'postponed' || check.state === 'not_found')) return { action: 'skip' };
-  if (next && next > now) return { action: 'wait', at: next };
-  if (check?.fixtureId && check.kickoff) {
-    const kickoff = new Date(check.kickoff);
-    const due = new Date(kickoff.getTime() + FIRST_CHECK_AFTER);
+  if (!feed) return { action: 'skip' };
+  const own = check?.provider === feed ? check : null;
+  if (own && !next && own.state === 'not_found') return { action: 'skip' };
+  if (own && next && next > now) return { action: 'wait', at: next };
+  if (own?.fixtureId && own.kickoff) {
+    const kickoff = new Date(own.kickoff);
+    const due = new Date(kickoff.getTime() + (feed === 'espn' ? GAME_LENGTH[sport] - 15 * MIN : FIRST_CHECK_AFTER));
     if (due > now) return { action: 'wait', at: due };
-    return { action: 'result', day: brDay(kickoff) };
+    return { action: 'result', day: brDay(kickoff), provider: feed, league: own.fixtureId.startsWith('espn:') ? own.fixtureId.split(':')[1] : null };
   }
   const kickoff = typedKickoff(bet);
   const day = brDay(kickoff ?? new Date(bet.date));
   // Sem horário informado, o jogo pode ser no dia do registro ou no seguinte.
-  return { action: 'lookup', days: kickoff ? [day] : [day, shiftBrDay(day, 1)] };
+  return { action: 'lookup', days: kickoff ? [day] : [day, shiftBrDay(day, 1)], provider: feed };
 }
 
 export type CheckUpdate = { autoCheck: AutoCheck; tipKickoff?: string } & Partial<Pick<Bet, 'status' | 'realizedProfit' | 'outcomeScenario' | 'bankrollTracked' | 'houseReturns'>>;
@@ -125,7 +138,16 @@ export function applyFixtures(bet: Bet, fixtures: Fixture[], now: Date, provider
   const kickoff = typedKickoff(bet) ?? undefined;
   const known = prior?.fixtureId ? fixtures.find(f => f.id === prior.fixtureId && f.provider === provider) : undefined;
   const match = known ? { fixture: known, swapped: Boolean(prior?.swapped) } : matchFixture(bet.event, fixtures, kickoff);
-  const base = { terms, provider, note: null } satisfies Partial<AutoCheck>;
+  const sport = sportKind(bet.sport) ?? 'football';
+  const base = { terms, provider, note: null, missed: prior?.missed ?? null } satisfies Partial<AutoCheck>;
+  if (!match && provider === 'espn') {
+    const since = prior?.kickoff ? now.getTime() - new Date(prior.kickoff).getTime() : 0;
+    // Já tinha o jogo: pode ter sido só uma liga que não respondeu agora.
+    if (prior?.provider === 'espn' && prior.fixtureId && since < ESPN_LOST_AFTER)
+      return { autoCheck: { ...prior, ...base, nextCheckAt: new Date(now.getTime() + RETRY_LIVE).toISOString() } };
+    // A ESPN não cobre este jogo: passa para a próxima fonte.
+    return { autoCheck: { ...base, state: 'waiting', nextCheckAt: null, missed: [...new Set([...(prior?.missed ?? []), 'espn' as const])] } };
+  }
   if (!match) {
     const age = now.getTime() - (kickoff ?? new Date(bet.date)).getTime();
     return { autoCheck: { ...base, state: 'not_found', nextCheckAt: age > GIVE_UP_AFTER ? null : new Date(now.getTime() + RETRY_NOT_FOUND).toISOString(),
@@ -139,9 +161,9 @@ export function applyFixtures(bet: Bet, fixtures: Fixture[], now: Date, provider
     return { ...withKickoff, autoCheck: { ...fixtureInfo, terms: betTerms({ ...bet, ...withKickoff }), state: 'postponed', nextCheckAt: null,
       note: f.status === 'postponed' ? 'Jogo adiado. Confira a regra da casa para anulação.' : 'Jogo cancelado ou abandonado. Confira a regra da casa.' } };
   }
-  const due = new Date(new Date(f.kickoff).getTime() + FIRST_CHECK_AFTER);
-  if (f.status !== 'finished' || !f.ft) {
-    const at = due > now ? due : new Date(now.getTime() + RETRY_LIVE);
+  const due = new Date(new Date(f.kickoff).getTime() + (provider === 'espn' ? GAME_LENGTH[sport] - 15 * MIN : FIRST_CHECK_AFTER));
+  if (f.status !== 'finished' || (!f.ft && !f.extraTime)) {
+    const at = due > now ? due : new Date(now.getTime() + (provider === 'espn' ? ESPN_RETRY_LIVE : RETRY_LIVE));
     return { ...withKickoff, autoCheck: { ...fixtureInfo, terms: betTerms({ ...bet, ...withKickoff }), state: 'scheduled', nextCheckAt: at.toISOString() } };
   }
   return finish(bet, f, match.swapped, fixtureInfo, withKickoff, now);

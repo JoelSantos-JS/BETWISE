@@ -1,5 +1,6 @@
 "use client";
 
+import { LiveBoard } from '@/components/results/live-board';
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import type { Bet, Bookmaker as BookmakerType, FreeSpin } from '@/lib/types';
 import { Button } from '@/components/ui/button';
@@ -1504,6 +1505,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
             </section>
 
             {view === 'overview' && <>
+            <LiveBoard className="mb-8" />
             <section id="resumo" className="mb-8 scroll-mt-24" aria-labelledby="banca-title">
                  <div className="flex flex-col md:flex-row items-start md:items-center justify-between mb-4 gap-4">
                      <h2 id="banca-title" className="flex items-center gap-2 text-xl font-semibold tracking-tight sm:text-2xl">

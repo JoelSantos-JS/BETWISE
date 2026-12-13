@@ -33,8 +33,9 @@ test('reads common Portuguese markets', () => {
 });
 
 test('leaves unclear or non-goal markets for manual review', () => {
-  assert.equal(m('Mais de 9.5 escanteios'), null);
-  assert.equal(m('Mais de 4.5 cartões'), null);
+  assert.equal(m('Mais de 4.5 escanteios 1º tempo'), null);
+  assert.equal(m('Vini Jr mais de 1.5 chutes'), null);
+  assert.equal(m('Handicap escanteios Flamengo -1.5'), null);
   assert.equal(m('Gabigol marca a qualquer momento'), null);
   assert.equal(m('Handicap europeu Flamengo -1'), null);
   assert.equal(m('Vitória Flamengo', 'Flamengo e Palmeiras'), null);
@@ -114,7 +115,7 @@ test('matches fixtures by team names, including swapped order and short names', 
   assert.equal(matchFixture('Flamengo x Palmeiras', list)?.fixture.id, '1');
   const swapped = matchFixture('Palmeiras vs Flamengo', list)!;
   assert.equal(swapped.swapped, true);
-  assert.deepEqual(betScore(swapped.fixture, swapped.swapped), { ft: [1, 2], ht: [0, 1] });
+  assert.deepEqual(betScore(swapped.fixture, swapped.swapped), { ft: [1, 2], ht: [0, 1], stats: null, extraTime: false });
   assert.equal(matchFixture('Bragantino - Atletico MG', list)?.fixture.id, '2');
   assert.equal(matchFixture('Man City vs Man Utd', list)?.fixture.id, '3');
   assert.equal(matchFixture('Grêmio vs Inter', list), null);
@@ -139,9 +140,9 @@ test('plans checks around the kickoff and settles once the game is over', async 
   const { planCheck, applyFixtures, autoCheckText } = await import('../src/lib/results/auto-check');
   const bet: Bet = { ...base, type: 'single', betType: 'Over 2.5', stake: 100, odds: 1.9,
     date: new Date('2026-12-13T12:00:00-03:00'), tipKickoff: '2026-12-13T16:00' };
-  assert.deepEqual(planCheck(bet, new Date('2026-12-13T13:00:00-03:00')), { action: 'lookup', days: ['2026-12-13'] });
+  assert.deepEqual(planCheck(bet, new Date('2026-12-13T13:00:00-03:00')), { action: 'lookup', days: ['2026-12-13'], provider: 'football-data' });
   assert.deepEqual(planCheck({ ...bet, tipKickoff: null }, new Date('2026-12-13T13:00:00-03:00')),
-    { action: 'lookup', days: ['2026-12-13', '2026-12-14'] });
+    { action: 'lookup', days: ['2026-12-13', '2026-12-14'], provider: 'football-data' });
   const game: Fixture = { id: '9', provider: 'football-data', kickoff: '2026-12-13T19:00:00Z', competition: 'Brasileirão',
     home: 'CR Flamengo', away: 'SE Palmeiras', homeNames: ['CR Flamengo'], awayNames: ['SE Palmeiras'], status: 'scheduled', ft: null, ht: null };
   const early = applyFixtures(bet, [game], new Date('2026-12-13T13:00:00-03:00'), 'football-data');
@@ -149,7 +150,7 @@ test('plans checks around the kickoff and settles once the game is over', async 
   assert.equal(early.autoCheck.nextCheckAt, '2026-12-13T20:55:00.000Z');
   const waiting = { ...bet, ...early } as Bet;
   assert.equal(planCheck(waiting, new Date('2026-12-13T17:00:00-03:00')).action, 'wait');
-  assert.deepEqual(planCheck(waiting, new Date('2026-12-13T18:00:00-03:00')), { action: 'result', day: '2026-12-13' });
+  assert.deepEqual(planCheck(waiting, new Date('2026-12-13T18:00:00-03:00')), { action: 'result', day: '2026-12-13', provider: 'football-data', league: null });
   const done = applyFixtures(waiting, [{ ...game, status: 'finished', ft: { home: 2, away: 1 }, ht: { home: 1, away: 0 } }],
     new Date('2026-12-13T18:00:00-03:00'), 'football-data');
   assert.equal(done.status, 'won');
@@ -157,7 +158,7 @@ test('plans checks around the kickoff and settles once the game is over', async 
   assert.equal(done.autoCheck.state, 'settled');
   assert.match(autoCheckText({ ...waiting, ...done } as Bet)!, /2 x 1/);
   // Mudou o mercado depois de conferida: confere de novo.
-  assert.deepEqual(planCheck({ ...waiting, ...done, status: 'pending', betType: 'Under 2.5' } as Bet, new Date('2026-12-13T18:00:00-03:00')), { action: 'lookup', days: ['2026-12-13'] });
+  assert.deepEqual(planCheck({ ...waiting, ...done, status: 'pending', betType: 'Under 2.5' } as Bet, new Date('2026-12-13T18:00:00-03:00')), { action: 'lookup', days: ['2026-12-13'], provider: 'football-data' });
 });
 
 test('a manual correction stops the automatic check from overwriting it', async () => {

@@ -1,12 +1,23 @@
 import type { Bet, SubBet } from '../types';
 import { recordedLayAmounts, needsLayConfirmation } from '../recorded-lay';
 import { cents } from '../bankroll';
-import { parseMarket, plain, type Market, type Period, type TeamRef } from './market';
+import { parseMarket, plain, STAT_LABEL, type Market, type Period, type StatKey, type TeamRef } from './market';
 
 export type Goals = { home: number; away: number };
 export type FinalScore = { ft: Goals; ht: Goals | null };
 /** Placar do ponto de vista da aposta: team1/team2 como o evento foi escrito. */
-export type BetScore = { ft: [number, number]; ht: [number, number] | null };
+export type BetScore = { ft: [number, number]; ht: [number, number] | null; stats?: { team1: TeamStats; team2: TeamStats } | null; extraTime?: boolean };
+/** Estatísticas de um time no jogo. cards = amarelos; red = vermelhos. */
+export type TeamStats = Partial<Record<StatKey | 'red', number | null>>;
+
+/** Quanto a estatística do mercado soma no placar dado (null se a fonte não trouxe). */
+export function statCount(market: Extract<Market, { kind: 'stat' }>, stats: { team1: TeamStats; team2: TeamStats }) {
+  const of = (s: TeamStats) => s[market.stat] ?? null;
+  const a = of(stats.team1), b = of(stats.team2);
+  if (market.team === 'team1') return a;
+  if (market.team === 'team2') return b;
+  return a === null || b === null ? null : a + b;
+}
 /** Fração da stake que ganhou, foi devolvida e perdeu (soma 1). */
 export type Outcome = { win: number; push: number; lose: number };
 export type OutcomeLabel = 'win' | 'half_win' | 'push' | 'half_loss' | 'loss';
@@ -33,6 +44,10 @@ function asian(margin: (line: number) => number, line: number): Outcome {
 }
 
 export function marketOutcome(market: Market, score: BetScore): Outcome | null {
+  if (market.kind === 'stat') {
+    const count = score.stats ? statCount(market, score.stats) : null;
+    return count === null ? null : asian(l => market.dir === 'over' ? count - l : l - count, market.line);
+  }
   const g = goalsFor(score, market.period);
   if (!g) return null;
   const [a, b] = g;
@@ -112,7 +127,15 @@ export function settleFromScore(bet: Bet, score: BetScore): Settlement {
       || (parsed.market.kind === '1x2' && parsed.market.pick === 'draw')))
       return { ok: false, reason: `Mercado de tempo normal no basquete ("${leg.betType}"): o placar da fonte inclui a prorrogação.` };
     if (parsed.lay !== Boolean(leg.lay)) return { ok: false, reason: `O mercado "${leg.betType}" fala em Lay, mas a perna não está configurada como Lay.` };
-    const o = marketOutcome(parsed.market, score);
+    const mk = parsed.market;
+    if (mk.kind === 'stat') {
+      const what = STAT_LABEL[mk.stat].many;
+      if (!score.stats || statCount(mk, score.stats) === null) return { ok: false, reason: `A fonte não trouxe os ${what} deste jogo.` };
+      if (score.extraTime) return { ok: false, reason: `Teve prorrogação, e a fonte soma os ${what} dela junto.` };
+      if (mk.stat === 'cards' && ((score.stats.team1.red ?? 0) + (score.stats.team2.red ?? 0)) > 0)
+        return { ok: false, reason: 'Teve cartão vermelho: confira como a casa conta os cartões.' };
+    }
+    const o = marketOutcome(mk, score);
     if (!o) return { ok: false, reason: 'A fonte não trouxe o placar do 1º tempo.' };
     // P.A.: a casa pode ter pago antes do fim. Só o placar final não mostra isso.
     if (leg.hasPa && !leg.lay && o.lose > 0) return { ok: false, reason: 'Perna com P.A. que perdeu no placar final: confira se o pagamento antecipado bateu.' };
