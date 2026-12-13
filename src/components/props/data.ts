@@ -26,7 +26,7 @@ export function loadInsight(athleteId: string, teamId: string, fresh = false): P
   return p;
 }
 
-export const linkBet = (c: PropCandidate) => json<LinkResult>(`/api/nba?link=${encodeURIComponent(c.text)}&event=${encodeURIComponent(c.event)}&day=${c.day}${c.odds ? `&odds=${c.odds}` : ''}${c.strict ? '&strict=1' : ''}`);
+export const linkBet = (c: PropCandidate) => json<LinkResult>(`/api/nba?link=${encodeURIComponent(c.text)}&event=${encodeURIComponent(c.event)}&day=${c.day}${c.odds ? `&odds=${c.odds}` : ''}${c.strict ? '&strict=1' : ''}${c.market ? `&market=${c.market}` : ''}`);
 
 export const loadBox = (eventId: string, final = false) => json<BoxScore>(`/api/nba?box=${eventId}${final ? '&final=1' : ''}`);
 

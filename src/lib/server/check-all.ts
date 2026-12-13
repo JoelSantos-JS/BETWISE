@@ -65,7 +65,7 @@ async function checkUser(db: Firestore, uid: string, now: Date, report: CheckRep
   const pending0 = await bets.where('status', '==', 'pending').get();
   for (const d of pending0.docs) {
     const bet = toBet(d), c = propCandidate(bet);
-    if (!c || !shouldRetryLink(bet.propLink, c, now)) continue;
+    if (!c || !c.market || !shouldRetryLink(bet.propLink, c, now)) continue;
     const r = await linkPropBet(c);
     const trackerRef = db.collection(`users/${uid}/playerProps`).doc();
     await db.runTransaction(async t => {

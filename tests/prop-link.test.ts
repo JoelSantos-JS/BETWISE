@@ -1,16 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePropText, propCandidate, shouldRetryLink } from '../src/lib/props/parse';
-import { cleanName, linkPropBet, playerScore } from '../src/lib/props/link';
+import { parsePropParts, parsePropText, propCandidate, shouldRetryLink } from '../src/lib/props/parse';
+import { cleanName, linkPropBet, playerScore, sameAbbr } from '../src/lib/props/link';
 import { trackerForBet } from '../src/lib/props/settle-bet';
 
 test('lê o texto de apostas de jogador já registradas', () => {
-  assert.deepEqual(parsePropText('Kevin Durant mais de 17,5 pontos'), { player: 'kevin durant', initial: null, market: 'points', dir: 'over', line: 17.5 });
-  assert.deepEqual(parsePropText('S. Barnes 20+ pontos'), { player: 'barnes', initial: 's', market: 'points', dir: 'over', line: 19.5 });
+  assert.deepEqual(parsePropText('Kevin Durant mais de 17,5 pontos'), { player: 'kevin durant', initial: null, market: 'points', dir: 'over', line: 17.5, teamAbbr: null });
+  assert.deepEqual(parsePropText('S. Barnes 20+ pontos'), { player: 'barnes', initial: 's', market: 'points', dir: 'over', line: 19.5, teamAbbr: null });
   assert.equal(parsePropText('Buddy Hield Mais de 1,5 cestas de 3')?.market, 'threes');
   assert.equal(parsePropText('Tatum 3 pontos convertidos mais de 2.5')?.market, 'threes');
   assert.equal(parsePropText('Luka Doncic Pontos, Rebotes e Assistências Mais de 45.5')?.market, 'pra');
-  assert.deepEqual(parsePropText('Jokic menos de 11,5 rebotes'), { player: 'jokic', initial: null, market: 'rebounds', dir: 'under', line: 11.5 });
+  assert.deepEqual(parsePropText('Jokic menos de 11,5 rebotes'), { player: 'jokic', initial: null, market: 'rebounds', dir: 'under', line: 11.5, teamAbbr: null });
   assert.equal(parsePropText('Pontos - Shai Gilgeous-Alexander - Mais de 29.5')?.player, 'shai gilgeous-alexander');
   assert.equal(parsePropText('Over 2.5 gols'), null);
   assert.equal(parsePropText('Mais de 220,5 pontos'), null);
@@ -36,6 +36,14 @@ test('escolhe quais apostas pendentes ligar', () => {
   assert.equal(shouldRetryLink({ terms: 'outro', reason: 'jogador', at: '2026-12-13T20:59:00Z' }, c, now), true);
 });
 
+// Jogos de 13/12 como o scoreboard da ESPN mostra (o app guarda o scoreboard por alguns minutos).
+const ev = (id: string, date: string, away: string, home: string) => ({ id, date, competitions: [{ status: { type: { state: 'pre', name: 'STATUS_SCHEDULED' } }, competitors: [
+  { homeAway: 'home', team: { displayName: home } }, { homeAway: 'away', team: { displayName: away } }] }] });
+const MORE = [
+  ev('401910100', '2026-12-13T22:00Z', 'Detroit Pistons', 'Indiana Pacers'),
+  ev('401910102', '2026-12-14T00:00Z', 'LA Clippers', 'San Antonio Spurs'),
+  ev('401910105', '2026-12-14T02:00Z', 'New Orleans Pelicans', 'Sacramento Kings'),
+];
 const durant = { id: '3202', name: 'Kevin Durant', jersey: '7', position: 'F', headshot: 'h.png', teamId: '10', teamAbbr: 'HOU', teamName: 'Houston Rockets' };
 test('nota do jogador e nome sem o time', () => {
   assert.equal(cleanName(parsePropText('Rockets Kevin Durant mais de 17,5 pontos')!, 'Houston Rockets x Chicago Bulls'), 'kevin durant');
@@ -59,7 +67,7 @@ test('liga a aposta ao jogador e ao jogo pela ESPN', async () => {
       competitions: [{ status: { type: { state: 'pre', name: 'STATUS_SCHEDULED' } }, competitors: [
         { homeAway: 'home', team: { displayName: 'Chicago Bulls', shortDisplayName: 'Bulls' } },
         { homeAway: 'away', team: { displayName: 'Houston Rockets', shortDisplayName: 'Rockets' } }] }],
-    }] : [] });
+    }, ...MORE] : [] });
     return new Response('{}', { status: 404 });
   }) as typeof fetch;
   try {
@@ -81,5 +89,63 @@ test('liga a aposta ao jogador e ao jogo pela ESPN', async () => {
     assert.equal(miss.ok, false);
     const noGame = await linkPropBet({ text: 'Kevin Durant mais de 17,5 pontos', event: '', day: '2026-12-20' });
     assert.equal(!noGame.ok && noGame.reason, 'jogo');
+  } finally { globalThis.fetch = real; }
+});
+
+test('formato das casas: sigla do time, "mais" sem "de", separador e prorrogação', () => {
+  const cases: [string, object][] = [
+    ['Tyrese Haliburton (IND) mais 4,5 Assistências', { player: 'tyrese haliburton', market: 'assists', dir: 'over', line: 4.5, teamAbbr: 'IND' }],
+    ['Michael Porter (NOP) mais 14,5 Pontos (incluindo Prorrogação)', { player: 'michael porter', market: 'points', dir: 'over', line: 14.5, teamAbbr: 'NOP' }],
+    ['Kevin Durant (HOU) mais 17,5 Pontos (incluindo Prorrogação)', { player: 'kevin durant', market: 'points', dir: 'over', line: 17.5, teamAbbr: 'HOU' }],
+    ['Jeremiah Fears (NOP) mais 3,5 - Assistências (incluindo Prorrogação)', { player: 'jeremiah fears', market: 'assists', dir: 'over', line: 3.5, teamAbbr: 'NOP' }],
+    ['Buddy Hield (CHI) mais 1,5', { player: 'buddy hield', market: null, dir: 'over', line: 1.5, teamAbbr: 'CHI' }],
+    ['Stephon Castle (SAS) mais 1,5', { player: 'stephon castle', market: null, dir: 'over', line: 1.5, teamAbbr: 'SAS' }],
+    ['Tyrese Haliburton (IND) mais 11,5', { player: 'tyrese haliburton', market: null, dir: 'over', line: 11.5, teamAbbr: 'IND' }],
+    ['Jalen Brunson (NYK) menos 26,5 Pontos', { player: 'jalen brunson', market: 'points', dir: 'under', line: 26.5, teamAbbr: 'NYK' }],
+  ];
+  for (const [text, want] of cases) {
+    const got = parsePropParts(text);
+    assert.ok(got, text);
+    for (const [k, v] of Object.entries(want)) assert.deepEqual((got as any)[k], v, `${text}: ${k}`);
+  }
+  // Sem mercado no texto: vira candidata (tem sigla do time), mas só liga depois de escolher o mercado.
+  const bet = { type: 'single', status: 'pending', sport: 'Futebol', event: 'Chicago Bulls vs. Houston Rockets', betType: 'Buddy Hield (CHI) mais 1,5', odds: 2, tipKickoff: null, date: new Date('2026-12-13T18:00:00Z') };
+  assert.equal(propCandidate(bet)?.market, null);
+  const picked = propCandidate({ ...bet, propMarket: 'threes' })!;
+  assert.equal(picked.market, 'threes');
+  assert.notEqual(picked.terms, propCandidate(bet)!.terms, 'escolher o mercado tenta ligar de novo');
+  assert.equal(propCandidate({ ...bet, betType: 'Flamengo mais 2,5' }), null, 'total de futebol não vira prop');
+  assert.ok(sameAbbr('NOP', 'NO') && sameAbbr('SAS', 'SA') && !sameAbbr('CHI', 'HOU'));
+});
+
+test('liga as apostas reais de 13/12 com os dados da ESPN', async () => {
+  const real = globalThis.fetch;
+  const players: Record<string, any[]> = {
+    'michael porter': [{ id: '4278104', displayName: 'Michael Porter Jr.', team: ['18', 'NO', 'New Orleans Pelicans'] }],
+    'jeremiah fears': [{ id: '5144091', displayName: 'Jeremiah Fears', team: ['18', 'NO', 'New Orleans Pelicans'] }],
+    'tyrese haliburton': [{ id: '4396993', displayName: 'Tyrese Haliburton', team: ['11', 'IND', 'Indiana Pacers'] }],
+    'stephon castle': [{ id: '4845367', displayName: 'Stephon Castle', team: ['24', 'SA', 'San Antonio Spurs'] }],
+  };
+  globalThis.fetch = (async (url: string) => {
+    const u = decodeURIComponent(String(url));
+    const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+    if (u.includes('/search?')) {
+      const q = /query=([^&]+)/.exec(u)![1];
+      return json({ items: (players[q] ?? []).map(p => ({ id: p.id, type: 'player', league: 'nba', displayName: p.displayName, teamRelationships: [{ core: { id: p.team[0], abbreviation: p.team[1], displayName: p.team[2] } }] })) });
+    }
+    if (u.includes('/scoreboard?')) return json({ events: u.includes('20261213') ? MORE : [] });
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+  try {
+    const porter = await linkPropBet({ text: 'Michael Porter (NOP) mais 14,5 Pontos (incluindo Prorrogação)', event: 'Sacramento Kings vs. New Orleans Pelicans', day: '2026-12-13' });
+    assert.ok(porter.ok && porter.prop.athleteName === 'Michael Porter Jr.' && porter.prop.eventId === '401910105' && porter.prop.market === 'points' && !porter.prop.home);
+    const fears = await linkPropBet({ text: 'Jeremiah Fears (NOP) mais 3,5 - Assistências (incluindo Prorrogação)', event: 'Sacramento Kings vs. New Orleans Pelicans', day: '2026-12-13' });
+    assert.ok(fears.ok && fears.prop.market === 'assists' && fears.prop.line === 3.5);
+    const hali = await linkPropBet({ text: 'Tyrese Haliburton (IND) mais 4,5 Assistências', event: 'Indiana Pacers vs. Detroit Pistons', day: '2026-12-13' });
+    assert.ok(hali.ok && hali.prop.home && hali.prop.opponentName === 'Detroit Pistons');
+    const noMarket = await linkPropBet({ text: 'Stephon Castle (SAS) mais 1,5', event: 'San Antonio Spurs vs. LA Clippers', day: '2026-12-13' });
+    assert.equal(!noMarket.ok && noMarket.reason, 'mercado');
+    const castle = await linkPropBet({ text: 'Stephon Castle (SAS) mais 1,5', event: 'San Antonio Spurs vs. LA Clippers', day: '2026-12-13', market: 'threes' });
+    assert.ok(castle.ok && castle.prop.market === 'threes' && castle.prop.eventId === '401910102');
   } finally { globalThis.fetch = real; }
 });

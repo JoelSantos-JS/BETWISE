@@ -4,7 +4,9 @@
 import { plain } from '../results/market';
 import type { PropDir, PropMarket } from './model';
 
-export type ParsedProp = { player: string; initial: string | null; market: PropMarket; dir: PropDir; line: number };
+export type ParsedProp = { player: string; initial: string | null; market: PropMarket; dir: PropDir; line: number; teamAbbr?: string | null };
+/** Igual, mas o mercado pode faltar no texto ("Buddy Hield (CHI) mais 1,5"). */
+export type PropParts = Omit<ParsedProp, 'market'> & { market: PropMarket | null };
 
 const THREES = /\b(cestas? de (3|tres)|bolas? de (3|tres)|arremessos? de (3|tres)( pontos)?|lances? de (3|tres)|(3|tres) pontos (convertidos|marcados)?|triplos?|3pts?|3-pt|3 pt|threes?|three pointers?|3 pointers?|3-pointers?)\b/;
 const PTS = /\b(pontos|points|pts|ponto)\b/;
@@ -36,9 +38,9 @@ function marketOf(t: string): PropMarket | null {
 
 const NUM = '(\\d+(?:\\.\\d+)?)';
 function sideOf(t: string): { dir: PropDir; line: number } | null {
-  let m = new RegExp(`\\b(mais de|acima de|over|o|maior que|\\+ de)\\s*${NUM}`).exec(t);
+  let m = new RegExp(`\\b(mais de|mais|acima de|acima|over|o|maior que|\\+ de)\\s*[:\\-]?\\s*${NUM}`).exec(t);
   if (m) return { dir: 'over', line: Number(m[2]) };
-  m = new RegExp(`\\b(menos de|abaixo de|under|u|menor que)\\s*${NUM}`).exec(t);
+  m = new RegExp(`\\b(menos de|menos|abaixo de|abaixo|under|u|menor que)\\s*[:\\-]?\\s*${NUM}`).exec(t);
   if (m) return { dir: 'under', line: Number(m[2]) };
   // "20+ pontos", "pelo menos 20", "20 ou mais": precisa de 20, igual a mais de 19,5.
   m = new RegExp(`(?:^|\\s)${NUM}\\s*\\+(?!\\s*\\d)`).exec(t) ?? new RegExp(`\\b(?:pelo menos|no minimo|at least)\\s*${NUM}`).exec(t) ?? new RegExp(`${NUM}\\s*(?:ou mais|or more)\\b`).exec(t);
@@ -58,23 +60,34 @@ const NOISE = new Set(['mais', 'menos', 'de', 'do', 'da', 'dos', 'das', 'acima',
 
 /** Separa jogador, mercado, lado e linha. null quando falta qualquer um. */
 export function parsePropText(raw: string | null | undefined): ParsedProp | null {
+  const p = parsePropParts(raw);
+  return p && p.market ? { ...p, market: p.market } : null;
+}
+
+/**
+ * Formato das casas: "Tyrese Haliburton (IND) mais 4,5 Assistências", "Jeremiah Fears (NOP) mais 3,5 - Assistências (incluindo Prorrogação)".
+ * A sigla entre parênteses ajuda a achar o jogador; o resto entre parênteses sai do nome.
+ */
+export function parsePropParts(raw: string | null | undefined): PropParts | null {
   if (!raw) return null;
+  const abbr = /\(\s*([A-Za-z]{2,4})\s*\)/.exec(raw)?.[1]?.toUpperCase() ?? null;
   const t = plain(raw);
   const market = marketOf(t), side = sideOf(t);
-  if (!market || !side || !(side.line >= 0) || side.line > 200) return null;
-  const words = t.replace(/[^a-z0-9.'\- ]/g, ' ').replace(/\b\d+(?:\.\d+)?\b/g, ' ').split(/\s+/).map(w => w.replace(/^[.'-]+|[.'-]+$/g, '')).filter(Boolean);
+  if (!side || !(side.line >= 0) || side.line > 200) return null;
+  const words = t.replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9.'\- ]/g, ' ').replace(/\b\d+(?:\.\d+)?\b/g, ' ').split(/\s+/).map(w => w.replace(/^[.'-]+|[.'-]+$/g, '')).filter(Boolean);
   const keep = words.filter(w => !NOISE.has(w) && /[a-z]/.test(w));
   // "K. Durant": a inicial ajuda a escolher entre jogadores de mesmo sobrenome.
   const initial = keep.length > 1 && keep[0].length === 1 ? keep[0] : null;
   const name = keep.filter(w => w.length > 1);
   if (!name.length || name.join('').length < 3 || name.length > 4) return null;
-  return { player: name.join(' '), initial, market, dir: side.dir, line: side.line };
+  return { player: name.join(' '), initial, market, dir: side.dir, line: side.line, teamAbbr: abbr };
 }
 
 const NOT_BASKETBALL = /tenis|volei|americano|american|mma|ufc|e-?sports?|beisebol|baseball|hockey|hoquei|handebol|cricket/;
+const MARKET_SET: Record<PropMarket, true> = { points: true, rebounds: true, assists: true, threes: true, steals: true, blocks: true, turnovers: true, pra: true, pr: true, pa: true, ra: true };
 const BASKETBALL_ONLY: PropMarket[] = ['points', 'rebounds', 'threes', 'blocks', 'pra', 'pr', 'pa', 'ra'];
 
-export type PropCandidate = { text: string; event: string; day: string; odds: number | null; strict: boolean; terms: string };
+export type PropCandidate = { text: string; event: string; day: string; odds: number | null; strict: boolean; terms: string; market: PropMarket | null };
 
 /** Dia de Brasília (YYYY-MM-DD), igual ao da conferência. */
 const brDay = (d: Date) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(d);
@@ -84,19 +97,24 @@ const brDay = (d: Date) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America
  * O esporte padrão do cadastro é Futebol, então só fica de fora o que é claramente outro esporte;
  * com Futebol marcado e um mercado que existe nos dois (assistências), exige que o time do jogador esteja no evento.
  */
-export function propCandidate(bet: { type?: string; status?: string; sport?: string | null; event?: string | null; betType?: string | null; odds?: number | null; tipKickoff?: string | null; date?: Date | null; prop?: unknown }): PropCandidate | null {
+export function propCandidate(bet: { type?: string; status?: string; sport?: string | null; event?: string | null; betType?: string | null; odds?: number | null; tipKickoff?: string | null; date?: Date | null; prop?: unknown; propMarket?: string | null }): PropCandidate | null {
   if (bet.type !== 'single' || bet.status !== 'pending' || bet.prop || !bet.betType) return null;
   const sport = plain(bet.sport ?? '');
   if (NOT_BASKETBALL.test(sport)) return null;
-  const parsed = parsePropText(bet.betType);
-  if (!parsed) return null;
+  const parts = parsePropParts(bet.betType);
+  if (!parts) return null;
   const basketball = /basquete|basket|nba/.test(sport);
+  const picked = bet.propMarket && bet.propMarket in MARKET_SET ? bet.propMarket as PropMarket : null;
+  // Sem mercado no texto, só conta como prop quando tem a sigla do time ("(CHI)") ou o esporte é basquete.
+  if (!parts.market && !picked && !parts.teamAbbr && !basketball) return null;
+  const parsed = { ...parts, market: parts.market ?? picked };
   const day = /^\d{4}-\d{2}-\d{2}/.test(bet.tipKickoff ?? '') ? bet.tipKickoff!.slice(0, 10) : bet.date instanceof Date && !isNaN(bet.date.getTime()) ? brDay(bet.date) : null;
   if (!day) return null;
   const odds = Number(bet.odds);
   return {
     text: bet.betType, event: bet.event ?? '', day, odds: Number.isFinite(odds) && odds > 1 ? odds : null,
-    strict: !basketball && !BASKETBALL_ONLY.includes(parsed.market), terms: `${bet.betType}|${bet.event ?? ''}|${day}`,
+    strict: !basketball && !parts.teamAbbr && !picked && !!parsed.market && !BASKETBALL_ONLY.includes(parsed.market),
+    terms: `${bet.betType}|${bet.event ?? ''}|${day}|${parsed.market ?? ''}`, market: parsed.market,
   };
 }
 

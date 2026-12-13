@@ -1,14 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, deleteDoc, doc, getDocs, onSnapshot, query, runTransaction, Timestamp, where, writeBatch } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDocs, onSnapshot, query, runTransaction, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useBets } from '@/context/bet-provider';
 import { db } from '@/lib/firebase';
 import { brDay, brKickoff, shiftBrDay } from '@/lib/results/auto-check';
 import { BETS_CHANGED_EVENT, withoutUndefined } from '@/lib/results/settings';
-import { propText, settleProp, type BoxScore, type PlayerProp } from '@/lib/props/model';
+import { PROP_MARKETS, propText, settleProp, type BoxScore, type PlayerProp, type PropMarket } from '@/lib/props/model';
 import { propBetUpdate, trackerForBet } from '@/lib/props/settle-bet';
 import { parsePropText, propCandidate, shouldRetryLink } from '@/lib/props/parse';
 import type { Bet } from '@/lib/types';
@@ -19,6 +19,7 @@ import { PropForm, type NewProp } from './prop-form';
 import { PropsStrip } from './props-strip';
 
 const MIN = 60_000;
+const PICKS: PropMarket[] = ['points', 'rebounds', 'assists', 'threes', 'pra', 'steals', 'blocks'];
 const eventName = (p: PlayerProp) => p.home ? `${p.teamName} x ${p.opponentName}` : `${p.opponentName} x ${p.teamName}`;
 
 /** Props de jogador da NBA na Operação: cadastro com leitura, progresso ao vivo e conferência pelo box score. */
@@ -61,7 +62,7 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
   }, [uid, pendingRound]);
   useEffect(() => {
     const now0 = new Date();
-    const todo = pending.map(b => ({ b, c: propCandidate(b) })).filter(x => x.c && !linking.current.has(x.b.id) && shouldRetryLink(x.b.propLink, x.c, now0));
+    const todo = pending.map(b => ({ b, c: propCandidate(b) })).filter(x => x.c && x.c.market && !linking.current.has(x.b.id) && shouldRetryLink(x.b.propLink, x.c, now0));
     if (!todo.length) return;
     todo.forEach(x => linking.current.add(x.b.id));
     (async () => {
@@ -86,8 +87,9 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
 
   const unlinked = useMemo(() => pending.filter(b => !b.prop && b.type === 'single').flatMap(b => {
     const c = propCandidate(b);
-    if (c && b.propLink?.terms === c.terms) return [{ b, note: b.propLink.note }];
-    if (!c && /basquete|basket|nba/i.test(b.sport ?? '') && !parsePropText(b.betType)) return [{ b, note: 'Não reconheci jogador, mercado e linha no texto.' }];
+    if (c && !c.market) return [{ b, note: 'O texto não diz o mercado. Escolha qual é:', pick: true }];
+    if (c && b.propLink?.terms === c.terms) return [{ b, note: b.propLink.note, pick: false }];
+    if (!c && /basquete|basket|nba/i.test(b.sport ?? '') && !parsePropText(b.betType)) return [{ b, note: 'Não reconheci jogador e linha no texto.', pick: false }];
     return [];
   }), [pending]);
 
@@ -135,6 +137,14 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
         .catch(() => settling.current.delete(r.id));
     }
   }, [shown, boxes, uid]);
+
+  // Mercado que faltava no texto: grava na aposta (o texto fica como está) e ela entra no painel.
+  async function pickMarket(b: Bet, market: PropMarket) {
+    setBusy(true); setFeedback('');
+    try { await updateDoc(doc(db, 'users', uid, 'bets', b.id), { propMarket: market }); setPendingRound(x => x + 1); setFeedback(`${PROP_MARKETS[market].label} salvo. Procurando o jogo na ESPN…`); }
+    catch { setFeedback('Não consegui salvar o mercado.'); }
+    finally { setBusy(false); }
+  }
 
   async function save({ prop, bookmaker, stake }: NewProp) {
     setBusy(true); setFeedback('');
@@ -212,8 +222,9 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
       {day === today && unlinked.length > 0 && (
         <details className="mt-4 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 text-sm">
           <summary className="cursor-pointer font-semibold text-amber-200">{unlinked.length === 1 ? '1 aposta de jogador pendente ficou fora do painel' : `${unlinked.length} apostas de jogador pendentes ficaram fora do painel`}</summary>
-          <ul className="mt-2 space-y-1.5">{unlinked.map(({ b, note }) => <li key={b.id}><span className="font-medium">{b.betType}</span>{b.event ? <span className="text-muted-foreground"> · {b.event}</span> : null}<br /><span className="text-xs text-muted-foreground">{note}</span></li>)}</ul>
-          <p className="mt-2 text-xs text-muted-foreground">Funciona melhor escrito como “Kevin Durant mais de 17,5 pontos”, com o jogo no evento. Ao corrigir o texto em Minhas apostas, ela entra sozinha.</p>
+          <ul className="mt-2 space-y-2">{unlinked.map(({ b, note, pick }) => <li key={b.id}><span className="font-medium">{b.betType}</span>{b.event ? <span className="text-muted-foreground"> · {b.event}</span> : null}<br /><span className="text-xs text-muted-foreground">{note}</span>
+            {pick && <div className="mt-1 flex flex-wrap gap-1">{PICKS.map(m => <Button key={m} type="button" size="sm" variant="outline" disabled={busy} onClick={() => void pickMarket(b, m)}>{PROP_MARKETS[m].label}</Button>)}</div>}</li>)}</ul>
+          <p className="mt-2 text-xs text-muted-foreground">Ao escolher o mercado ou corrigir o texto em Minhas apostas, a aposta entra no painel sozinha.</p>
         </details>
       )}
       {day === today && <PushCard uid={uid} compact className="mt-4 bg-background/40" />}
