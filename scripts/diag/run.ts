@@ -34,6 +34,8 @@ const seed: Bet[] = [
   mk('ben', 'Futebol', 'Benfica x Braga', 'Mais de 1.5'),
   mk('jazz', 'Basquete', 'Jazz x Wolves', 'Vencedor - Jazz'),
   mk('mavs', 'Basquete', 'Mavs x Bucks', 'Vencedor - Mavs'),
+  mk('rockets', 'Basquete', 'Rockets x Knicks', 'Vencedor - Rockets'),
+  mk('pistons', 'Basquete', 'Pistons x Nets', 'Vencedor - Pistons'),
 ];
 // As mesmas apostas presas do jeito antigo: a ESPN "não tinha" e nada mais procurava.
 const stuck = seed.filter(b => b.sport === 'Futebol').map(b => {
