@@ -1,6 +1,7 @@
 'use client';
 
-import { Radio } from 'lucide-react';
+import Link from 'next/link';
+import { AlertTriangle, Radio } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { useLiveScores, type LiveEntry } from '@/lib/results/live-store';
@@ -19,7 +20,8 @@ function Tile({ entry }: { entry: LiveEntry }) {
   const score = f ? (done ? f.ft : f.live) : null;
   const [a, b] = score ? (swapped ? [score.away, score.home] : [score.home, score.away]) : [null, null];
   const logo = f?.logos ? (swapped ? f.logos.away : f.logos.home) : null;
-  const status = live ? (f?.clock === 'Intervalo' ? 'Intervalo' : 'Em campo') : done ? 'Encerrado' : f?.status === 'postponed' ? 'Adiado' : 'Aguardando';
+  const status = live ? (f?.clock === 'Intervalo' ? 'Intervalo' : 'Em campo') : done ? 'Encerrado · fechando a aposta'
+    : f?.status === 'postponed' ? 'Adiado' : entry.kickoff ? 'Aguardando' : 'Procurando o jogo';
   const market = bet.type === 'single' ? bet.betType : (bet.subBets ?? []).map(l => l.betType).filter(Boolean).join(' / ');
   return (
     <li className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-3">
@@ -43,7 +45,7 @@ function Tile({ entry }: { entry: LiveEntry }) {
         <div className="space-y-1">
           <div className="flex items-baseline justify-between gap-2 text-sm">
             <span className="font-semibold tabular-nums">{progress.text}</span>
-            <span className={cn('text-xs font-semibold uppercase', progress.state === 'hit' ? 'text-emerald-600 dark:text-emerald-400'
+            <span className={cn('shrink-0 whitespace-nowrap text-xs font-semibold uppercase', progress.state === 'hit' ? 'text-emerald-600 dark:text-emerald-400'
               : progress.state === 'broken' ? 'text-destructive' : 'text-muted-foreground')}>{progress.hint}</span>
           </div>
           <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
@@ -59,25 +61,54 @@ function Tile({ entry }: { entry: LiveEntry }) {
   );
 }
 
-/** Painel das pendentes com jogo agora ou nas próximas horas, com placar e estatística da ESPN. */
-export function LiveBoard({ className }: { className?: string }) {
-  const { entries, checkedAt, error } = useLiveScores();
-  if (!entries.length) return null;
+/**
+ * Painel das pendentes com jogo agora ou nas próximas horas, com placar e estatística da ESPN.
+ * always: mostra mesmo vazio (tela Ao vivo), com o motivo das apostas que ficaram de fora.
+ */
+export function LiveBoard({ className, always = false }: { className?: string; always?: boolean }) {
+  const { entries, checkedAt, error, skipped = [], notice, ready } = useLiveScores();
+  if (!entries.length && !always) return null;
   const liveCount = entries.filter(e => e.fixture?.status === 'live').length;
   return (
     <section className={cn('rounded-2xl border p-4 sm:p-5', className)} aria-labelledby="live-board-title">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 id="live-board-title" className="flex items-center gap-2 text-base font-semibold">
           <Radio className={cn('h-4 w-4', liveCount ? 'text-emerald-500' : 'text-muted-foreground')} aria-hidden="true" />
-          Ao vivo {liveCount ? `· ${liveCount} em campo` : ''}
+          {always ? 'Futebol e jogos' : 'Ao vivo'} {liveCount ? `· ${liveCount} em campo` : ''}
         </h2>
         <p className="text-xs text-muted-foreground" role="status">
           {error ?? (checkedAt ? `Atualização automática · última checagem às ${time(new Date(checkedAt).toISOString())}` : '')}
         </p>
       </div>
-      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {entries.map(e => <Tile key={e.bet.id} entry={e} />)}
-      </ul>
+      {notice && (
+        <p className="mb-3 rounded-lg border border-amber-400/30 bg-amber-400/5 p-2 text-sm text-amber-200">
+          {notice} <Link href="/dashboard/configuracoes" className="underline">Abrir Configurações</Link>
+        </p>
+      )}
+      {entries.length > 0 ? (
+        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {entries.map(e => <Tile key={e.bet.id} entry={e} />)}
+        </ul>
+      ) : always && (
+        <p className="text-sm text-muted-foreground">{ready ? 'Nenhuma aposta pendente com jogo agora ou nas próximas 24 horas.' : 'Carregando as apostas pendentes…'}</p>
+      )}
+      {always && skipped.length > 0 && (
+        <details className="mt-4 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 text-sm">
+          <summary className="flex cursor-pointer items-center gap-2 font-semibold text-amber-200">
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {skipped.length === 1 ? '1 aposta pendente ficou fora do painel' : `${skipped.length} apostas pendentes ficaram fora do painel`}
+          </summary>
+          <ul className="mt-2 space-y-2">
+            {skipped.map(({ bet, reason }) => (
+              <li key={bet.id} className="min-w-0 break-words">
+                <span className="font-medium">{bet.type === 'single' ? bet.betType : (bet.subBets ?? []).map(l => l.betType).filter(Boolean).join(' / ')}</span>
+                {bet.event ? <span className="text-muted-foreground"> · {bet.event}</span> : null}
+                <br /><span className="text-xs text-muted-foreground">{reason}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </section>
   );
 }

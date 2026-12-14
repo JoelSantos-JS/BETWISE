@@ -21,7 +21,7 @@ export default function AoVivoPage() {
         <h1 className="text-2xl font-bold">Ao vivo</h1>
       </header>
       <PropsPanel uid={user.uid} day={today} today={today} />
-      <LiveBoard />
+      <LiveBoard always />
     </div>
   );
 }

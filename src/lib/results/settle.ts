@@ -2,11 +2,14 @@ import type { Bet, SubBet } from '../types';
 import { recordedLayAmounts, needsLayConfirmation } from '../recorded-lay';
 import { cents } from '../bankroll';
 import { parseMarket, plain, STAT_LABEL, type Market, type Period, type StatKey, type TeamRef } from './market';
+import { settlePlayer, type Lineups } from './player-market';
 
 export type Goals = { home: number; away: number };
 export type FinalScore = { ft: Goals; ht: Goals | null };
 /** Placar do ponto de vista da aposta: team1/team2 como o evento foi escrito. */
-export type BetScore = { ft: [number, number]; ht: [number, number] | null; stats?: { team1: TeamStats; team2: TeamStats } | null; extraTime?: boolean };
+export type BetScore = { ft: [number, number]; ht: [number, number] | null; stats?: { team1: TeamStats; team2: TeamStats } | null; extraTime?: boolean;
+  /** Escalação com a estatística de cada jogador (ESPN), para as apostas de jogador. */
+  players?: Lineups | null };
 /** Estatísticas de um time no jogo. cards = amarelos; red = vermelhos. */
 export type TeamStats = Partial<Record<StatKey | 'red', number | null>>;
 
@@ -58,6 +61,10 @@ export function marketOutcome(market: Market, score: BetScore): Outcome | null {
     case 'btts': return full((a > 0 && b > 0) === market.yes);
     case 'score': return full(a === market.team1 && b === market.team2);
     case 'ah': { const [x, y] = mine(market.pick); return asian(l => x - y + l, market.line); }
+    case 'player': {
+      const r = settlePlayer(market, score.players, Boolean(score.extraTime));
+      return r.ok ? { win: r.outcome === 'win' ? 1 : 0, push: r.outcome === 'push' ? 1 : 0, lose: r.outcome === 'loss' ? 1 : 0 } : null;
+    }
     case 'total': {
       const goals = market.team === null ? a + b : market.team === 'team1' ? a : b;
       return asian(l => market.dir === 'over' ? goals - l : l - goals, market.line);
@@ -134,6 +141,10 @@ export function settleFromScore(bet: Bet, score: BetScore): Settlement {
       if (score.extraTime) return { ok: false, reason: `Teve prorrogação, e a fonte soma os ${what} dela junto.` };
       if (mk.stat === 'cards' && ((score.stats.team1.red ?? 0) + (score.stats.team2.red ?? 0)) > 0)
         return { ok: false, reason: 'Teve cartão vermelho: confira como a casa conta os cartões.' };
+    }
+    if (mk.kind === 'player') {
+      const r = settlePlayer(mk, score.players, Boolean(score.extraTime));
+      if (!r.ok) return { ok: false, reason: r.reason };
     }
     const o = marketOutcome(mk, score);
     if (!o) return { ok: false, reason: 'A fonte não trouxe o placar do 1º tempo.' };

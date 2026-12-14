@@ -12,7 +12,15 @@ export type LiveEntry = {
   swapped: boolean;
   kickoff: string | null;
 };
-export type LiveState = { entries: LiveEntry[]; checkedAt: number | null; error: string | null };
+export type LiveState = {
+  entries: LiveEntry[]; checkedAt: number | null; error: string | null;
+  /** Pendentes de agora que não dá para acompanhar sozinho, com o motivo. */
+  skipped?: { bet: Bet; reason: string }[];
+  /** Aviso geral: conferência ou ESPN desligada. */
+  notice?: string | null;
+  /** A conferência já leu as pendentes pelo menos uma vez. */
+  ready?: boolean;
+};
 
 let state: LiveState = { entries: [], checkedAt: null, error: null };
 const listeners = new Set<() => void>();

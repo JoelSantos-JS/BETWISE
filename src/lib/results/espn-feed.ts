@@ -1,4 +1,5 @@
 import { fromEspn, type Fixture } from './fixtures';
+import { fromEspnRosters, type Lineups } from './player-market';
 
 // ESPN: os scoreboards públicos (sem chave) trazem placar, minuto e estatística de cada jogo.
 // Não é uma API oficial: pode mudar sem aviso. Por isso o app guarda a última resposta e cai para as outras fontes.
@@ -53,4 +54,26 @@ export async function espnDay(day: string, sport: 'football' | 'basketball', ask
     return t >= start.getTime() && t < end.getTime() && !seen.has(f.id) && !!seen.add(f.id);
   });
   return { fixtures, partial: failed > 0 };
+}
+
+const playersCache = new Map<string, { at: number; lineups: Lineups | null; final: boolean }>();
+
+/**
+ * Escalação de um jogo de futebol com os números de cada jogador (summary da ESPN).
+ * final = o jogo já acabou (guarda por mais tempo). null quando a ESPN ainda não tem a escalação.
+ * Lança erro quando a ESPN não responde.
+ */
+export async function espnPlayers(league: string, eventId: string, final = false): Promise<Lineups | null> {
+  if (!ESPN_SOCCER_LEAGUES.includes(league) || !/^\d{3,12}$/.test(eventId)) return null;
+  const key = `${league}:${eventId}`;
+  const hit = playersCache.get(key);
+  if (hit && Date.now() - hit.at < (hit.final && hit.lineups ? 6 * 3_600_000 : ESPN_TTL_LIVE)) return hit.lineups;
+  const res = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${league}/summary?event=${eventId}`,
+    { cache: 'no-store', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+  if (res.status === 400 || res.status === 404) return null;
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const lineups = fromEspnRosters(await res.json());
+  playersCache.set(key, { at: Date.now(), lineups, final });
+  if (playersCache.size > 300) playersCache.delete(playersCache.keys().next().value!);
+  return lineups;
 }

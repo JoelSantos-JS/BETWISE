@@ -8,7 +8,9 @@ import { useToast } from '@/hooks/use-toast';
 import { db } from '@/lib/firebase';
 import type { Bet } from '@/lib/types';
 import { matchFixture, espnLeagueOf, type FeedId, type Fixture } from '@/lib/results/fixtures';
-import { applyFixtures, applySerp, betTerms, brDay, planCheck, typedKickoff, type Sources, markPush } from '@/lib/results/auto-check';
+import { applyFixtures, applySerp, betTerms, brDay, espnEventOf, needsPlayers, planCheck, withLineups, type Sources, markPush } from '@/lib/results/auto-check';
+import { boardPlan, LIVE_AFTER } from '@/lib/results/board';
+import type { Lineups } from '@/lib/results/player-market';
 import { publishLive, type LiveEntry } from '@/lib/results/live-store';
 import { sportKind, type SportKind } from '@/lib/results/settle';
 import { BET_SAVED_EVENT, BETS_CHANGED_EVENT, RESULTS_SETTINGS_EVENT, readResultsSettings, withoutUndefined, type ResultsSettings } from '@/lib/results/settings';
@@ -20,8 +22,9 @@ const DAY_CACHE = 10 * MIN;
 const DAYS_PER_RUN = 6; // football-data grátis: 10 consultas por minuto.
 const SERP_PER_RUN = 5; // SerpApi grátis: 250 buscas por mês.
 const LIVE_EVERY = 60_000; // placar ao vivo: a cada minuto com jogo rolando
-const LIVE_BEFORE = 20 * MIN, LIVE_AFTER = 4 * 60 * MIN; // janela do jogo que vale buscar ao vivo
-const BOARD_AHEAD = 24 * 60 * MIN; // jogos que aparecem no painel como "aguardando"
+const LIVE_BEFORE = 20 * MIN; // começa a buscar o placar 20 min antes do jogo
+/** A data vem do Firestore como Timestamp: vira Date, senão o dia do jogo sai inválido e a rodada inteira falha. */
+const asBet = (id: string, data: any): Bet => ({ ...data, id, date: data?.date?.toDate?.() ?? new Date(data?.date) }) as Bet;
 const money = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 /**
@@ -78,6 +81,15 @@ export function AutoSettleRunner() {
       return fixtures;
     };
 
+    // Escalação com os números de cada jogador (apostas de jogador no futebol).
+    const lineupsOf = async (league: string, event: string, final: boolean): Promise<Lineups | null> => {
+      const res = await fetch('/api/resultados', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'espn', players: { league, event, final } }) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error ?? 'Falha na ESPN');
+      return body?.lineups ?? null;
+    };
+
     // Painel ao vivo: placar e estatística das pendentes com jogo agora. Só lê; não grava nada.
     const live = async (): Promise<void> => {
       if (liveBusy) { liveAgain = true; return; }
@@ -92,24 +104,23 @@ export function AutoSettleRunner() {
     const livePass = async () => {
       const settings = liveSettings;
       const now = Date.now();
-      const board = pending.map(bet => {
-        const c = bet.autoCheck && bet.autoCheck.terms === betTerms(bet) ? bet.autoCheck : null;
-        const kickoff = c?.kickoff ?? typedKickoff(bet)?.toISOString() ?? null;
-        return { bet, c, kickoff, at: kickoff ? new Date(kickoff).getTime() : NaN };
-      }).filter(x => Number.isFinite(x.at) && x.at - now < BOARD_AHEAD && now - x.at < LIVE_AFTER && x.c?.state !== 'manual')
-        .sort((a, b) => a.at - b.at);
+      const plan = boardPlan(pending, now);
+      const board = plan.rows;
       const previous = lastLive;
       const entries: LiveEntry[] = [];
       let anyLive = false, finished = false, error: string | null = null;
+      const notice = !settings ? null : !settings.enabled
+        ? 'A conferência automática está desligada: o placar e o fechamento sozinho só rodam com ela ligada em Configurações.'
+        : !settings.espn ? 'A ESPN está desligada em Configurações: sem placar ao vivo.' : null;
       if (settings?.enabled && settings.espn && document.visibilityState !== 'hidden') {
         const keyOf = (x: (typeof board)[number]) => {
           const sport = sportKind(x.bet.sport) ?? 'football';
-          const league = x.c?.provider === 'espn' ? espnLeagueOf(x.c.fixtureId) : null;
+          const league = x.check?.provider === 'espn' ? espnLeagueOf(x.check.fixtureId) : null;
           return { key: `${sport}|${brDay(new Date(x.at))}|${league ?? '*'}`, sport, league, day: brDay(new Date(x.at)) };
         };
         const jobs = new Map<string, ReturnType<typeof keyOf>>();
         for (const x of board) {
-          if (x.at - now > LIVE_BEFORE || x.c?.missed?.includes('espn')) continue;
+          if (!Number.isFinite(x.at) || x.at - now > LIVE_BEFORE || x.check?.missed?.includes('espn')) continue;
           const k = keyOf(x);
           jobs.set(k.key, k);
         }
@@ -118,19 +129,29 @@ export function AutoSettleRunner() {
           try { got.set(key, await fixturesOf(settings, 'espn', j.day, j.league, true, j.sport)); }
           catch { error = 'A ESPN não respondeu agora; tento de novo em um minuto.'; }
         }
+        const lineups = new Map<string, Promise<Lineups | null>>();
         for (const x of board) {
-          const list = got.get(keyOf(x).key) ?? [];
-          const byId = x.c?.fixtureId ? list.find(f => f.id === x.c!.fixtureId) : undefined;
-          const m = byId ? { fixture: byId, swapped: Boolean(x.c?.swapped) } : list.length ? matchFixture(x.bet.event, list, new Date(x.at)) : null;
-          if (m?.fixture.status === 'live') anyLive = true;
-          if (m?.fixture.status === 'finished') finished = true;
-          entries.push({ bet: x.bet, fixture: m?.fixture ?? previous.get(x.bet.id)?.fixture ?? null, swapped: m?.swapped ?? false, kickoff: m?.fixture.kickoff ?? x.kickoff });
+          const list = Number.isFinite(x.at) ? got.get(keyOf(x).key) ?? [] : [];
+          const byId = x.check?.fixtureId ? list.find(f => f.id === x.check!.fixtureId) : undefined;
+          const m = byId ? { fixture: byId, swapped: Boolean(x.check?.swapped) } : list.length ? matchFixture(x.bet.event, list, new Date(x.at)) : null;
+          let fixture = m?.fixture ?? null;
+          // Aposta de jogador: escalação com os números de cada um, enquanto o jogo rola.
+          const id = espnEventOf(fixture?.id);
+          if (fixture && id && fixture.status !== 'scheduled' && needsPlayers(x.bet)) {
+            const k = `${id.league}:${id.event}`;
+            if (!lineups.has(k)) lineups.set(k, lineupsOf(id.league, id.event, fixture.status === 'finished').catch(() => null));
+            const lu = await lineups.get(k)!;
+            fixture = { ...fixture, players: lu ?? previous.get(x.bet.id)?.fixture?.players ?? null };
+          }
+          if (fixture?.status === 'live') anyLive = true;
+          if (fixture?.status === 'finished') finished = true;
+          entries.push({ bet: x.bet, fixture: fixture ?? previous.get(x.bet.id)?.fixture ?? null, swapped: m?.swapped ?? false, kickoff: fixture?.kickoff ?? x.kickoff });
         }
-      } else if (settings?.enabled) {
+      } else {
         entries.push(...board.map(x => ({ bet: x.bet, fixture: null, swapped: false, kickoff: x.kickoff })));
       }
       lastLive = new Map(entries.map(e => [e.bet.id, e]));
-      publishLive({ entries, checkedAt: Date.now(), error });
+      publishLive({ entries, checkedAt: Date.now(), error, skipped: plan.skipped, notice, ready: true });
       // Terminou algum jogo: confere já, em vez de esperar o próximo horário.
       if (finished && Date.now() - lastForced > 5 * MIN) { lastForced = Date.now(); schedule(0); }
       const soon = board.some(x => Math.abs(x.at - now) < LIVE_BEFORE || (x.at < now && now - x.at < LIVE_AFTER));
@@ -143,9 +164,9 @@ export function AutoSettleRunner() {
       let sleep = MAX_SLEEP;
       try {
         const settings = readResultsSettings((await getDoc(doc(db, 'users', uid, 'settings', 'results'))).data());
-        const wasOff = !liveSettings?.enabled;
+        const flipped = !liveSettings || liveSettings.enabled !== settings.enabled || liveSettings.espn !== settings.espn;
         liveSettings = settings;
-        if (wasOff && settings.enabled) void live();
+        if (flipped) void live();
         if (!settings.enabled || !(locked = takeLock())) return;
         const snap = await getDocs(query(collection(db, 'users', uid, 'bets'), where('status', '==', 'pending')));
         const now = new Date();
@@ -155,7 +176,7 @@ export function AutoSettleRunner() {
         const work: { bet: Bet; days: string[]; provider: FeedId; league?: string | null; sport: SportKind }[] = [];
         const serpWork: { bet: Bet; query: string; sport: SportKind }[] = [];
         for (const row of snap.docs) {
-          const bet = { ...row.data(), id: row.id } as Bet;
+          const bet = asBet(row.id, row.data());
           const plan = planCheck(bet, now, sources);
           if (plan.action === 'wait') sleep = Math.min(sleep, plan.at.getTime() - now.getTime());
           else if (plan.action === 'lookup') work.push({ bet, days: plan.days, provider: plan.provider, sport: sportKind(bet.sport) ?? 'football' });
@@ -184,11 +205,13 @@ export function AutoSettleRunner() {
         for (const w of work) {
           const { bet, days: needed } = w;
           if (!alive || needed.some(d => !loaded.has(slot(w, d)))) continue;
-          const update = applyFixtures(bet, needed.flatMap(d => loaded.get(slot(w, d))!), new Date(), w.provider);
+          const list = await withLineups(bet, needed.flatMap(d => loaded.get(slot(w, d))!), w.provider, (league, event) => lineupsOf(league, event, true));
+          if (!list) { sleep = Math.min(sleep, 2 * MIN); continue; }
+          const update = applyFixtures(bet, list, new Date(), w.provider);
           // Confere de novo antes de gravar: a aposta pode ter mudado enquanto buscávamos.
           const ref = doc(db, 'users', uid, 'bets', bet.id);
           const fresh = await getDoc(ref);
-          const current = fresh.exists() ? { ...fresh.data(), id: fresh.id } as Bet : null;
+          const current = fresh.exists() ? asBet(fresh.id, fresh.data()) : null;
           if (!current || current.status !== 'pending' || betTerms(current) !== betTerms(bet)) continue;
           await setDoc(ref, withoutUndefined(markPush(current.autoCheck, update)), { merge: true });
           changed = true;
@@ -208,7 +231,7 @@ export function AutoSettleRunner() {
           const claimed = await runTransaction(db, async tx => {
             const snap = await tx.get(ref);
             if (!snap.exists()) return null;
-            const bet = { ...snap.data(), id: snap.id } as Bet;
+            const bet = asBet(snap.id, snap.data());
             if (planCheck(bet, new Date(), sources).action !== 'serp') return null;
             const prior = bet.autoCheck && bet.autoCheck.terms === betTerms(bet) ? bet.autoCheck : null;
             const autoCheck = { ...(prior ?? {}), state: prior?.state ?? 'waiting', terms: betTerms(bet), provider: 'serpapi' as const,
@@ -229,7 +252,7 @@ export function AutoSettleRunner() {
           }
           const update = applySerp(claimed, Array.isArray(body?.fixtures) ? body.fixtures : [], new Date());
           const fresh = await getDoc(ref);
-          const current = fresh.exists() ? { ...fresh.data(), id: fresh.id } as Bet : null;
+          const current = fresh.exists() ? asBet(fresh.id, fresh.data()) : null;
           if (!current || current.status !== 'pending' || betTerms(current) !== betTerms(claimed)) continue;
           await setDoc(ref, withoutUndefined(markPush(current.autoCheck, update)), { merge: true });
           changed = true;
@@ -262,7 +285,7 @@ export function AutoSettleRunner() {
     timer = window.setTimeout(() => void run(), 3_000);
     // Lista das pendentes sempre atual para o painel ao vivo (só lê o que muda).
     const stopPending = onSnapshot(query(collection(db, 'users', uid, 'bets'), where('status', '==', 'pending')), snap => {
-      pending = snap.docs.map(d => ({ ...d.data(), id: d.id }) as Bet);
+      pending = snap.docs.map(d => asBet(d.id, d.data()));
       if (liveSettings) void live();
     }, () => undefined);
     return () => {

@@ -1,5 +1,6 @@
 import { nameTokens, plain, splitEvent } from './market';
 import type { BetScore, TeamStats } from './settle';
+import type { Lineups } from './player-market';
 
 export type ProviderId = 'espn' | 'football-data' | 'api-football' | 'serpapi';
 /** Fontes com chave que trazem todos os jogos de um dia. */
@@ -23,6 +24,8 @@ export type Fixture = {
   logos?: { home: string | null; away: string | null } | null;
   /** Placar parcial enquanto o jogo está rolando. */
   live?: { home: number; away: number } | null;
+  /** Escalação com números de cada jogador (ESPN), buscada só para apostas de jogador. */
+  players?: Lineups | null;
 };
 
 const ALIASES: Record<string, string> = {
@@ -81,7 +84,7 @@ export function betScore(f: Fixture, swapped: boolean): BetScore | null {
   if (!f.ft) return null;
   const pair = (g: { home: number; away: number }): [number, number] => swapped ? [g.away, g.home] : [g.home, g.away];
   const stats = f.stats ? (swapped ? { team1: f.stats.away, team2: f.stats.home } : { team1: f.stats.home, team2: f.stats.away }) : null;
-  return { ft: pair(f.ft), ht: f.ht ? pair(f.ht) : null, stats, extraTime: Boolean(f.extraTime) };
+  return { ft: pair(f.ft), ht: f.ht ? pair(f.ht) : null, stats, extraTime: Boolean(f.extraTime), ...(f.players !== undefined ? { players: f.players } : {}) };
 }
 
 // ---- Normalização das fontes (servidor) ----

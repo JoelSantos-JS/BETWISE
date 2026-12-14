@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { espnDay } from '@/lib/results/espn-feed';
+import { espnDay, espnPlayers } from '@/lib/results/espn-feed';
 import { fromApiFootball, fromFootballData, fromSerpApi, type DailyProviderId, type Fixture } from '@/lib/results/fixtures';
 
 // Busca os jogos de um dia (horário de Brasília) na fonte escolhida.
@@ -46,6 +46,12 @@ class HttpError extends Error {
 
 /** Jogos de um dia de Brasília (ou só das ligas pedidas, para o placar ao vivo). */
 async function espn(body: any) {
+  // Escalação com os números de cada jogador de um jogo (apostas de jogador).
+  if (body?.players && typeof body.players === 'object') {
+    const league = String(body.players.league ?? ''), event = String(body.players.event ?? '');
+    try { return Response.json({ lineups: await espnPlayers(league, event, body.players.final === true) }); }
+    catch { return Response.json({ error: 'Não consegui consultar a ESPN agora.' }, { status: 502 }); }
+  }
   const day = String(body?.day ?? '');
   if (!DAY.test(day)) return Response.json({ error: 'Data inválida.' }, { status: 400 });
   const sport = body?.sport === 'basketball' ? 'basketball' : 'football';

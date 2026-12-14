@@ -3,8 +3,8 @@
 // grava o resultado e manda o aviso. Também avisa o que o app aberto já conferiu.
 import type { DocumentSnapshot, Firestore } from 'firebase-admin/firestore';
 import type { Bet } from '../types';
-import { applyFixtures, betTerms, GAME_LENGTH, planCheck, typedKickoff, type AutoCheck } from '../results/auto-check';
-import { espnDay } from '../results/espn-feed';
+import { applyFixtures, betTerms, GAME_LENGTH, planCheck, typedKickoff, withLineups, type AutoCheck } from '../results/auto-check';
+import { espnDay, espnPlayers } from '../results/espn-feed';
 import type { Fixture } from '../results/fixtures';
 import { readResultsSettings } from '../results/settings';
 import { sportKind } from '../results/settle';
@@ -135,7 +135,9 @@ async function checkUser(db: Firestore, uid: string, now: Date, report: CheckRep
     } else continue;
     const loaded = await Promise.all(days.map(day => feed(day, sport, sport === 'football' ? league : null)));
     if (loaded.some(x => x === null)) continue;
-    const update = applyFixtures(bet, loaded.flat() as Fixture[], now, 'espn');
+    const list = await withLineups(bet, loaded.flat() as Fixture[], 'espn', (league, event) => espnPlayers(league, event, true));
+    if (!list) continue;
+    const update = applyFixtures(bet, list, now, 'espn');
     const before = bet.autoCheck?.terms === betTerms(bet) ? bet.autoCheck?.state : null;
     const wrote = await writeBet(db, d.ref, bet, { ...update, pushPending: false });
     if (!wrote) continue;

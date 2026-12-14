@@ -2,6 +2,8 @@
 // e devolve uma forma que dá para conferir com o placar. Quando o texto não é
 // claro o bastante, devolve null: a aposta fica para conferência manual.
 
+import { parsePlayerMarket, type PlayerMarket } from './player-market';
+
 export type TeamRef = 'team1' | 'team2';
 export type Period = 'ft' | 'ht' | '2h';
 export type Market =
@@ -12,7 +14,9 @@ export type Market =
   | { kind: 'btts'; yes: boolean; period: Period }
   | { kind: 'score'; team1: number; team2: number; period: Period }
   /** Total de escanteios, cartões, faltas ou chutes do jogo (ou de um time), em 90 minutos. */
-  | { kind: 'stat'; stat: StatKey; dir: 'over' | 'under'; line: number; team: TeamRef | null; period: Period };
+  | { kind: 'stat'; stat: StatKey; dir: 'over' | 'under'; line: number; team: TeamRef | null; period: Period }
+  /** Aposta de jogador (gols, chutes, cartões...), contada na escalação da ESPN. */
+  | PlayerMarket;
 
 export type StatKey = 'corners' | 'cards' | 'fouls' | 'shots' | 'shotsOnTarget';
 export const STAT_LABEL: Record<StatKey, { one: string; many: string }> = {
@@ -80,7 +84,10 @@ export function parseMarket(raw: string, event: string): ParsedMarket | null {
   if (!teams) return null;
   const [team1, team2] = teams;
   let t = plain(raw);
-  if (!t || UNSUPPORTED.test(t)) return null;
+  if (!t) return null;
+  const player = parsePlayerMarket(raw, event);
+  if (player) return { market: player, lay: false };
+  if (UNSUPPORTED.test(t)) return null;
   const lay = /\blay\b|\(contra\)|\bcontra\b/.test(t);
   t = t.replace(/\blay\b|\(contra\)|\bcontra\b|\bback\b|\(a favor\)/g, ' ').replace(/\s+/g, ' ').trim();
   const period = periodOf(t);

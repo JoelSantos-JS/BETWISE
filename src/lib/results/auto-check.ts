@@ -3,7 +3,8 @@ import type { LegCheck } from './settle';
 import type { DailyProviderId, FeedId, Fixture, ProviderId } from './fixtures';
 import { betScore, matchFixture } from './fixtures';
 import { settleFromScore, sportKind, type SportKind } from './settle';
-import { splitEvent } from './market';
+import { parseMarket, splitEvent } from './market';
+import type { Lineups } from './player-market';
 
 export type AutoCheckState = 'waiting' | 'scheduled' | 'not_found' | 'manual' | 'postponed' | 'settled';
 export type AutoCheck = {
@@ -139,13 +140,47 @@ export function markPush<T extends CheckUpdate>(previous: AutoCheck | null | und
 const scoreText = (s: NonNullable<ReturnType<typeof betScore>>) =>
   `${s.ft[0]} x ${s.ft[1]}` + (s.ht ? ` (1º tempo ${s.ht[0]} x ${s.ht[1]})` : '');
 
+/** A aposta tem perna de jogador (gols, chutes, cartões do jogador): precisa da escalação da ESPN. */
+export function needsPlayers(bet: Pick<Bet, 'type' | 'betType' | 'subBets' | 'event'>) {
+  const texts = bet.type === 'single' ? [bet.betType ?? ''] : (bet.subBets ?? []).map(l => l.betType ?? '');
+  return texts.some(t => parseMarket(t, bet.event)?.market.kind === 'player');
+}
+
+/** O jogo da aposta numa lista: o já achado antes (pelo id) ou o que bate com o evento. */
+export function fixtureFor(bet: Bet, fixtures: Fixture[], provider: ProviderId): { fixture: Fixture; swapped: boolean } | null {
+  const prior = bet.autoCheck && bet.autoCheck.terms === betTerms(bet) ? bet.autoCheck : null;
+  const known = prior?.fixtureId ? fixtures.find(f => f.id === prior.fixtureId && f.provider === provider) : undefined;
+  return known ? { fixture: known, swapped: Boolean(prior?.swapped) } : matchFixture(bet.event, fixtures, typedKickoff(bet) ?? undefined);
+}
+
+/** Id do jogo na ESPN ("espn:eng.1:401879209" → liga e evento). */
+export const espnEventOf = (id?: string | null) => {
+  const m = /^espn:([^:]+):(\d+)$/.exec(id ?? '');
+  return m ? { league: m[1], event: m[2] } : null;
+};
+
+/**
+ * Aposta de jogador com o jogo já encerrado na ESPN: junta a escalação com os números de cada jogador.
+ * Devolve a lista como veio quando não precisa; null quando a busca da escalação falhou (tenta de novo depois).
+ */
+export async function withLineups(bet: Bet, fixtures: Fixture[], provider: ProviderId,
+  get: (league: string, event: string) => Promise<Lineups | null>): Promise<Fixture[] | null> {
+  if (provider !== 'espn' || !needsPlayers(bet)) return fixtures;
+  const m = fixtureFor(bet, fixtures, provider);
+  const id = espnEventOf(m?.fixture.id);
+  if (!m || !id || m.fixture.status !== 'finished') return fixtures;
+  try {
+    const lineups = await get(id.league, id.event);
+    return fixtures.map(f => f === m.fixture ? { ...f, players: lineups } : f);
+  } catch { return null; }
+}
+
 /** Resultado de uma busca de jogos: devolve o que gravar na aposta. */
 export function applyFixtures(bet: Bet, fixtures: Fixture[], now: Date, provider: ProviderId): CheckUpdate {
   const terms = betTerms(bet);
   const prior = bet.autoCheck && bet.autoCheck.terms === terms ? bet.autoCheck : null;
   const kickoff = typedKickoff(bet) ?? undefined;
-  const known = prior?.fixtureId ? fixtures.find(f => f.id === prior.fixtureId && f.provider === provider) : undefined;
-  const match = known ? { fixture: known, swapped: Boolean(prior?.swapped) } : matchFixture(bet.event, fixtures, kickoff);
+  const match = fixtureFor(bet, fixtures, provider);
   const sport = sportKind(bet.sport) ?? 'football';
   const base = { terms, provider, note: null, missed: prior?.missed ?? null } satisfies Partial<AutoCheck>;
   if (!match && provider === 'espn') {

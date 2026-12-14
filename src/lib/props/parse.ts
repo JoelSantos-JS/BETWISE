@@ -2,6 +2,7 @@
 // "Durant - Over 17.5 Points", "S. Barnes 20+ pontos") e separa jogador, mercado, lado e linha.
 // Quando o texto não é claro, devolve null e a aposta segue como antes.
 import { plain } from '../results/market';
+import { parsePlayerMarket } from '../results/player-market';
 import type { PropDir, PropMarket } from './model';
 
 export type ParsedProp = { player: string; initial: string | null; market: PropMarket; dir: PropDir; line: number; teamAbbr?: string | null };
@@ -107,6 +108,10 @@ export function propCandidate(bet: { type?: string; status?: string; sport?: str
   const parts = parsePropParts(bet.betType);
   if (!parts) return null;
   const basketball = /basquete|basket|nba/.test(sport);
+  // Aposta de jogador do futebol (gols, chutes, cartões...): fica com a conferência do futebol.
+  // Assistências existem nos dois: aí a ligação com a NBA decide (só liga se o jogo da NBA bater).
+  const soccer = basketball ? null : parsePlayerMarket(bet.betType, bet.event ?? '');
+  if (soccer && soccer.stat !== 'assists') return null;
   const picked = bet.propMarket && bet.propMarket in MARKET_SET ? bet.propMarket as PropMarket : null;
   // Sem mercado no texto, só conta como prop quando tem a sigla do time ("(CHI)") ou o esporte é basquete.
   if (!parts.market && !picked && !parts.teamAbbr && !basketball) return null;
