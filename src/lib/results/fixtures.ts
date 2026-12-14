@@ -39,13 +39,28 @@ const ALIASES: Record<string, string> = {
   'benfica': 'sl benfica', 'porto': 'fc porto', 'ajax': 'afc ajax', 'psv': 'psv eindhoven', 'barca': 'barcelona', 'betis': 'real betis',
 };
 
+/** Apelidos da NBA. Valem junto com os do futebol ("Wolves" é Wolverhampton e também Timberwolves). */
+const NBA_ALIASES: Record<string, string> = {
+  'wolves': 'timberwolves', 'twolves': 'timberwolves', 'mavs': 'mavericks', 'cavs': 'cavaliers', 'sixers': 'philadelphia 76ers', '76ers': 'philadelphia 76ers',
+  'blazers': 'trail blazers', 'grizz': 'grizzlies', 'pels': 'pelicans', 'nola': 'pelicans', 'okc': 'thunder', 'dubs': 'warriors',
+  'knicks': 'new york knicks', 'ny knicks': 'new york knicks', 'clips': 'clippers', 'la clippers': 'clippers', 'la lakers': 'lakers',
+};
+
+const teamKey = (name: string) => plain(name).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+
 export function canonicalTeam(name: string) {
-  const key = plain(name).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const key = teamKey(name);
   return ALIASES[key] ?? key;
 }
 
 function similarity(a: string, b: string) {
-  const x = nameTokens(canonicalTeam(a)), y = nameTokens(canonicalTeam(b));
+  const nba = NBA_ALIASES[teamKey(a)];
+  const base = similarityOf(canonicalTeam(a), canonicalTeam(b));
+  return nba ? Math.max(base, similarityOf(nba, canonicalTeam(b))) : base;
+}
+
+function similarityOf(a: string, b: string) {
+  const x = nameTokens(a), y = nameTokens(b);
   if (!x.length || !y.length) return 0;
   if (x.join(' ') === y.join(' ')) return 1;
   const near = (p: string, q: string) => p === q || (Math.min(p.length, q.length) >= 4 && (p.startsWith(q) || q.startsWith(p)));
