@@ -2,7 +2,7 @@
 // Tudo aqui é cálculo puro (sem rede), usado no navegador e na conferência do servidor.
 
 export type NbaStat = 'pts' | 'reb' | 'ast' | 'threes' | 'stl' | 'blk' | 'to';
-export type PropMarket = 'points' | 'rebounds' | 'assists' | 'threes' | 'steals' | 'blocks' | 'turnovers' | 'pra' | 'pr' | 'pa' | 'ra';
+export type PropMarket = 'points' | 'rebounds' | 'assists' | 'threes' | 'steals' | 'blocks' | 'turnovers' | 'pra' | 'pr' | 'pa' | 'ra' | 'dd' | 'td';
 export type PropDir = 'over' | 'under';
 
 export const PROP_MARKETS: Record<PropMarket, { label: string; one: string; many: string; short: string; parts: NbaStat[] }> = {
@@ -17,7 +17,13 @@ export const PROP_MARKETS: Record<PropMarket, { label: string; one: string; many
   pr: { label: 'Pontos + rebotes', one: 'P+R', many: 'P+R', short: 'P+R', parts: ['pts', 'reb'] },
   pa: { label: 'Pontos + assistências', one: 'P+A', many: 'P+A', short: 'P+A', parts: ['pts', 'ast'] },
   ra: { label: 'Rebotes + assistências', one: 'R+A', many: 'R+A', short: 'R+A', parts: ['reb', 'ast'] },
+  // Duplo e triplo-duplo: conta as categorias (pontos, rebotes, assistências, roubos, tocos) com 10 ou mais.
+  // "Sim" é mais de 1,5 (duplo) ou 2,5 (triplo); "Não" é menos.
+  dd: { label: 'Duplo-duplo', one: 'categoria com 10+', many: 'categorias com 10+', short: 'DD', parts: ['pts', 'reb', 'ast', 'stl', 'blk'] },
+  td: { label: 'Triplo-duplo', one: 'categoria com 10+', many: 'categorias com 10+', short: 'TD', parts: ['pts', 'reb', 'ast', 'stl', 'blk'] },
 };
+/** Mercados que contam categorias com 10+ em vez de somar. */
+export const COUNTS_DOUBLES = (m: PropMarket) => m === 'dd' || m === 'td';
 export const isPropMarket = (m: unknown): m is PropMarket => typeof m === 'string' && m in PROP_MARKETS;
 
 export type StatLine = Partial<Record<NbaStat, number>> & { min?: number };
@@ -58,17 +64,23 @@ export type PropResult = {
 export const statValue = (s: StatLine | null | undefined, market: PropMarket): number | null => {
   if (!s) return null;
   let total = 0;
+  const count = COUNTS_DOUBLES(market);
   for (const k of PROP_MARKETS[market].parts) {
     const v = s[k];
-    if (typeof v !== 'number' || !Number.isFinite(v)) return null;
-    total += v;
+    if (typeof v !== 'number' || !Number.isFinite(v)) {
+      // Box score sem roubos/tocos ainda conta pontos, rebotes e assistências no duplo-duplo.
+      if (count && (k === 'stl' || k === 'blk')) continue;
+      return null;
+    }
+    total += count ? (v >= 10 ? 1 : 0) : v;
   }
   return total;
 };
 
 const lineText = (n: number) => new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 }).format(n);
 export const propText = (p: Pick<PlayerProp, 'athleteName' | 'market' | 'dir' | 'line'>) =>
-  `${p.athleteName} · ${p.dir === 'over' ? 'Mais de' : 'Menos de'} ${lineText(p.line)} ${PROP_MARKETS[p.market].many}`;
+  COUNTS_DOUBLES(p.market) ? `${p.athleteName} · ${p.dir === 'over' ? '' : 'Sem '}${p.dir === 'over' ? PROP_MARKETS[p.market].label : PROP_MARKETS[p.market].label.toLowerCase()}`
+    : `${p.athleteName} · ${p.dir === 'over' ? 'Mais de' : 'Menos de'} ${lineText(p.line)} ${PROP_MARKETS[p.market].many}`;
 
 /** Resultado de um valor final contra a linha. */
 export function propOutcome(value: number, dir: PropDir, line: number): 'win' | 'loss' | 'push' {

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { useBets } from '@/context/bet-provider';
 import { db } from '@/lib/firebase';
 import { brDay, brKickoff, shiftBrDay } from '@/lib/results/auto-check';
+import { parseMarket } from '@/lib/results/market';
 import { BETS_CHANGED_EVENT, withoutUndefined } from '@/lib/results/settings';
 import { lineDecided, PROP_MARKETS, propText, settleProp, type BoxScore, type PlayerProp, type PropMarket } from '@/lib/props/model';
 import { propBetUpdate, trackerForBet } from '@/lib/props/settle-bet';
@@ -19,7 +20,7 @@ import { PropForm, type NewProp } from './prop-form';
 import { PropsStrip } from './props-strip';
 
 const MIN = 60_000;
-const PICKS: PropMarket[] = ['points', 'rebounds', 'assists', 'threes', 'pr', 'pa', 'ra', 'pra', 'steals', 'blocks'];
+const PICKS: PropMarket[] = ['points', 'rebounds', 'assists', 'threes', 'pr', 'pa', 'ra', 'pra', 'steals', 'blocks', 'dd', 'td'];
 const eventName = (p: PlayerProp) => p.home ? `${p.teamName} x ${p.opponentName}` : `${p.opponentName} x ${p.teamName}`;
 
 /** Props de jogador da NBA na Operação: cadastro com leitura, progresso ao vivo e conferência pelo box score. */
@@ -89,7 +90,8 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
     const c = propCandidate(b);
     if (c && !c.market) return [{ b, note: 'O texto não diz o mercado. Escolha qual é:', pick: true }];
     if (c && b.propLink?.terms === c.terms) return [{ b, note: b.propLink.note, pick: false }];
-    if (!c && /basquete|basket|nba/i.test(b.sport ?? '') && !parsePropText(b.betType)) return [{ b, note: 'Não reconheci jogador e linha no texto.', pick: false }];
+    // Vencedor, handicap e total do jogo não são de jogador: ficam no Ao vivo.
+    if (!c && /basquete|basket|nba/i.test(b.sport ?? '') && !parsePropText(b.betType) && !parseMarket(b.betType ?? '', b.event ?? '')) return [{ b, note: 'Não reconheci jogador e linha no texto.', pick: false }];
     return [];
   }), [pending]);
 

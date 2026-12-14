@@ -158,6 +158,9 @@ test('lê mercados combinados no formato das casas', () => {
     ['Julius Randle (BKN) mais 30,5 Pts-Reb-Ast', 'julius randle', 'pra', 30.5],
     ['Julius Randle (BKN) mais 20,5 Pts/Reb', 'julius randle', 'pr', 20.5],
     ['Julius Randle (BKN) mais 20,5 Pontos + Rebotes', 'julius randle', 'pr', 20.5],
+    ['Wendell Carter (ORL) mais 7,5 Reb.-Ast', 'wendell carter', 'ra', 7.5],
+    ['Grayson Allen (CHA) mais 11,5 Pts.-Reb.', 'grayson allen', 'pr', 11.5],
+    ['Julius Randle (BKN) mais 30,5 Pts.-Reb.-Ast.', 'julius randle', 'pra', 30.5],
   ];
   for (const [text, player, market, line] of cases) {
     const p = parsePropText(text);
@@ -168,4 +171,31 @@ test('lê mercados combinados no formato das casas', () => {
   }
   // Nome com hífen continua inteiro.
   assert.equal(parsePropText('Shai Gilgeous-Alexander (OKC) mais 30,5 Pontos')?.player, 'shai gilgeous-alexander');
+});
+
+test('duplo e triplo-duplo do jogador; vencedor do jogo não vira prop', async () => {
+  const { parseMarket } = await import('../src/lib/results/market');
+  const { settleProp, statValue } = await import('../src/lib/props/model');
+  const kat = parsePropText('Karl-Anthony Towns (NYK) Para fazer um Duplo Duplo (incluindo Prorrogação)');
+  assert.deepEqual(kat, { player: 'karl-anthony towns', initial: null, market: 'dd', dir: 'over', line: 1.5, teamAbbr: 'NYK' });
+  assert.equal(parsePropText('Nikola Jokic (DEN) Triplo-Duplo')?.market, 'td');
+  assert.equal(parsePropText('Nikola Jokic (DEN) Triplo-Duplo')?.line, 2.5);
+  assert.equal(parsePropText('Nikola Jokic Triple-Double - Não')?.dir, 'under');
+  assert.equal(statValue({ pts: 22, reb: 11, ast: 3, stl: 1, blk: 0 }, 'dd'), 2);
+  assert.equal(statValue({ pts: 22, reb: 9, ast: 3 }, 'dd'), 1);
+  const box = (s: Record<string, number>) => ({ eventId: '1', state: 'post', completed: true, detail: 'Final/OT', period: 5, clock: '0:00', home: { abbr: 'NYK', score: 110 }, away: { abbr: 'HOU', score: 108 }, players: { '7': { min: 40, ...s } } }) as never;
+  const p = { athleteId: '7', market: 'dd' as const, dir: 'over' as const, line: 1.5 };
+  assert.equal(settleProp(p, box({ pts: 24, reb: 12, ast: 2, stl: 0, blk: 1 }), new Date())?.outcome, 'win');
+  assert.equal(settleProp(p, box({ pts: 24, reb: 9, ast: 2, stl: 0, blk: 1 }), new Date())?.outcome, 'loss');
+  const games: [string, string, string][] = [
+    ['Vencedor (incluindo Prorrogação) - Minnesota Timberwolves', 'Utah Jazz vs. Minnesota Timberwolves', 'team2'],
+    ['Vencedor (incluindo Prorrogação) - Dallas Mavericks', 'Dallas Mavericks vs. Milwaukee Bucks', 'team1'],
+    ['Vencedor (incluindo Prorrogação) - Houston Rockets', 'Houston Rockets vs. NY Knicks', 'team1'],
+    ['Detroit Pistons - Vencedor (incluindo Prorrogação)', 'Detroit Pistons vs. Brooklyn Nets', 'team1'],
+  ];
+  for (const [text, event, pick] of games) {
+    assert.equal(propCandidate({ type: 'single', status: 'pending', sport: 'Basquete', betType: text, event, date: new Date() }), null, text);
+    const m = parseMarket(text, event)?.market;
+    assert.ok(m && m.kind === '1x2' && m.pick === pick, text);
+  }
 });

@@ -17,7 +17,12 @@ const STL = /\b(roubos?( de bola)?|roubadas?( de bola)?|steals?|stl)\b/;
 const BLK = /\b(tocos?|bloqueios?|blocks?|blk)\b/;
 const TOV = /\b(turnovers?|perdas? de bola|bolas? perdidas?|erros?)\b/;
 
+const TRIPLE_DOUBLE = /\b(triplo[ -]?duplo|triple[ -]?double)\b/;
+const DOUBLE_DOUBLE = /\b(duplo[ -]?duplo|double[ -]?double)\b/;
+
 function marketOf(t: string): PropMarket | null {
+  if (TRIPLE_DOUBLE.test(t)) return 'td';
+  if (DOUBLE_DOUBLE.test(t)) return 'dd';
   if (/\b(pra|p ?\+ ?r ?\+ ?a|pts ?\+ ?reb ?\+ ?ast)\b/.test(t)) return 'pra';
   if (/\b(p ?\+ ?r|pts ?\+ ?reb)\b/.test(t)) return 'pr';
   if (/\b(p ?\+ ?a|pts ?\+ ?ast)\b/.test(t)) return 'pa';
@@ -39,6 +44,9 @@ function marketOf(t: string): PropMarket | null {
 
 const NUM = '(\\d+(?:\\.\\d+)?)';
 function sideOf(t: string): { dir: PropDir; line: number } | null {
+  // "Para fazer um duplo-duplo": sim é mais de 1,5 categorias com 10+ (2,5 no triplo); "não"/"sem" é menos.
+  const doubles = TRIPLE_DOUBLE.test(t) ? 2.5 : DOUBLE_DOUBLE.test(t) ? 1.5 : null;
+  if (doubles !== null) return { dir: /\b(nao|no|sem|not|without)\b/.test(t) ? 'under' : 'over', line: doubles };
   let m = new RegExp(`\\b(mais de|mais|acima de|acima|over|o|maior que|\\+ de)\\s*[:\\-]?\\s*${NUM}`).exec(t);
   if (m) return { dir: 'over', line: Number(m[2]) };
   m = new RegExp(`\\b(menos de|menos|abaixo de|abaixo|under|u|menor que)\\s*[:\\-]?\\s*${NUM}`).exec(t);
@@ -51,7 +59,8 @@ function sideOf(t: string): { dir: PropDir; line: number } | null {
   return null;
 }
 
-const MARKET_JOIN = /\b(pts|reb|ast|pra|stl|blk|pontos|rebotes|assistencias|points|rebounds|assists)\s*[-/+&]\s*(?=[a-z])/g;
+// "Reb.-Ast", "Pts.-Reb.": a abreviação pode vir com ponto.
+const MARKET_JOIN = /\b(pts|reb|ast|pra|stl|blk|pontos|rebotes|assistencias|points|rebounds|assists)\.?\s*[-/+&]\s*(?=[a-z])/g;
 
 const NOISE = new Set(['mais', 'menos', 'de', 'do', 'da', 'dos', 'das', 'acima', 'abaixo', 'over', 'under', 'o', 'u', 'e', 'and', 'ou', 'or',
   'total', 'totais', 'jogador', 'jogadores', 'player', 'players', 'prop', 'props', 'linha', 'nba', 'basquete', 'pelo', 'menos', 'minimo', 'no', 'at', 'least',
@@ -59,7 +68,8 @@ const NOISE = new Set(['mais', 'menos', 'de', 'do', 'da', 'dos', 'das', 'acima',
   'cestas', 'cesta', 'bolas', 'bola', 'arremessos', 'arremesso', 'lances', 'lance', 'tres', 'triplos', 'triplo', 'threes', 'three', 'pointers', 'pointer', 'pt', 'convertidos', 'marcados',
   'roubos', 'roubo', 'roubadas', 'roubada', 'steals', 'steal', 'stl', 'tocos', 'toco', 'bloqueios', 'bloqueio', 'blocks', 'block', 'blk',
   'turnovers', 'turnover', 'perdas', 'perda', 'perdidas', 'perdida', 'erros', 'erro', 'pra', 'p', 'r', 'a', 'maior', 'menor', 'que', 'more', 'mercado',
-  'aposta', 'simples', 'single', 'live', 'ao', 'vivo', 'jogo', 'partida', 'incluindo', 'prorrogacao', 'ot', 'sim', 'yes']);
+  'aposta', 'simples', 'single', 'live', 'ao', 'vivo', 'jogo', 'partida', 'incluindo', 'prorrogacao', 'ot', 'sim', 'yes',
+  'para', 'fazer', 'um', 'uma', 'duplo', 'duplos', 'double', 'doubles', 'triple', 'to', 'record', 'nao', 'no', 'sem', 'not']);
 
 /** Separa jogador, mercado, lado e linha. null quando falta qualquer um. */
 export function parsePropText(raw: string | null | undefined): ParsedProp | null {
@@ -88,8 +98,8 @@ export function parsePropParts(raw: string | null | undefined): PropParts | null
 }
 
 const NOT_BASKETBALL = /tenis|volei|americano|american|mma|ufc|e-?sports?|beisebol|baseball|hockey|hoquei|handebol|cricket/;
-const MARKET_SET: Record<PropMarket, true> = { points: true, rebounds: true, assists: true, threes: true, steals: true, blocks: true, turnovers: true, pra: true, pr: true, pa: true, ra: true };
-const BASKETBALL_ONLY: PropMarket[] = ['points', 'rebounds', 'threes', 'blocks', 'pra', 'pr', 'pa', 'ra'];
+const MARKET_SET: Record<PropMarket, true> = { points: true, rebounds: true, assists: true, threes: true, steals: true, blocks: true, turnovers: true, pra: true, pr: true, pa: true, ra: true, dd: true, td: true };
+const BASKETBALL_ONLY: PropMarket[] = ['points', 'rebounds', 'threes', 'blocks', 'pra', 'pr', 'pa', 'ra', 'dd', 'td'];
 
 export type PropCandidate = { text: string; event: string; day: string; odds: number | null; strict: boolean; terms: string; market: PropMarket | null };
 
@@ -122,8 +132,8 @@ export function propCandidate(bet: { type?: string; status?: string; sport?: str
   return {
     text: bet.betType, event: bet.event ?? '', day, odds: Number.isFinite(odds) && odds > 1 ? odds : null,
     strict: !basketball && !parts.teamAbbr && !picked && !!parsed.market && !BASKETBALL_ONLY.includes(parsed.market),
-    // v2: leitura de "Pts-Reb" e afins; muda os termos para tentar de novo as que falharam antes.
-    terms: `${bet.betType}|${bet.event ?? ''}|${day}|${parsed.market ?? ''}|v2`, market: parsed.market,
+    // v3: leitura de "Reb.-Ast" e do duplo-duplo; muda os termos para tentar de novo as que falharam antes.
+    terms: `${bet.betType}|${bet.event ?? ''}|${day}|${parsed.market ?? ''}|v3`, market: parsed.market,
   };
 }
 
