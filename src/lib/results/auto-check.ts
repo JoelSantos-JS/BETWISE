@@ -55,7 +55,7 @@ export const shiftBrDay = (day: string, n: number) => {
 
 export function betTerms(bet: Pick<Bet, 'event' | 'type' | 'betType' | 'subBets' | 'tipKickoff'>) {
   const markets = bet.type === 'single' ? [bet.betType ?? ''] : (bet.subBets ?? []).map(l => `${l.betType}|${l.lay ? 'lay' : 'back'}|${l.odds}|${l.stake}`);
-  return JSON.stringify([bet.event.trim(), bet.tipKickoff ?? '', markets]);
+  return JSON.stringify([(bet.event ?? '').trim(), bet.tipKickoff ?? '', markets]);
 }
 
 export const isFootball = (bet: Pick<Bet, 'sport'>) => sportKind(bet.sport) === 'football';
@@ -123,9 +123,36 @@ export function planCheck(bet: Bet, now: Date, sources: Sources = { daily: true,
     return { action: 'result', day: brDay(kickoff), provider: feed, league: own.fixtureId.startsWith('espn:') ? own.fixtureId.split(':')[1] : null };
   }
   const kickoff = typedKickoff(bet);
-  const day = brDay(kickoff ?? new Date(bet.date));
+  const made = new Date(bet.date);
+  // Data de registro inválida e sem horário: não dá para saber o dia (e não pode derrubar a rodada das outras).
+  if (!kickoff && !Number.isFinite(made.getTime())) return { action: 'skip' };
+  const day = brDay(kickoff ?? made);
   // Sem horário informado, o jogo pode ser no dia do registro ou no seguinte.
   return { action: 'lookup', days: kickoff ? [day] : [day, shiftBrDay(day, 1)], provider: feed };
+}
+
+/** Tempo em que vale procurar de novo na ESPN um jogo que ela não achou (sem horário: desde o registro). */
+const ESPN_RETRY_WINDOW = 48 * HOUR;
+
+/**
+ * A ESPN não achou o jogo antes (ou outra fonte ficou com ele): enquanto o jogo pode ser agora, procura de novo pelo nome.
+ * Uma liga que não respondeu na hora não pode deixar a aposta parada para sempre. Devolve os dias, ou null.
+ * Só grava se achar (quem chama não grava a falta de novo).
+ */
+export function espnRetryDays(bet: Bet, now: Date, sources: Sources): string[] | null {
+  const sport = sportKind(bet.sport);
+  if (!sources.espn || bet.status !== 'pending' || !sport || bet.prop) return null;
+  const check = bet.autoCheck && bet.autoCheck.terms === betTerms(bet) ? bet.autoCheck : null;
+  if (!check || check.provider === 'espn' && check.fixtureId) return null;
+  if (check.state === 'manual' || check.state === 'settled' || check.state === 'postponed') return null;
+  const missed = check.missed?.includes('espn') || (check.state === 'not_found' && check.provider === 'espn');
+  if (!missed) return null;
+  const kickoff = typedKickoff(bet) ?? (check.kickoff ? new Date(check.kickoff) : null);
+  if (!kickoff && !Number.isFinite(new Date(bet.date).getTime())) return null;
+  const since = now.getTime() - (kickoff ?? new Date(bet.date)).getTime();
+  if (!(since < ESPN_RETRY_WINDOW) || (kickoff && kickoff.getTime() - now.getTime() > 36 * HOUR)) return null;
+  const day = brDay(kickoff ?? new Date(bet.date));
+  return kickoff ? [day] : [day, shiftBrDay(day, 1)];
 }
 
 export type CheckUpdate = { autoCheck: AutoCheck; tipKickoff?: string } & Partial<Pick<Bet, 'status' | 'realizedProfit' | 'outcomeScenario' | 'bankrollTracked' | 'houseReturns'>>;
@@ -197,7 +224,9 @@ export function applyFixtures(bet: Bet, fixtures: Fixture[], now: Date, provider
       note: 'Jogo não encontrado na fonte. Confira se o evento está como "Time A x Time B" e se a liga é coberta.' } };
   }
   const f = match.fixture;
-  const fixtureInfo = { ...base, fixtureId: f.id, kickoff: f.kickoff, swapped: match.swapped,
+  // A fonte que achou o jogo sai da lista das que não tinham (a ESPN pode achar numa segunda busca).
+  const stillMissed = (prior?.missed ?? []).filter(p => p !== provider);
+  const fixtureInfo = { ...base, missed: stillMissed.length ? stillMissed : null, fixtureId: f.id, kickoff: f.kickoff, swapped: match.swapped,
     fixture: `${f.home} x ${f.away}${f.competition ? ' · ' + f.competition : ''}` };
   const withKickoff = bet.tipKickoff ? {} : { tipKickoff: brKickoff(new Date(f.kickoff)) };
   if (f.status === 'postponed' || f.status === 'cancelled') {
