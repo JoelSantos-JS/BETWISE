@@ -1,16 +1,43 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, Radio } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { useLiveScores, type LiveEntry } from '@/lib/results/live-store';
 import { liveProgress } from '@/lib/results/live-progress';
-import { splitEvent } from '@/lib/results/market';
+import { parseMarket, splitEvent } from '@/lib/results/market';
+import { findPlayer } from '@/lib/results/player-market';
+import type { Bet } from '@/lib/types';
+import type { Fixture } from '@/lib/results/fixtures';
 
 const time = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 const dayTime = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 const short = (name: string) => name.replace(/[^\p{L}\p{N} ]/gu, '').split(' ').filter(Boolean).map(w => w[0]).join('').slice(0, 3).toUpperCase() || name.slice(0, 3).toUpperCase();
+
+/** Imagem redonda (escudo ou foto) que cai para as iniciais quando falta ou não carrega. */
+function Badge({ src, name, className, photo = false }: { src: string | null | undefined; name: string; className?: string; photo?: boolean }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const ok = src && failed !== src;
+  return (
+    <span className={cn('flex items-center justify-center overflow-hidden rounded-full border bg-muted font-bold text-muted-foreground', className)}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {ok ? <img src={src} alt="" loading="lazy" onError={() => setFailed(src)} className={photo ? 'h-full w-full object-cover object-top' : 'h-[72%] w-[72%] object-contain'} />
+        : short(name)}
+    </span>
+  );
+}
+
+/** Jogador da aposta, quando é aposta de jogador e a escalação já chegou. */
+function betPlayer(bet: Bet, f: Fixture | null) {
+  const text = bet.type === 'single' ? bet.betType ?? '' : '';
+  const m = parseMarket(text, bet.event)?.market;
+  if (m?.kind !== 'player') return null;
+  const found = f?.players ? findPlayer(m, f.players) : null;
+  return { name: found && 'player' in found ? found.player.name : m.player, photo: found && 'player' in found ? found.player.photo ?? null : null,
+    side: found && 'player' in found ? found.player.team : null };
+}
 
 function Tile({ entry }: { entry: LiveEntry }) {
   const { bet, fixture: f, swapped } = entry;
@@ -19,18 +46,27 @@ function Tile({ entry }: { entry: LiveEntry }) {
   const live = f?.status === 'live', done = f?.status === 'finished';
   const score = f ? (done ? f.ft : f.live) : null;
   const [a, b] = score ? (swapped ? [score.away, score.home] : [score.home, score.away]) : [null, null];
-  const logo = f?.logos ? (swapped ? f.logos.away : f.logos.home) : null;
+  const logo1 = f?.logos ? (swapped ? f.logos.away : f.logos.home) : null;
+  const logo2 = f?.logos ? (swapped ? f.logos.home : f.logos.away) : null;
+  const player = betPlayer(bet, f);
+  const playerLogo = player?.side && f?.logos ? f.logos[player.side] : null;
   const status = live ? (f?.clock === 'Intervalo' ? 'Intervalo' : 'Em campo') : done ? 'Encerrado · fechando a aposta'
     : f?.status === 'postponed' ? 'Adiado' : entry.kickoff ? 'Aguardando' : 'Procurando o jogo';
   const market = bet.type === 'single' ? bet.betType : (bet.subBets ?? []).map(l => l.betType).filter(Boolean).join(' / ');
   return (
     <li className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-3">
       <div className="flex items-center gap-3">
-        <div className={cn('flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 bg-muted text-xs font-bold',
-          live ? 'border-primary' : 'border-border')}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {logo ? <img src={logo} alt="" className="h-9 w-9 object-contain" loading="lazy" /> : short(teams[0])}
-        </div>
+        {player ? (
+          <div className="relative h-12 w-12 shrink-0">
+            <Badge src={player.photo} name={player.name} photo className={cn('h-12 w-12 border-2 text-xs', live ? 'border-primary' : 'border-border')} />
+            {playerLogo && <Badge src={playerLogo} name="" className="absolute -bottom-1 -right-1 h-6 w-6 bg-card text-[8px]" />}
+          </div>
+        ) : (
+          <div className="relative h-12 w-14 shrink-0" aria-hidden="true">
+            <Badge src={logo1} name={teams[0]} className={cn('absolute left-0 top-0 h-9 w-9 border-2 text-[10px]', live ? 'border-primary' : 'border-border')} />
+            <Badge src={logo2} name={teams[1] || teams[0]} className="absolute bottom-0 right-0 h-9 w-9 border-2 border-card text-[10px]" />
+          </div>
+        )}
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold">{teams[0]}{teams[1] ? ` x ${teams[1]}` : ''}</p>
           <p className="truncate text-xs text-muted-foreground">{market}</p>

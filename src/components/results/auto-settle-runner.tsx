@@ -118,15 +118,16 @@ export function AutoSettleRunner() {
           const league = x.check?.provider === 'espn' ? espnLeagueOf(x.check.fixtureId) : null;
           return { key: `${sport}|${brDay(new Date(x.at))}|${league ?? '*'}`, sport, league, day: brDay(new Date(x.at)) };
         };
-        const jobs = new Map<string, ReturnType<typeof keyOf>>();
+        // Também os jogos mais tarde no dia: trazem o escudo dos times antes de começar (com cache de 2 min).
+        const jobs = new Map<string, ReturnType<typeof keyOf> & { near: boolean }>();
         for (const x of board) {
-          if (!Number.isFinite(x.at) || x.at - now > LIVE_BEFORE || x.check?.missed?.includes('espn')) continue;
-          const k = keyOf(x);
-          jobs.set(k.key, k);
+          if (!Number.isFinite(x.at) || x.check?.missed?.includes('espn')) continue;
+          const k = keyOf(x), near = x.at - now <= LIVE_BEFORE;
+          jobs.set(k.key, { ...k, near: near || Boolean(jobs.get(k.key)?.near) });
         }
         const got = new Map<string, Fixture[]>();
         for (const [key, j] of jobs) {
-          try { got.set(key, await fixturesOf(settings, 'espn', j.day, j.league, true, j.sport)); }
+          try { got.set(key, await fixturesOf(settings, 'espn', j.day, j.league, j.near, j.sport)); }
           catch { error = 'A ESPN não respondeu agora; tento de novo em um minuto.'; }
         }
         const lineups = new Map<string, Promise<Lineups | null>>();
