@@ -19,7 +19,7 @@ import { PropForm, type NewProp } from './prop-form';
 import { PropsStrip } from './props-strip';
 
 const MIN = 60_000;
-const PICKS: PropMarket[] = ['points', 'rebounds', 'assists', 'threes', 'pra', 'steals', 'blocks'];
+const PICKS: PropMarket[] = ['points', 'rebounds', 'assists', 'threes', 'pr', 'pa', 'ra', 'pra', 'steals', 'blocks'];
 const eventName = (p: PlayerProp) => p.home ? `${p.teamName} x ${p.opponentName}` : `${p.opponentName} x ${p.teamName}`;
 
 /** Props de jogador da NBA na Operação: cadastro com leitura, progresso ao vivo e conferência pelo box score. */

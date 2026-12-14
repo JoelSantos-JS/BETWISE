@@ -149,3 +149,23 @@ test('liga as apostas reais de 13/12 com os dados da ESPN', async () => {
     assert.ok(castle.ok && castle.prop.market === 'threes' && castle.prop.eventId === '401910102');
   } finally { globalThis.fetch = real; }
 });
+
+test('lê mercados combinados no formato das casas', () => {
+  const cases: [string, string, string, number][] = [
+    ['Grayson Allen (CHA) mais 11,5 Pts-Reb', 'grayson allen', 'pr', 11.5],
+    ['Grayson Allen (CHA) mais 15,5 Pts-Ast', 'grayson allen', 'pa', 15.5],
+    ['Julius Randle (BKN) menos 9,5 Reb-Ast', 'julius randle', 'ra', 9.5],
+    ['Julius Randle (BKN) mais 30,5 Pts-Reb-Ast', 'julius randle', 'pra', 30.5],
+    ['Julius Randle (BKN) mais 20,5 Pts/Reb', 'julius randle', 'pr', 20.5],
+    ['Julius Randle (BKN) mais 20,5 Pontos + Rebotes', 'julius randle', 'pr', 20.5],
+  ];
+  for (const [text, player, market, line] of cases) {
+    const p = parsePropText(text);
+    assert.ok(p, text);
+    assert.equal(p.player, player, text);
+    assert.equal(p.market, market, text);
+    assert.equal(p.line, line, text);
+  }
+  // Nome com hífen continua inteiro.
+  assert.equal(parsePropText('Shai Gilgeous-Alexander (OKC) mais 30,5 Pontos')?.player, 'shai gilgeous-alexander');
+});

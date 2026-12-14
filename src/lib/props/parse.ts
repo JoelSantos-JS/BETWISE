@@ -50,6 +50,8 @@ function sideOf(t: string): { dir: PropDir; line: number } | null {
   return null;
 }
 
+const MARKET_JOIN = /\b(pts|reb|ast|pra|stl|blk|pontos|rebotes|assistencias|points|rebounds|assists)\s*[-/+&]\s*(?=[a-z])/g;
+
 const NOISE = new Set(['mais', 'menos', 'de', 'do', 'da', 'dos', 'das', 'acima', 'abaixo', 'over', 'under', 'o', 'u', 'e', 'and', 'ou', 'or',
   'total', 'totais', 'jogador', 'jogadores', 'player', 'players', 'prop', 'props', 'linha', 'nba', 'basquete', 'pelo', 'menos', 'minimo', 'no', 'at', 'least',
   'pontos', 'ponto', 'points', 'pts', 'rebotes', 'rebote', 'rebounds', 'rebound', 'reb', 'assistencias', 'assistencia', 'assists', 'assist', 'ast',
@@ -74,7 +76,8 @@ export function parsePropParts(raw: string | null | undefined): PropParts | null
   const t = plain(raw);
   const market = marketOf(t), side = sideOf(t);
   if (!side || !(side.line >= 0) || side.line > 200) return null;
-  const words = t.replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9.'\- ]/g, ' ').replace(/\b\d+(?:\.\d+)?\b/g, ' ').split(/\s+/).map(w => w.replace(/^[.'-]+|[.'-]+$/g, '')).filter(Boolean);
+  // "Pts-Reb", "Pts/Ast", "Reb+Ast": separa as siglas para não virarem parte do nome.
+  const words = t.replace(MARKET_JOIN, '$1 ').replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9.'\- ]/g, ' ').replace(/\b\d+(?:\.\d+)?\b/g, ' ').split(/\s+/).map(w => w.replace(/^[.'-]+|[.'-]+$/g, '')).filter(Boolean);
   const keep = words.filter(w => !NOISE.has(w) && /[a-z]/.test(w));
   // "K. Durant": a inicial ajuda a escolher entre jogadores de mesmo sobrenome.
   const initial = keep.length > 1 && keep[0].length === 1 ? keep[0] : null;
@@ -114,7 +117,8 @@ export function propCandidate(bet: { type?: string; status?: string; sport?: str
   return {
     text: bet.betType, event: bet.event ?? '', day, odds: Number.isFinite(odds) && odds > 1 ? odds : null,
     strict: !basketball && !parts.teamAbbr && !picked && !!parsed.market && !BASKETBALL_ONLY.includes(parsed.market),
-    terms: `${bet.betType}|${bet.event ?? ''}|${day}|${parsed.market ?? ''}`, market: parsed.market,
+    // v2: leitura de "Pts-Reb" e afins; muda os termos para tentar de novo as que falharam antes.
+    terms: `${bet.betType}|${bet.event ?? ''}|${day}|${parsed.market ?? ''}|v2`, market: parsed.market,
   };
 }
 
