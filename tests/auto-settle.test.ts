@@ -213,3 +213,17 @@ test('a partial ESPN answer does not mark the game as missing', async () => {
   const full = updateFor(plan.work[0], [], false, now);
   assert.ok('write' in full && full.write.autoCheck.missed?.includes('espn'));
 });
+
+test('NBA nicknames find the game (Wolves, Mavs) and Wolves still finds Wolverhampton', () => {
+  const nba = (id: string, home: string, hs: string, away: string, as: string): Fixture => ({ id, provider: 'espn', kickoff: '2026-12-15T02:00:00Z',
+    competition: 'NBA', home, away, homeNames: [home, hs], awayNames: [away, as], status: 'scheduled', ft: null, ht: null });
+  const games = [nba('1', 'Utah Jazz', 'Jazz', 'Minnesota Timberwolves', 'Timberwolves'), nba('2', 'Dallas Mavericks', 'Mavericks', 'Milwaukee Bucks', 'Bucks'),
+    nba('3', 'Houston Rockets', 'Rockets', 'New York Knicks', 'Knicks'), nba('4', 'Detroit Pistons', 'Pistons', 'Brooklyn Nets', 'Nets')];
+  assert.equal(matchFixture('Jazz x Wolves', games)?.fixture.id, '1');
+  assert.equal(matchFixture('Mavs x Bucks', games)?.fixture.id, '2');
+  assert.equal(matchFixture('Rockets x Knicks', games)?.fixture.id, '3');
+  assert.equal(matchFixture('Pistons x Nets', games)?.fixture.id, '4');
+  const epl: Fixture = { id: '9', provider: 'espn', kickoff: '2026-12-15T20:00:00Z', competition: 'Premier League', home: 'Wolverhampton Wanderers', away: 'Arsenal',
+    homeNames: ['Wolverhampton Wanderers', 'Wolves'], awayNames: ['Arsenal'], status: 'scheduled', ft: null, ht: null };
+  assert.equal(matchFixture('Wolves x Arsenal', [epl])?.fixture.id, '9');
+});
