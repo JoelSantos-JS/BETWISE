@@ -171,3 +171,45 @@ test('a manual correction stops the automatic check from overwriting it', async 
   assert.equal(manualResolution(settled, { status: 'lost', realizedProfit: -100, outcomeScenario: null }).autoCheck, null);
   assert.equal('autoCheck' in manualResolution({ ...settled, autoCheck: undefined }, { status: 'lost', realizedProfit: -100, outcomeScenario: null }), false);
 });
+
+test('a bet the ESPN missed once is looked up again by name and gets unstuck', async () => {
+  const { applyFixtures, espnRetryDays } = await import('../src/lib/results/auto-check');
+  const { planRun, updateFor } = await import('../src/lib/results/run-plan');
+  const sources = { espn: true, daily: false, serp: false };
+  const bet: Bet = { ...base, id: 'g1', sport: 'Futebol', event: 'Gaziantep FK x Besiktas', type: 'single', betType: 'Resultado Final - Besiktas',
+    stake: 100, odds: 2, date: new Date('2026-12-14T11:00:00-03:00'), tipKickoff: null };
+  const now = new Date('2026-12-14T17:00:00-03:00');
+  // Primeira busca: a liga não respondeu e a aposta ficou marcada como "a ESPN não tem" (preso para sempre antes).
+  const stuck = { ...bet, autoCheck: applyFixtures(bet, [], new Date('2026-12-14T11:05:00-03:00'), 'espn').autoCheck } as Bet;
+  assert.deepEqual(stuck.autoCheck!.missed, ['espn']);
+  assert.deepEqual(espnRetryDays(stuck, now, sources), ['2026-12-14', '2026-12-15']);
+  const broken = { id: 'x', event: 'Sem data', bet: () => { throw new RangeError('Invalid time value'); } };
+  const plan = planRun([broken, { id: 'g1', bet: () => stuck }], now, sources);
+  assert.deepEqual(plan.failed, [{ id: 'x', event: 'Sem data' }]);
+  assert.equal(plan.work.length, 1);
+  assert.equal(plan.work[0].retry, true);
+  const game: Fixture = { id: 'espn:tur.1:401888228', provider: 'espn', kickoff: '2026-12-14T17:00:00Z', competition: 'Süper Lig',
+    home: 'Gaziantep FK', away: 'Besiktas', homeNames: ['Gaziantep FK'], awayNames: ['Besiktas'], status: 'finished',
+    ft: { home: 1, away: 3 }, ht: { home: 0, away: 0 } };
+  // Nova busca sem o jogo: não grava nada.
+  assert.deepEqual(updateFor(plan.work[0], [], false, now), { skip: 'retry-miss' });
+  const done = updateFor(plan.work[0], [game], false, now);
+  assert.ok('write' in done);
+  if (!('write' in done)) return;
+  assert.equal(done.write.status, 'won');
+  assert.equal(done.write.tipKickoff, '2026-12-14T14:00');
+  assert.equal(done.write.autoCheck.missed, null);
+  assert.equal(done.write.autoCheck.score, '1 x 3 (1º tempo 0 x 0)');
+});
+
+test('a partial ESPN answer does not mark the game as missing', async () => {
+  const { planRun, updateFor } = await import('../src/lib/results/run-plan');
+  const bet: Bet = { ...base, id: 'h1', sport: 'Futebol', event: 'Hull x Tottenham', type: 'single', betType: 'Mais de 2.5',
+    stake: 100, odds: 2, date: new Date('2026-12-14T11:00:00-03:00'), tipKickoff: null };
+  const now = new Date('2026-12-14T12:00:00-03:00');
+  const plan = planRun([{ id: 'h1', bet: () => bet }], now, { espn: true, daily: false, serp: false });
+  assert.equal(plan.work[0].retry, undefined);
+  assert.deepEqual(updateFor(plan.work[0], [], true, now), { skip: 'partial' });
+  const full = updateFor(plan.work[0], [], false, now);
+  assert.ok('write' in full && full.write.autoCheck.missed?.includes('espn'));
+});

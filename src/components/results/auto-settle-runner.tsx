@@ -8,7 +8,8 @@ import { useToast } from '@/hooks/use-toast';
 import { db } from '@/lib/firebase';
 import type { Bet } from '@/lib/types';
 import { matchFixture, espnLeagueOf, type FeedId, type Fixture } from '@/lib/results/fixtures';
-import { applyFixtures, applySerp, betTerms, brDay, espnEventOf, needsPlayers, planCheck, withLineups, type Sources, markPush } from '@/lib/results/auto-check';
+import { applySerp, betTerms, brDay, espnEventOf, needsPlayers, planCheck, shiftBrDay, withLineups, type Sources, markPush } from '@/lib/results/auto-check';
+import { planRun, slotOf as slot, updateFor } from '@/lib/results/run-plan';
 import { boardPlan, LIVE_AFTER } from '@/lib/results/board';
 import type { Lineups } from '@/lib/results/player-market';
 import { publishLive, type LiveEntry } from '@/lib/results/live-store';
@@ -41,7 +42,9 @@ export function AutoSettleRunner() {
   useEffect(() => {
     if (!uid) return;
     let alive = true, running = false, locked = false, timer: number | undefined;
-    const days = new Map<string, { at: number; fixtures: Fixture[] }>();
+    const days = new Map<string, { at: number; fixtures: Fixture[]; partial: boolean }>();
+    // Último erro da rodada de conferência (aparece no painel; some quando uma rodada passa inteira).
+    let runError: string | null = null;
     let serpWarned = false;
     let liveTimer: number | undefined, pending: Bet[] = [];
     let liveSettings: ResultsSettings | null = null;
@@ -68,7 +71,7 @@ export function AutoSettleRunner() {
     const fixturesOf = async (settings: ResultsSettings, provider: FeedId, day: string, league?: string | null, fresh = false, sport: SportKind = 'football') => {
       const key = `${provider}:${sport}:${day}:${league ?? '*'}`;
       const hit = days.get(key);
-      if (!fresh && hit && Date.now() - hit.at < (provider === 'espn' ? 2 * MIN : DAY_CACHE)) return hit.fixtures;
+      if (!fresh && hit && Date.now() - hit.at < (provider === 'espn' ? 2 * MIN : DAY_CACHE) && !hit.partial) return hit.fixtures;
       const res = await fetch('/api/resultados', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(provider === 'espn' ? { provider, day, sport, leagues: league && sport === 'football' ? [league] : undefined }
@@ -77,9 +80,12 @@ export function AutoSettleRunner() {
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw Object.assign(new Error(body?.error ?? 'Falha na fonte'), { status: res.status });
       const fixtures = Array.isArray(body?.fixtures) ? body.fixtures as Fixture[] : [];
-      days.set(key, { at: Date.now(), fixtures });
+      days.set(key, { at: Date.now(), fixtures, partial: body?.partial === true });
       return fixtures;
     };
+    /** Alguma liga não respondeu nesta busca: "não achei" não vale como resposta. */
+    const partialOf = (provider: FeedId, day: string, league?: string | null, sport: SportKind = 'football') =>
+      days.get(`${provider}:${sport}:${day}:${league ?? '*'}`)?.partial === true;
 
     // Escalação com os números de cada jogador (apostas de jogador no futebol).
     const lineupsOf = async (league: string, event: string, final: boolean): Promise<Lineups | null> => {
@@ -120,8 +126,20 @@ export function AutoSettleRunner() {
         };
         // Também os jogos mais tarde no dia: trazem o escudo dos times antes de começar (com cache de 2 min).
         const jobs = new Map<string, ReturnType<typeof keyOf> & { near: boolean }>();
+        // Sem horário achado ainda: procura pelo nome no dia do registro e no seguinte, em todas as ligas.
+        const blindKeys = (x: (typeof board)[number]) => {
+          const sport = sportKind(x.bet.sport) ?? 'football';
+          const made = new Date(x.bet.date as unknown as string | Date);
+          if (!Number.isFinite(made.getTime())) return [];
+          const day = brDay(made);
+          return [day, shiftBrDay(day, 1)].map(d => ({ key: `${sport}|${d}|*`, sport, league: null, day: d }));
+        };
         for (const x of board) {
-          if (!Number.isFinite(x.at) || x.check?.missed?.includes('espn')) continue;
+          if (!Number.isFinite(x.at)) {
+            for (const k of blindKeys(x)) jobs.set(k.key, { ...k, near: Boolean(jobs.get(k.key)?.near) });
+            continue;
+          }
+          if (x.check?.missed?.includes('espn')) continue;
           const k = keyOf(x), near = x.at - now <= LIVE_BEFORE;
           jobs.set(k.key, { ...k, near: near || Boolean(jobs.get(k.key)?.near) });
         }
@@ -132,9 +150,10 @@ export function AutoSettleRunner() {
         }
         const lineups = new Map<string, Promise<Lineups | null>>();
         for (const x of board) {
-          const list = Number.isFinite(x.at) ? got.get(keyOf(x).key) ?? [] : [];
+          const list = Number.isFinite(x.at) ? got.get(keyOf(x).key) ?? [] : blindKeys(x).flatMap(k => got.get(k.key) ?? []);
           const byId = x.check?.fixtureId ? list.find(f => f.id === x.check!.fixtureId) : undefined;
-          const m = byId ? { fixture: byId, swapped: Boolean(x.check?.swapped) } : list.length ? matchFixture(x.bet.event, list, new Date(x.at)) : null;
+          const m = byId ? { fixture: byId, swapped: Boolean(x.check?.swapped) }
+            : list.length ? matchFixture(x.bet.event ?? '', list, Number.isFinite(x.at) ? new Date(x.at) : undefined) : null;
           let fixture = m?.fixture ?? null;
           // Aposta de jogador: escalação com os números de cada um, enquanto o jogo rola.
           const id = espnEventOf(fixture?.id);
@@ -152,10 +171,11 @@ export function AutoSettleRunner() {
         entries.push(...board.map(x => ({ bet: x.bet, fixture: null, swapped: false, kickoff: x.kickoff })));
       }
       lastLive = new Map(entries.map(e => [e.bet.id, e]));
-      publishLive({ entries, checkedAt: Date.now(), error, skipped: plan.skipped, notice, ready: true });
+      publishLive({ entries, checkedAt: Date.now(), error: error ?? runError, skipped: plan.skipped, notice, ready: true });
       // Terminou algum jogo: confere já, em vez de esperar o próximo horário.
       if (finished && Date.now() - lastForced > 5 * MIN) { lastForced = Date.now(); schedule(0); }
-      const soon = board.some(x => Math.abs(x.at - now) < LIVE_BEFORE || (x.at < now && now - x.at < LIVE_AFTER));
+      const soon = board.some(x => !Number.isFinite(x.at) || Math.abs(x.at - now) < LIVE_BEFORE || (x.at < now && now - x.at < LIVE_AFTER))
+        || entries.some(e => e.fixture && e.fixture.status !== 'finished' && Math.abs(new Date(e.fixture.kickoff).getTime() - now) < LIVE_BEFORE);
       if (alive && (anyLive || soon)) liveTimer = window.setTimeout(() => void live(), LIVE_EVERY);
     };
 
@@ -174,18 +194,12 @@ export function AutoSettleRunner() {
         // Fonte 1 (do dia) roda com a chave dela, ou com a do servidor se não houver SerpApi.
         const sources: Sources = { espn: settings.espn, daily: Boolean(settings.token) || (!settings.serpToken && !settings.espn),
           serp: Boolean(settings.serpToken), dailyProvider: settings.provider };
-        const work: { bet: Bet; days: string[]; provider: FeedId; league?: string | null; sport: SportKind }[] = [];
-        const serpWork: { bet: Bet; query: string; sport: SportKind }[] = [];
-        for (const row of snap.docs) {
-          const bet = asBet(row.id, row.data());
-          const plan = planCheck(bet, now, sources);
-          if (plan.action === 'wait') sleep = Math.min(sleep, plan.at.getTime() - now.getTime());
-          else if (plan.action === 'lookup') work.push({ bet, days: plan.days, provider: plan.provider, sport: sportKind(bet.sport) ?? 'football' });
-          else if (plan.action === 'result') work.push({ bet, days: [plan.day], provider: plan.provider, league: plan.league, sport: sportKind(bet.sport) ?? 'football' });
-          else if (plan.action === 'serp') serpWork.push({ bet, query: plan.query, sport: plan.sport });
-        }
+        // Uma aposta com dado estranho não pode parar a conferência das outras.
+        const plan = planRun(snap.docs.map(row => ({ id: row.id, event: row.data()?.event, bet: () => asBet(row.id, row.data()) })), now, sources);
+        const { work, serpWork } = plan;
+        if (plan.wakeAt != null) sleep = Math.min(sleep, plan.wakeAt - now.getTime());
+        const errors: string[] = plan.failed.map(f => f.event);
         // Uma consulta por fonte, dia e liga (a ESPN pede só a liga do jogo quando ela já é conhecida).
-        const slot = (w: { provider: FeedId; league?: string | null; sport: SportKind }, day: string) => `${w.provider}|${w.sport}|${day}|${w.league ?? '*'}`;
         const wanted = [...new Map(work.flatMap(w => w.days.map(d => [slot(w, d), { provider: w.provider, day: d, league: w.league ?? null, sport: w.sport }] as const))).entries()];
         const loaded = new Map<string, Fixture[]>();
         let keyed = 0, keyStop = false;
@@ -206,9 +220,13 @@ export function AutoSettleRunner() {
         for (const w of work) {
           const { bet, days: needed } = w;
           if (!alive || needed.some(d => !loaded.has(slot(w, d)))) continue;
+          try {
           const list = await withLineups(bet, needed.flatMap(d => loaded.get(slot(w, d))!), w.provider, (league, event) => lineupsOf(league, event, true));
           if (!list) { sleep = Math.min(sleep, 2 * MIN); continue; }
-          const update = applyFixtures(bet, list, new Date(), w.provider);
+          // Nova busca que não achou: deixa como estava. Liga que não respondeu agora: tenta de novo em 2 min.
+          const decided = updateFor(w, list, needed.some(d => partialOf(w.provider, d, w.league, w.sport)), new Date());
+          if ('skip' in decided) { if (decided.skip === 'partial') sleep = Math.min(sleep, 2 * MIN); continue; }
+          const update = decided.write;
           // Confere de novo antes de gravar: a aposta pode ter mudado enquanto buscávamos.
           const ref = doc(db, 'users', uid, 'bets', bet.id);
           const fresh = await getDoc(ref);
@@ -224,10 +242,16 @@ export function AutoSettleRunner() {
             toastRef.current({ title: `Aposta conferida: ${label}`,
               description: `${bet.event} · ${update.autoCheck.score ?? ''}${profit != null ? ' · ' + money(profit) : ''}` });
           }
+          } catch (e) {
+            console.warn('Falha ao conferir uma aposta.', bet.id, e);
+            errors.push(bet.event || bet.id);
+            sleep = Math.min(sleep, 5 * MIN);
+          }
         }
         // SerpApi: uma busca por aposta, depois do fim do jogo. Reserva a aposta antes para outra aba ou aparelho não buscar junto.
         for (const job of serpWork.slice(0, SERP_PER_RUN)) {
           if (!alive) break;
+          try {
           const ref = doc(db, 'users', uid, 'bets', job.bet.id);
           const claimed = await runTransaction(db, async tx => {
             const snap = await tx.get(ref);
@@ -264,11 +288,19 @@ export function AutoSettleRunner() {
             toastRef.current({ title: `Aposta conferida: ${label}`,
               description: `${claimed.event} · ${update.autoCheck.score ?? ''}${update.realizedProfit != null ? ' · ' + money(update.realizedProfit) : ''}` });
           }
+          } catch (e) {
+            console.warn('Falha na busca da SerpApi.', job.bet.id, e);
+            errors.push(job.bet.event || job.bet.id);
+          }
         }
         if (serpWork.length > SERP_PER_RUN) sleep = Math.min(sleep, 2 * MIN);
         if (changed) window.dispatchEvent(new Event(BETS_CHANGED_EVENT));
+        const nextError = errors.length ? `Não consegui conferir ${errors.length === 1 ? 'a aposta' : 'as apostas'} ${errors.slice(0, 3).join(', ')}; as outras seguem.` : null;
+        if (nextError !== runError) { runError = nextError; void live(); }
       } catch (error) {
         console.warn('Conferência automática falhou nesta rodada.', error);
+        const nextError = `A conferência automática falhou: ${error instanceof Error ? error.message : String(error)}. Tento de novo em 5 min.`;
+        if (nextError !== runError) { runError = nextError; void live(); }
         sleep = Math.min(sleep, 5 * MIN);
       } finally {
         if (locked) dropLock();
