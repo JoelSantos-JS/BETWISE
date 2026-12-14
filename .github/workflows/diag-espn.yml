@@ -19,4 +19,4 @@ jobs:
         with: { node-version: 20, cache: npm }
       - run: npm ci --no-audit --no-fund --ignore-scripts
       - name: Código local contra a ESPN
-        run: npx tsx scripts/diag/espn.ts
+        run: npx tsx scripts/diag/espn.ts && npx tsx scripts/diag/run.ts
