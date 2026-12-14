@@ -1,0 +1,22 @@
+name: Diagnóstico ESPN (temporário)
+on:
+  push:
+    branches: [diag/espn-futebol]
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Produção /api/resultados
+        run: |
+          for body in '{"provider":"espn","day":"2026-12-14","sport":"football"}' '{"provider":"espn","day":"2026-12-15","sport":"football"}' '{"provider":"espn","day":"2026-12-14","sport":"basketball"}' '{"provider":"espn","day":"2026-12-15","sport":"basketball"}'; do
+            echo "== $body"
+            curl -sS -o /tmp/out.json -w "status=%{http_code} time=%{time_total}s size=%{size_download}\n" --max-time 70 -X POST -H 'Content-Type: application/json' -d "$body" https://betwise-pearl.vercel.app/api/resultados || true
+            jq -c '{error, partial, n: (.fixtures|length), sample: [.fixtures[]? | select((.home+" "+.away) | test("Benfica|Hull|Juventus|Espanyol|Gaziantep|Nordsj|Lokomotiv|Ferencv|Jazz|Mavericks|Rockets|Pistons";"i")) | {id, kickoff, status, home, away, ft}]}' /tmp/out.json || head -c 400 /tmp/out.json
+          done
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - name: Código local contra a ESPN
+        run: npx tsx scripts/diag/espn.ts
