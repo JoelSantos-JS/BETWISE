@@ -17,6 +17,7 @@ import { propBetUpdate, trackerForBet } from '../props/settle-bet';
 import { linkPropBet } from '../props/link';
 import { propCandidate, shouldRetryLink } from '../props/parse';
 import { pushToUser } from './push';
+import { storedDate } from '../stored-date';
 
 const MIN = 60_000, HOUR = 60 * MIN;
 /** Aviso velho não vale mais: só limpa a marca. */
@@ -29,7 +30,7 @@ export type CheckReport = { users: number; settled: number; notified: number; er
 
 const toBet = (d: DocumentSnapshot): Bet => {
   const x = d.data() as any;
-  return { ...x, id: d.id, date: x?.date?.toDate?.() ?? new Date(x?.date) } as Bet;
+  return { ...x, id: d.id, date: storedDate(x?.date) } as Bet;
 };
 const age = (d: DocumentSnapshot, now: Date) => now.getTime() - (d.updateTime?.toMillis() ?? 0);
 

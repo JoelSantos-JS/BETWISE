@@ -227,3 +227,14 @@ test('NBA nicknames find the game (Wolves, Mavs) and Wolves still finds Wolverha
     homeNames: ['Wolverhampton Wanderers', 'Wolves'], awayNames: ['Arsenal'], status: 'scheduled', ft: null, ht: null };
   assert.equal(matchFixture('Wolves x Arsenal', [epl])?.fixture.id, '9');
 });
+
+test('reads the stored date of old imported bets', async () => {
+  const { storedDate } = await import('../src/lib/stored-date');
+  assert.equal(storedDate({ seconds: 1765800000, nanoseconds: 0 }).toISOString(), new Date(1765800000 * 1000).toISOString());
+  assert.equal(storedDate({ _seconds: 1765800000 }).getTime(), 1765800000 * 1000);
+  assert.equal(storedDate({ toDate: () => new Date('2026-12-15T10:00:00Z') }).toISOString(), '2026-12-15T10:00:00.000Z');
+  assert.equal(storedDate('15/12/2026').getDate(), 15);
+  assert.equal(storedDate('2026-12-15').getMonth(), 11);
+  assert.ok(Number.isNaN(storedDate({}).getTime()));
+  assert.ok(Number.isNaN(storedDate(undefined).getTime()));
+});

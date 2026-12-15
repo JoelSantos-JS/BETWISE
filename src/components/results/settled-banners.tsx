@@ -9,6 +9,7 @@ import { db } from '@/lib/firebase';
 import type { Bet } from '@/lib/types';
 import { settledCard, type SettledCard } from '@/lib/props/notice';
 import { cn } from '@/lib/utils';
+import { storedDate } from '@/lib/stored-date';
 
 const SHOW_MS = 15_000; // some sozinho depois de 15 s com a tela à vista
 const MAX_CARDS = 3;
@@ -35,7 +36,7 @@ function markSeen(uid: string, id: string) {
   try { localStorage.setItem(keyOf(uid), JSON.stringify(seen)); } catch { /* sem localStorage */ }
 }
 
-const asBet = (id: string, data: any): Bet => ({ ...data, id, date: data?.date?.toDate?.() ?? new Date(data?.date) }) as Bet;
+const asBet = (id: string, data: any): Bet => ({ ...data, id, date: storedDate(data?.date) }) as Bet;
 
 /**
  * Cartões "Deu green!" e "Deu red!" no topo quando o robô fecha uma aposta,

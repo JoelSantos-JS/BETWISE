@@ -15,6 +15,7 @@ import type { Lineups } from '@/lib/results/player-market';
 import { publishLive, type LiveEntry } from '@/lib/results/live-store';
 import { sportKind, type SportKind } from '@/lib/results/settle';
 import { BET_SAVED_EVENT, BETS_CHANGED_EVENT, RESULTS_SETTINGS_EVENT, readResultsSettings, withoutUndefined, type ResultsSettings } from '@/lib/results/settings';
+import { storedDate } from '@/lib/stored-date';
 
 const MIN = 60_000;
 const MAX_SLEEP = 15 * MIN;
@@ -25,7 +26,7 @@ const SERP_PER_RUN = 5; // SerpApi grátis: 250 buscas por mês.
 const LIVE_EVERY = 60_000; // placar ao vivo: a cada minuto com jogo rolando
 const LIVE_BEFORE = 20 * MIN; // começa a buscar o placar 20 min antes do jogo
 /** A data vem do Firestore como Timestamp: vira Date, senão o dia do jogo sai inválido e a rodada inteira falha. */
-const asBet = (id: string, data: any): Bet => ({ ...data, id, date: data?.date?.toDate?.() ?? new Date(data?.date) }) as Bet;
+const asBet = (id: string, data: any): Bet => ({ ...data, id, date: storedDate(data?.date) }) as Bet;
 
 /**
  * Confere sozinho as apostas pendentes de futebol enquanto o app está aberto.

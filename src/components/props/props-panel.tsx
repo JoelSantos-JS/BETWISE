@@ -19,6 +19,7 @@ import { PropCard, type PropRow } from './prop-card';
 import { PropForm, type NewProp } from './prop-form';
 import { PropsStrip } from './props-strip';
 import { visibleProps } from '@/lib/props/visible';
+import { storedDate } from '@/lib/stored-date';
 
 const MIN = 60_000;
 const PICKS: PropMarket[] = ['points', 'rebounds', 'assists', 'threes', 'pr', 'pa', 'ra', 'pra', 'steals', 'blocks', 'dd', 'td'];
@@ -58,7 +59,7 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
   useEffect(() => {
     let alive = true;
     getDocs(query(collection(db, 'users', uid, 'bets'), where('status', '==', 'pending')))
-      .then(s => { if (alive) setPending(s.docs.map(d => ({ ...d.data(), id: d.id, date: d.data().date?.toDate?.() ?? new Date(d.data().date) }) as Bet)); })
+      .then(s => { if (alive) setPending(s.docs.map(d => ({ ...d.data(), id: d.id, date: storedDate(d.data().date) }) as Bet)); })
       .catch(() => { /* sem lista, nada a ligar */ });
     return () => { alive = false; };
   }, [uid, pendingRound]);
@@ -75,7 +76,7 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
         await runTransaction(db, async t => {
           const fresh = await t.get(betRef);
           if (!fresh.exists()) return;
-          const cur = { ...fresh.data(), id: fresh.id, date: fresh.data().date?.toDate?.() ?? new Date() } as Bet;
+          const cur = { ...fresh.data(), id: fresh.id, date: storedDate(fresh.data().date) } as Bet;
           if (propCandidate(cur)?.terms !== c!.terms) return;
           if (r.ok) { const made = trackerForBet(r.prop, cur, trackerRef.id); t.set(trackerRef, withoutUndefined(made.tracker)); t.set(betRef, withoutUndefined(made.bet), { merge: true }); }
           else t.set(betRef, { propLink: { reason: r.reason, note: r.note, terms: c!.terms, at: new Date().toISOString() } }, { merge: true });
@@ -140,7 +141,7 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
         const betSnap = betRef ? await t.get(betRef) : null;
         t.set(ref, { result, pushPending: true }, { merge: true });
         if (betRef && betSnap?.exists() && betSnap.data().status === 'pending') {
-          const bet = { ...betSnap.data(), id: betSnap.id, date: betSnap.data().date?.toDate?.() ?? new Date() } as Bet;
+          const bet = { ...betSnap.data(), id: betSnap.id, date: storedDate(betSnap.data().date) } as Bet;
           t.set(betRef, withoutUndefined({ ...propBetUpdate(bet, r, result), pushPending: false }), { merge: true });
         }
         return true;
