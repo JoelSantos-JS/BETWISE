@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { espnDay, espnPlayers } from '@/lib/results/espn-feed';
 import { fromApiFootball, fromFootballData, fromSerpApi, type DailyProviderId, type Fixture } from '@/lib/results/fixtures';
+import type { SportKind } from '@/lib/results/settle';
 
 // Busca os jogos de um dia (horário de Brasília) na fonte escolhida.
 // A chave vem das configurações do usuário ou do ambiente do servidor.
@@ -54,7 +55,7 @@ async function espn(body: any) {
   }
   const day = String(body?.day ?? '');
   if (!DAY.test(day)) return Response.json({ error: 'Data inválida.' }, { status: 400 });
-  const sport = body?.sport === 'basketball' ? 'basketball' : 'football';
+  const sport = sportParam(body?.sport);
   const leagues = Array.isArray(body?.leagues) ? body.leagues : undefined;
   const result = await espnDay(day, sport, leagues);
   if (!result) return Response.json({ error: 'Não consegui consultar a ESPN agora.' }, { status: 502 });
@@ -62,6 +63,9 @@ async function espn(body: any) {
 }
 
 // SerpApi: uma busca no Google por aposta. O plano grátis tem 250 buscas por mês.
+const SPORTS = ['football', 'basketball', 'american_football', 'hockey', 'baseball'] as const;
+const sportParam = (x: unknown): SportKind => SPORTS.includes(x as SportKind) ? x as SportKind : 'football';
+
 async function serpApi(body: any) {
   const token = (typeof body?.token === 'string' && body.token.trim()) || process.env.SERPAPI_KEY || '';
   if (!token || token.length > 200) return Response.json({ error: 'Configure a chave da SerpApi em Configurações.' }, { status: 400 });
@@ -75,7 +79,7 @@ async function serpApi(body: any) {
         usedThisMonth: data.this_month_usage ?? null, perMonth: data.searches_per_month ?? null });
     }
     const query = typeof body?.query === 'string' ? body.query.trim().slice(0, 120) : '';
-    const sport = body?.sport === 'basketball' ? 'basketball' : 'football';
+    const sport = sportParam(body?.sport);
     if (query.length < 3) return Response.json({ error: 'Evento inválido.' }, { status: 400 });
     const key = `serp:${sport}:${query.toLowerCase()}:${token.slice(-6)}`;
     const hit = cache.get(key);

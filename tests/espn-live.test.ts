@@ -116,3 +116,34 @@ test('shows the progress of the bet line', () => {
   assert.deepEqual(liveProgress(bet('Menos de 7.5 chutes no gol'), live, false), { text: '7 chutes no gol, limite 7', hint: 'sobram 0', ratio: 1, state: 'open' });
   assert.equal(liveProgress(bet('Real Sociedad'), live, false), null);
 });
+
+test('NFL, NHL and MLB: sport names, ESPN games and settlement with overtime', async () => {
+  const { sportKind, settleFromScore } = await import('../src/lib/results/settle');
+  const { GAME_LENGTH } = await import('../src/lib/results/auto-check');
+  assert.equal(sportKind('Futebol Americano'), 'american_football');
+  assert.equal(sportKind('NFL'), 'american_football');
+  assert.equal(sportKind('Futebol'), 'football');
+  assert.equal(sportKind('Hóquei'), 'hockey');
+  assert.equal(sportKind('Beisebol'), 'baseball');
+  assert.equal(sportKind('Tênis'), null);
+  assert.ok(GAME_LENGTH.american_football > GAME_LENGTH.basketball);
+  const usTeam = (id: string, name: string, score: string, lines: number[]) => ({ homeAway: id === '1' ? 'home' : 'away', score,
+    team: { id, displayName: name, shortDisplayName: name.split(' ').pop(), name: name.split(' ').pop(), location: name.split(' ').slice(0, -1).join(' ') },
+    linescores: lines.map(value => ({ value })) });
+  const nfl = { id: '401772900', date: '2026-12-14T01:20Z', competitions: [{ status: { period: 5, type: { name: 'STATUS_FINAL_OT', state: 'post', completed: true } },
+    competitors: [usTeam('1', 'Kansas City Chiefs', '27', [7, 10, 0, 7, 3]), usTeam('2', 'Houston Texans', '24', [3, 7, 7, 7, 0])] }] };
+  const [f] = fromEspn({ leagues: [{ name: 'NFL' }], events: [nfl] }, 'american_football', 'nfl');
+  assert.deepEqual([f.id, f.status, f.ft, f.ht, f.extraTime], ['espn:nfl:401772900', 'finished', { home: 27, away: 24 }, { home: 17, away: 10 }, true]);
+  const bet = (betType: string) => ({ id: 'n', type: 'single', status: 'pending', sport: 'Futebol Americano', event: 'Chiefs x Texans', betType, stake: 100, odds: 1.8, date: new Date() }) as any;
+  const sc = betScore(f, false)!;
+  assert.equal((settleFromScore(bet('Vencedor - Chiefs'), sc) as any).status, 'won');
+  assert.equal((settleFromScore(bet('Texans +3.5'), sc) as any).status, 'won');
+  assert.equal((settleFromScore(bet('Mais de 49.5'), sc) as any).status, 'won');
+  assert.equal(settleFromScore(bet('Resultado Final (tempo regulamentar) - Empate'), sc).ok, false);
+  const nhl = { ...nfl, id: '401802000', competitions: [{ status: { period: 3, type: { name: 'STATUS_FINAL', state: 'post', completed: true } },
+    competitors: [usTeam('1', 'Boston Bruins', '2', [1, 0, 1]), usTeam('2', 'Toronto Maple Leafs', '4', [2, 1, 1])] }] };
+  const [h] = fromEspn({ events: [nhl] }, 'hockey', 'nhl');
+  assert.deepEqual([h.ft, h.ht, h.extraTime], [{ home: 2, away: 4 }, null, false]);
+  const hockeyBet = { ...bet('Vencedor - Maple Leafs'), sport: 'Hóquei', event: 'Bruins x Maple Leafs' };
+  assert.equal((settleFromScore(hockeyBet, betScore(h, false)!) as any).status, 'won');
+});

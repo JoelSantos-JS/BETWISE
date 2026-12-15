@@ -1,4 +1,5 @@
 import { fromEspn, type Fixture } from './fixtures';
+import type { SportKind } from './settle';
 import { fromEspnRosters, type Lineups } from './player-market';
 
 // ESPN: os scoreboards públicos (sem chave) trazem placar, minuto e estatística de cada jogo.
@@ -11,17 +12,29 @@ export const ESPN_SOCCER_LEAGUES: string[] = [
   'den.1', 'nor.1', 'swe.1', 'arg.1', 'mex.1', 'usa.1', 'sau.1', 'jpn.1', 'chn.1', 'col.1', 'chi.1', 'uru.1', 'par.1', 'ecu.1', 'per.1',
   'uefa.champions', 'uefa.europa', 'uefa.europa.conf', 'uefa.nations', 'fifa.world', 'fifa.worldq.conmebol', 'fifa.friendly', 'fifa.cwc',
 ];
+/** Ligas dos esportes americanos na ESPN: slug (vai no id do jogo) e caminho do scoreboard. */
+export const ESPN_US_LEAGUES: Record<Exclude<SportKind, 'football'>, { league: string; path: string; query?: string }[]> = {
+  basketball: [{ league: 'nba', path: 'basketball/nba' }],
+  american_football: [{ league: 'nfl', path: 'football/nfl' }, { league: 'college-football', path: 'football/college-football', query: '&groups=80' }],
+  hockey: [{ league: 'nhl', path: 'hockey/nhl' }],
+  baseball: [{ league: 'mlb', path: 'baseball/mlb' }],
+};
+const US_PATH = new Map(Object.values(ESPN_US_LEAGUES).flat().map(x => [x.league, x]));
+/** Esporte de um id de jogo da ESPN pela liga ("espn:nfl:..." → futebol americano). */
+export const espnSportOfLeague = (league: string): SportKind =>
+  (Object.entries(ESPN_US_LEAGUES).find(([, ls]) => ls.some(l => l.league === league))?.[0] as SportKind | undefined) ?? 'football';
 const ESPN_TTL_LIVE = 45_000, ESPN_TTL = 10 * 60_000;
 const espnCache = new Map<string, { at: number; fixtures: Fixture[]; live: boolean }>();
 const etDay = (d: Date) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York' }).format(d).replaceAll('-', '');
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-async function espnLeague(sport: 'football' | 'basketball', league: string, date: string) {
+async function espnLeague(sport: SportKind, league: string, date: string) {
   const key = `${sport}:${league}:${date}`;
   const hit = espnCache.get(key);
   if (hit && Date.now() - hit.at < (hit.live ? ESPN_TTL_LIVE : ESPN_TTL)) return hit.fixtures;
-  const path = sport === 'basketball' ? 'basketball/nba' : `soccer/${league}`;
-  const res = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${path}/scoreboard?dates=${date}&limit=300`,
+  const us = sport === 'football' ? null : US_PATH.get(league);
+  const path = us ? us.path : `soccer/${league}`;
+  const res = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${path}/scoreboard?dates=${date}&limit=300${us?.query ?? ''}`,
     { cache: 'no-store', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
   if (res.status === 400 || res.status === 404) { espnCache.set(key, { at: Date.now(), fixtures: [], live: false }); return []; }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -33,10 +46,11 @@ async function espnLeague(sport: 'football' | 'basketball', league: string, date
 }
 
 /** Jogos de um dia de Brasília. null quando nenhuma liga respondeu. */
-export async function espnDay(day: string, sport: 'football' | 'basketball', asked?: unknown[]): Promise<{ fixtures: Fixture[]; partial: boolean } | null> {
+export async function espnDay(day: string, sport: SportKind, asked?: unknown[]): Promise<{ fixtures: Fixture[]; partial: boolean } | null> {
   if (!DAY.test(day)) return null;
-  const wanted = (asked ?? []).filter((l): l is string => typeof l === 'string' && ESPN_SOCCER_LEAGUES.includes(l));
-  const leagues = sport === 'basketball' ? ['nba'] : wanted.length ? wanted : ESPN_SOCCER_LEAGUES;
+  const all = sport === 'football' ? ESPN_SOCCER_LEAGUES : ESPN_US_LEAGUES[sport].map(l => l.league);
+  const wanted = (asked ?? []).filter((l): l is string => typeof l === 'string' && all.includes(l));
+  const leagues = wanted.length ? wanted : all;
   const start = new Date(day + 'T00:00:00-03:00'), end = new Date(start.getTime() + 24 * 3_600_000);
   // As datas da ESPN seguem o horário de Nova York: o dia de Brasília pode cair em duas.
   const dates = [...new Set([etDay(start), etDay(new Date(end.getTime() - 1))])];

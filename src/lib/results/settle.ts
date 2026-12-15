@@ -106,18 +106,26 @@ export type Settlement =
   | { ok: true; status: Bet['status']; realizedProfit: number | null; legs: LegCheck[] }
   | { ok: false; reason: string };
 
-export type SportKind = 'football' | 'basketball';
+export type SportKind = 'football' | 'basketball' | 'american_football' | 'hockey' | 'baseball';
+/** Esportes americanos: o placar da ESPN já inclui prorrogação (e shootout no hóquei, entradas extras no beisebol). */
+export const US_SPORTS: SportKind[] = ['basketball', 'american_football', 'hockey', 'baseball'];
 
-/** Futebol e basquete são os esportes que a conferência sabe ler. */
+/** Esportes que a conferência sabe ler: futebol, basquete (NBA), futebol americano (NFL e universitário), hóquei (NHL) e beisebol (MLB). */
 export function sportKind(sport?: string | null): SportKind | null {
   const t = plain(sport ?? '');
-  if (!t || (/futebol|soccer|football/.test(t) && !/americano|american/.test(t))) return 'football';
+  if (/americano|american|nfl|ncaaf|college football/.test(t)) return 'american_football';
+  if (!t || /futebol|soccer|football/.test(t)) return 'football';
   if (/basquete|basket|nba/.test(t)) return 'basketball';
+  if (/hoquei|hockey|nhl/.test(t)) return 'hockey';
+  if (/beisebol|baseball|mlb/.test(t)) return 'baseball';
   return null;
 }
 
+const SPORT_NAME: Record<SportKind, string> = { football: 'futebol', basketball: 'basquete', american_football: 'futebol americano', hockey: 'hóquei', baseball: 'beisebol' };
+
 export function settleFromScore(bet: Bet, score: BetScore): Settlement {
-  const basketball = sportKind(bet.sport) === 'basketball';
+  const kind = sportKind(bet.sport);
+  const usSport = !!kind && US_SPORTS.includes(kind);
   const legs: (LegTerms & { label: string })[] = bet.type === 'single'
     ? [{ stake: bet.stake ?? 0, odds: bet.odds ?? 0, isFreebet: false, lay: null, hasPa: false, betType: bet.betType ?? '', label: bet.betType ?? '' }]
     : (bet.subBets ?? []).map(l => ({ ...l, label: `${l.bookmaker} · ${l.betType}` }));
@@ -129,10 +137,13 @@ export function settleFromScore(bet: Bet, score: BetScore): Settlement {
   for (const leg of legs) {
     const parsed = parseMarket(leg.betType ?? '', bet.event);
     if (!parsed) return { ok: false, reason: `Não sei conferir o mercado "${leg.betType || '—'}".` };
-    // No basquete o placar da fonte já inclui a prorrogação.
-    if (basketball && (/tempo regulamentar|regular time|regulation|3 ?vias|3-way|sem prorroga/.test(plain(leg.betType ?? ''))
+    // Nos esportes americanos o placar da fonte já inclui a prorrogação.
+    if (usSport && (/tempo regulamentar|regular time|regulation|3 ?vias|3-way|sem prorroga|60 min/.test(plain(leg.betType ?? ''))
       || (parsed.market.kind === '1x2' && parsed.market.pick === 'draw')))
-      return { ok: false, reason: `Mercado de tempo normal no basquete ("${leg.betType}"): o placar da fonte inclui a prorrogação.` };
+      return { ok: false, reason: `Mercado de tempo normal no ${SPORT_NAME[kind!]} ("${leg.betType}"): o placar da fonte inclui a prorrogação.` };
+    // Empate na NFL (raro): cada casa tem a sua regra para o vencedor.
+    if (usSport && parsed.market.kind === '1x2' && score.ft[0] === score.ft[1])
+      return { ok: false, reason: 'O jogo terminou empatado: confira a regra da casa para o vencedor.' };
     if (parsed.lay !== Boolean(leg.lay)) return { ok: false, reason: `O mercado "${leg.betType}" fala em Lay, mas a perna não está configurada como Lay.` };
     const mk = parsed.market;
     if (mk.kind === 'stat') {

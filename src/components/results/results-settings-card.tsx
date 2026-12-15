@@ -155,11 +155,12 @@ export function ResultsSettingsCard({ uid }: { uid: string }) {
         </div>
         {test && <p role="status" className="text-sm text-muted-foreground">{test}</p>}
         <ul className="list-inside list-disc space-y-1 rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground">
-          <li>Funciona com o app aberto em alguma aba (computador ou celular). Fechado, confere quando você abrir.</li>
+          <li>Com o site fechado, o servidor confere a cada poucos minutos (precisa das chaves do servidor configuradas). Com o app aberto, também confere na hora.</li>
           <li>O evento precisa estar como &quot;Time A x Time B&quot;. Informe o horário do jogo no registro para achar mais rápido.</li>
           <li>Futebol: resultado, dupla chance, empate anula, handicap asiático, gols (total e por time), ambas marcam e placar exato, no jogo e no 1º tempo.</li>
           <li>Pela ESPN, também totais de escanteios, faltas, chutes, chutes no gol e cartões (jogo ou time, 90 minutos). Com prorrogação ou cartão vermelho, esses ficam para você. 1º tempo e jogador também.</li>
-          <li>Basquete: vencedor, handicap e total de pontos (jogo, time e 1º tempo), com a prorrogação incluída. Quartos e jogador ficam para você.</li>
+          <li>Basquete (NBA): vencedor, handicap e total de pontos (jogo, time e 1º tempo), com a prorrogação incluída. Quartos e jogador ficam para você.</li>
+          <li>Futebol americano (NFL e universitário), hóquei (NHL) e beisebol (MLB): vencedor, handicap e total, com prorrogação incluída. Mercado de tempo normal fica para você.</li>
           <li>Perna com P.A. que perdeu no placar fica para conferir à mão.</li>
         </ul>
       </CardContent>

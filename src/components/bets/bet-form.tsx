@@ -126,7 +126,7 @@ type BetFormValues = z.infer<typeof baseBetSchema> & {
   profitPercentage?: number | null;
 };
 
-const sportOptions = ["Futebol", "Basquete", "Tênis", "Vôlei", "Futebol Americano", "MMA", "E-Sports", "Outro"];
+const sportOptions = ["Futebol", "Basquete", "Tênis", "Vôlei", "Futebol Americano", "Hóquei", "Beisebol", "MMA", "E-Sports", "Outro"];
 const statusOptions: Record<Bet['status'], string> = { pending: 'Pendente', won: 'Ganha', lost: 'Perdida', cashed_out: 'Cash Out', void: 'Anulada' };
 
 
@@ -268,6 +268,8 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     TENIS: "Tênis", TENNIS: "Tênis",
     VOLEI: "Vôlei", VOLLEYBALL: "Vôlei",
     "FUTEBOL AMERICANO": "Futebol Americano", "AMERICAN FOOTBALL": "Futebol Americano", NFL: "Futebol Americano",
+    HOQUEI: "Hóquei", HOCKEY: "Hóquei", "ICE HOCKEY": "Hóquei", NHL: "Hóquei",
+    BEISEBOL: "Beisebol", BASEBALL: "Beisebol", MLB: "Beisebol",
     MMA: "MMA",
     ESPORTS: "E-Sports", "E-SPORTS": "E-Sports", "E SPORTS": "E-Sports",
   };

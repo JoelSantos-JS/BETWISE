@@ -1,21 +1,54 @@
-# Confere os jogos das pendentes e manda os avisos no celular, mesmo com o app fechado.
+# Confere os jogos das pendentes e manda os avisos no celular, mesmo com o site fechado.
 # Precisa do segredo CRON_SECRET no repositório (Settings > Secrets and variables > Actions),
-# igual ao CRON_SECRET da Vercel. O GitHub pode atrasar alguns minutos os horários agendados.
+# igual ao CRON_SECRET da Vercel, e da FIREBASE_SERVICE_ACCOUNT na Vercel.
+# O agendamento do GitHub atrasa muito (às vezes horas), então cada execução fica ligada
+# quase 6 horas chamando a conferência a cada 3 minutos e, no fim, chama a próxima.
 name: Conferência de resultados
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '*/30 * * * *'
   workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  actions: write
+  contents: read
+concurrency:
+  group: conferencia-resultados
+  cancel-in-progress: false
 jobs:
   conferir:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 355
     steps:
-      - name: Chamar a conferência do site
+      - name: Chamar a conferência do site a cada 3 minutos
+        id: loop
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           SITE_URL: ${{ vars.SITE_URL }}
         run: |
-          if [ -z "$CRON_SECRET" ]; then echo "Sem CRON_SECRET: nada a fazer."; exit 0; fi
+          if [ -z "$CRON_SECRET" ]; then
+            echo "Sem CRON_SECRET no GitHub: nada a fazer."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           URL="${SITE_URL:-https://betwise-pearl.vercel.app}"
-          curl -fsS --max-time 70 -H "Authorization: Bearer $CRON_SECRET" "$URL/api/cron/resultados"
+          END=$(( $(date +%s) + 340 * 60 ))
+          FAILS=0
+          while [ "$(date +%s)" -lt "$END" ]; do
+            OUT=$(curl -sS --max-time 70 -w ' status=%{http_code}' -H "Authorization: Bearer $CRON_SECRET" "$URL/api/cron/resultados" || echo ' status=000')
+            echo "$(date -u +%H:%M) $OUT"
+            case "$OUT" in
+              *status=200) FAILS=0 ;;
+              *status=401|*status=503) FAILS=$((FAILS + 1)) ;;
+            esac
+            # Chave errada ou faltando na Vercel: para, em vez de ficar chamando à toa.
+            if [ "$FAILS" -ge 5 ]; then echo "A Vercel recusou 5 vezes seguidas (veja a mensagem acima)."; echo "ok=false" >> "$GITHUB_OUTPUT"; exit 1; fi
+            sleep 180
+          done
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      - name: Chamar a próxima execução
+        if: steps.loop.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run conferencia.yml --repo "$GITHUB_REPOSITORY" --ref "${{ github.ref_name }}"

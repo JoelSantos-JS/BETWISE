@@ -18,6 +18,8 @@ const SPORT_OPTIONS = [
   'Tênis',
   'Vôlei',
   'Futebol Americano',
+  'Hóquei',
+  'Beisebol',
   'MMA',
   'E-Sports',
   'Outro',

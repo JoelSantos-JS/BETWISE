@@ -1,5 +1,5 @@
 import { nameTokens, plain, splitEvent } from './market';
-import type { BetScore, TeamStats } from './settle';
+import type { BetScore, SportKind, TeamStats } from './settle';
 import type { Lineups } from './player-market';
 
 export type ProviderId = 'espn' | 'football-data' | 'api-football' | 'serpapi';
@@ -205,17 +205,17 @@ function goalsUntil(team: any, limit: number) {
 }
 const totalGoals = (team: any) => goalsUntil(team, 1_000);
 
-function serpFixture(g: any, sport: 'football' | 'basketball', now: Date, competition = ''): Fixture | null {
+function serpFixture(g: any, sport: SportKind, now: Date, competition = ''): Fixture | null {
   const teams = Array.isArray(g?.teams) ? g.teams : [];
   if (teams.length !== 2 || !teams[0]?.name || !teams[1]?.name) return null;
   const when = parseGoogleDate(String(g.date ?? ''), g.time ? String(g.time) : undefined, now);
   if (!when) return null;
   // No futebol "stage" é a fase (ex.: "Final" de copa); no basquete o Google põe "Final" ali quando o jogo acabou.
-  const statusText = String(typeof g.status === 'string' ? g.status : sport === 'basketball' && typeof g.stage === 'string' ? g.stage : '');
+  const statusText = String(typeof g.status === 'string' ? g.status : sport !== 'football' && typeof g.stage === 'string' ? g.stage : '');
   const status = serpStatus(statusText);
   const [a, b] = teams;
   let ft: Fixture['ft'] = null, ht: Fixture['ht'] = null;
-  if (sport === 'basketball') {
+  if (sport !== 'football') {
     const sa = a.score, sb = b.score;
     const ta = int(typeof sa === 'object' ? sa?.total : sa), tb = int(typeof sb === 'object' ? sb?.total : sb);
     if (ta !== null && tb !== null) ft = { home: ta, away: tb };
@@ -244,7 +244,7 @@ function serpFixture(g: any, sport: 'football' | 'basketball', now: Date, compet
 }
 
 /** Jogos do bloco sports_results de uma busca do Google (game_spotlight e a lista games). */
-export function fromSerpApi(body: any, sport: 'football' | 'basketball', now: Date): Fixture[] {
+export function fromSerpApi(body: any, sport: SportKind, now: Date): Fixture[] {
   const sr = body?.sports_results;
   if (!sr) return [];
   const list = [sr.game_spotlight ? serpFixture(sr.game_spotlight, sport, now) : null,
@@ -274,7 +274,15 @@ function espnStatus(type: any): FixtureStatus {
 }
 
 /** Um jogo do scoreboard da ESPN (futebol ou NBA). league = slug da liga, ex. "esp.1". */
-export function fromEspnEvent(ev: any, sport: 'football' | 'basketball', league: string, leagueName = ''): Fixture | null {
+/** Períodos do tempo normal e como mostrar o período ao vivo, nos esportes americanos. */
+const US_PERIODS: Record<Exclude<SportKind, 'football'>, { regular: number; label: (p: number) => string; halves: boolean }> = {
+  basketball: { regular: 4, label: p => `${p}º Q`, halves: true },
+  american_football: { regular: 4, label: p => `${p}º Q`, halves: true },
+  hockey: { regular: 3, label: p => `${p}º P`, halves: false },
+  baseball: { regular: 9, label: p => `${p}ª entrada`, halves: false },
+};
+
+export function fromEspnEvent(ev: any, sport: SportKind, league: string, leagueName = ''): Fixture | null {
   const c = ev?.competitions?.[0];
   const teams = Array.isArray(c?.competitors) ? c.competitors : [];
   const home = teams.find((t: any) => t?.homeAway === 'home'), away = teams.find((t: any) => t?.homeAway === 'away');
@@ -288,13 +296,15 @@ export function fromEspnEvent(ev: any, sport: 'football' | 'basketball', league:
   const score = sh !== null && sa !== null ? { home: sh, away: sa } : null;
   let ft: Fixture['ft'] = null, ht: Fixture['ht'] = null, stats: Fixture['stats'] = null, extraTime = false, clock: string | null = null;
   const clockText = String(st.displayClock ?? '');
-  if (sport === 'basketball') {
-    extraTime = period > 4;
+  if (sport !== 'football') {
+    const us = US_PERIODS[sport];
+    extraTime = period > us.regular;
     ft = score;
     const q = (t: any, i: number) => Array.isArray(t.linescores) ? espnInt(t.linescores[i]?.value) : null;
     const h = [q(home, 0), q(home, 1), q(away, 0), q(away, 1)];
-    if (h.every(x => x !== null)) ht = { home: h[0]! + h[1]!, away: h[2]! + h[3]! };
-    clock = /HALFTIME/.test(typeName) ? 'Intervalo' : status === 'live' ? `${period > 4 ? 'Prorr.' : period + 'º Q'} ${clockText}`.trim() : null;
+    if (us.halves && h.every(x => x !== null)) ht = { home: h[0]! + h[1]!, away: h[2]! + h[3]! };
+    const shown = sport === 'baseball' ? String(type.shortDetail ?? '') || us.label(period) : `${period > us.regular ? 'Prorr.' : us.label(period)} ${clockText}`.trim();
+    clock = /HALFTIME/.test(typeName) ? 'Intervalo' : status === 'live' ? shown : null;
   } else {
     extraTime = /AET|PEN|EXTRA|SHOOTOUT|OVERTIME/.test(typeName) || period > 2;
     const details = Array.isArray(c.details) ? c.details : [];
@@ -328,7 +338,7 @@ export function fromEspnEvent(ev: any, sport: 'football' | 'basketball', league:
 }
 
 /** Scoreboard inteiro de uma liga da ESPN. */
-export function fromEspn(body: any, sport: 'football' | 'basketball', league: string): Fixture[] {
+export function fromEspn(body: any, sport: SportKind, league: string): Fixture[] {
   const leagueName = String(body?.leagues?.[0]?.name ?? body?.leagues?.[0]?.abbreviation ?? '');
   return (Array.isArray(body?.events) ? body.events : []).map((ev: any) => fromEspnEvent(ev, sport, league, leagueName)).filter((f: Fixture | null): f is Fixture => !!f);
 }

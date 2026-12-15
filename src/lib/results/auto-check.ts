@@ -35,7 +35,8 @@ const ESPN_LOST_AFTER = 12 * HOUR;
 const RETRY_NOT_FOUND = 3 * HOUR;
 const GIVE_UP_AFTER = 3 * 24 * HOUR;
 /** Fim provável do jogo depois do início: futebol 90 + intervalo + acréscimos; NBA ~2h30. */
-export const GAME_LENGTH: Record<SportKind, number> = { football: FIRST_CHECK_AFTER, basketball: 150 * MIN };
+export const GAME_LENGTH: Record<SportKind, number> = { football: FIRST_CHECK_AFTER, basketball: 150 * MIN,
+  american_football: 195 * MIN, hockey: 160 * MIN, baseball: 185 * MIN };
 /** SerpApi grátis tem 250 buscas por mês: no máximo isto por aposta. */
 export const SERP_MAX_TRIES = 3;
 const SERP_RETRY_LIVE = 40 * MIN;

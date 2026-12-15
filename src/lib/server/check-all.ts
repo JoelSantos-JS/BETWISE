@@ -1,13 +1,14 @@
 // Conferência do servidor, chamada por um agendador a cada poucos minutos (GitHub Actions).
-// Só olha quem ligou os avisos no celular. Confere pela ESPN as apostas e os props pendentes,
+// Olha todos os usuários (com o site fechado). Confere pela ESPN as apostas e os props pendentes,
 // grava o resultado e manda o aviso. Também avisa o que o app aberto já conferiu.
 import type { DocumentSnapshot, Firestore } from 'firebase-admin/firestore';
 import type { Bet } from '../types';
-import { applyFixtures, betTerms, GAME_LENGTH, planCheck, typedKickoff, withLineups, type AutoCheck } from '../results/auto-check';
+import { betTerms, withLineups, type AutoCheck } from '../results/auto-check';
+import { planRun, updateFor } from '../results/run-plan';
 import { espnDay, espnPlayers } from '../results/espn-feed';
 import type { Fixture } from '../results/fixtures';
-import { readResultsSettings } from '../results/settings';
-import { sportKind } from '../results/settle';
+import { readResultsSettings, withoutUndefined } from '../results/settings';
+import type { SportKind } from '../results/settle';
 import { boxScore } from '../props/espn-nba';
 import { lineDecided, settleProp, type BoxScore, type PlayerProp, type PropResult } from '../props/model';
 import { betNotice, propNotice } from '../props/notice';
@@ -21,7 +22,7 @@ const MIN = 60_000, HOUR = 60 * MIN;
 const PUSH_MAX_AGE = 6 * HOUR;
 const FINAL: AutoCheck['state'][] = ['settled', 'manual', 'postponed'];
 
-export type CheckReport = { users: number; settled: number; notified: number; errors: number; stoppedEarly: boolean };
+export type CheckReport = { users: number; settled: number; notified: number; errors: number; stoppedEarly: boolean; checked?: number };
 
 const toBet = (d: DocumentSnapshot): Bet => {
   const x = d.data() as any;
@@ -31,13 +32,14 @@ const age = (d: DocumentSnapshot, now: Date) => now.getTime() - (d.updateTime?.t
 
 export async function checkAll(db: Firestore, now: Date, deadline: number): Promise<CheckReport> {
   const report: CheckReport = { users: 0, settled: 0, notified: 0, errors: 0, stoppedEarly: false };
-  const subs = await db.collectionGroup('pushSubscriptions').select().get();
-  const uids = [...new Set(subs.docs.map(d => d.ref.parent.parent?.id).filter((x): x is string => !!x))];
-  const feeds = new Map<string, Promise<Fixture[] | null>>();
+  // Todo mundo: a conferência roda com o site fechado, com ou sem aviso no celular.
+  const users = await db.collection('users').listDocuments();
+  const uids = users.map(u => u.id);
+  const feeds = new Map<string, Promise<{ fixtures: Fixture[]; partial: boolean } | null>>();
   const boxes = new Map<string, Promise<BoxScore | null>>();
-  const feed = (day: string, sport: 'football' | 'basketball', league: string | null) => {
+  const feed = (day: string, sport: SportKind, league: string | null) => {
     const k = `${sport}|${day}|${league ?? '*'}`;
-    if (!feeds.has(k)) feeds.set(k, espnDay(day, sport, league ? [league] : undefined).then(r => r?.fixtures ?? null).catch(() => null));
+    if (!feeds.has(k)) feeds.set(k, espnDay(day, sport, league ? [league] : undefined).catch(() => null));
     return feeds.get(k)!;
   };
   const box = (eventId: string) => {
@@ -53,7 +55,7 @@ export async function checkAll(db: Firestore, now: Date, deadline: number): Prom
 }
 
 async function checkUser(db: Firestore, uid: string, now: Date, report: CheckReport,
-  feed: (day: string, sport: 'football' | 'basketball', league: string | null) => Promise<Fixture[] | null>,
+  feed: (day: string, sport: SportKind, league: string | null) => Promise<{ fixtures: Fixture[]; partial: boolean } | null>,
   box: (eventId: string) => Promise<BoxScore | null>) {
   const send = async (n: { title: string; body: string; url: string; tag: string } | null) => {
     if (n && await pushToUser(db, uid, n)) report.notified++;
@@ -121,29 +123,33 @@ async function checkUser(db: Firestore, uid: string, now: Date, report: CheckRep
       if (wrote) { report.settled++; await send(propNotice(bet.prop, result)); }
       continue;
     }
-    if (!settings.enabled || !settings.espn) continue;
-    const sport = sportKind(bet.sport);
-    if (!sport) continue;
-    const plan = planCheck(bet, now, { espn: true, daily: false, serp: false });
-    let days: string[], league: string | null = null;
-    if (plan.action === 'result' && plan.provider === 'espn') { days = [plan.day]; league = plan.league ?? null; }
-    else if (plan.action === 'lookup' && plan.provider === 'espn') {
-      // Jogo ainda não achado: só procura quando o horário informado diz que já deve ter acabado.
-      const k = typedKickoff(bet);
-      if (!k || now.getTime() < k.getTime() + GAME_LENGTH[sport] - 15 * MIN || now.getTime() - k.getTime() > 24 * HOUR) continue;
-      days = plan.days;
-    } else continue;
-    const loaded = await Promise.all(days.map(day => feed(day, sport, sport === 'football' ? league : null)));
-    if (loaded.some(x => x === null)) continue;
-    const list = await withLineups(bet, loaded.flat() as Fixture[], 'espn', (league, event) => espnPlayers(league, event, true));
-    if (!list) continue;
-    const update = applyFixtures(bet, list, now, 'espn');
-    const before = bet.autoCheck?.terms === betTerms(bet) ? bet.autoCheck?.state : null;
-    const wrote = await writeBet(db, d.ref, bet, { ...update, pushPending: false });
-    if (!wrote) continue;
-    if (FINAL.includes(update.autoCheck.state) && before !== update.autoCheck.state) {
-      if (update.autoCheck.state === 'settled') report.settled++;
-      await send(betNotice({ ...bet, ...update } as Bet));
+  }
+  // Mesma rodada do app aberto (só ESPN): acha o jogo, guarda o horário, espera o fim e fecha.
+  if (settings.enabled && settings.espn) {
+    const rows = pending.docs.filter(d => !toBet(d).prop).map(d => ({ id: d.id, event: d.data()?.event, bet: () => toBet(d) }));
+    const plan = planRun(rows, now, { espn: true, daily: false, serp: false });
+    report.errors += plan.failed.length;
+    for (const w of plan.work) {
+      if (w.provider !== 'espn') continue;
+      try {
+        const loaded = await Promise.all(w.days.map(day => feed(day, w.sport, w.sport === 'football' ? w.league ?? null : null)));
+        if (loaded.some(x => x === null)) continue;
+        const partial = loaded.some(x => x!.partial);
+        const list = await withLineups(w.bet, loaded.flatMap(x => x!.fixtures), 'espn', (league, event) => espnPlayers(league, event, true));
+        if (!list) continue;
+        const decided = updateFor(w, list, partial, now);
+        if ('skip' in decided) continue;
+        const update = decided.write;
+        const bet = w.bet;
+        const before = bet.autoCheck?.terms === betTerms(bet) ? bet.autoCheck?.state : null;
+        const wrote = await writeBet(db, bets.doc(bet.id), bet, withoutUndefined({ ...update, pushPending: false }));
+        if (!wrote) continue;
+        report.checked = (report.checked ?? 0) + 1;
+        if (FINAL.includes(update.autoCheck.state) && before !== update.autoCheck.state) {
+          if (update.autoCheck.state === 'settled') report.settled++;
+          await send(betNotice({ ...bet, ...update } as Bet));
+        }
+      } catch { report.errors++; }
     }
   }
 

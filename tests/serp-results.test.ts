@@ -59,7 +59,8 @@ const nba: Bet = { id: 'n', userId: 'u', type: 'single', sport: 'Basquete', even
 
 test('settles basketball markets and leaves regulation-time ones to the user', () => {
   assert.equal(sportKind('NBA'), 'basketball');
-  assert.equal(sportKind('Futebol americano'), null);
+  assert.equal(sportKind('Futebol americano'), 'american_football');
+  assert.equal(sportKind('Tênis'), null);
   const s = { ft: [110, 105] as [number, number], ht: [55, 50] as [number, number] };
   assert.equal(settleFromScore(nba, s).ok, true);
   assert.equal((settleFromScore(nba, s) as any).status, 'won');
