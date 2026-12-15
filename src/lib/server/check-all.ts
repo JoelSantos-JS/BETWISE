@@ -8,7 +8,8 @@ import { planRun, updateFor } from '../results/run-plan';
 import { espnDay, espnPlayers } from '../results/espn-feed';
 import type { Fixture } from '../results/fixtures';
 import { readResultsSettings, withoutUndefined } from '../results/settings';
-import type { SportKind } from '../results/settle';
+import { sportKind, type SportKind } from '../results/settle';
+import { boardReason } from '../results/board';
 import { boxScore } from '../props/espn-nba';
 import { lineDecided, settleProp, type BoxScore, type PlayerProp, type PropResult } from '../props/model';
 import { betNotice, propNotice } from '../props/notice';
@@ -22,7 +23,9 @@ const MIN = 60_000, HOUR = 60 * MIN;
 const PUSH_MAX_AGE = 6 * HOUR;
 const FINAL: AutoCheck['state'][] = ['settled', 'manual', 'postponed'];
 
-export type CheckReport = { users: number; settled: number; notified: number; errors: number; stoppedEarly: boolean; checked?: number; pending?: number };
+export type CheckReport = { users: number; settled: number; notified: number; errors: number; stoppedEarly: boolean; checked?: number; pending?: number;
+  /** Pendentes por situação da conferência (só contagem), para ver no log do GitHub o que ficou parado. */
+  states?: Record<string, number> };
 
 const toBet = (d: DocumentSnapshot): Bet => {
   const x = d.data() as any;
@@ -110,6 +113,12 @@ async function checkUser(db: Firestore, uid: string, now: Date, report: CheckRep
   // 2) Apostas pendentes: conferência pela ESPN (só se a conferência automática estiver ligada).
   const pending = await bets.where('status', '==', 'pending').get();
   report.pending = (report.pending ?? 0) + pending.size;
+  for (const d of pending.docs) {
+    const b = toBet(d), c = b.autoCheck && b.autoCheck.terms === betTerms(b) ? b.autoCheck : null;
+    const at = c?.kickoff ? new Date(c.kickoff).getTime() : NaN;
+    const key = `${b.prop ? 'prop' : sportKind(b.sport) ?? 'outro'}:${c?.state ?? 'sem'}${Number.isFinite(at) && now.getTime() - at > 6 * 3600_000 ? ':velho' : ''}${!b.prop && boardReason(b, c) ? ':fora' : ''}`;
+    report.states = { ...report.states, [key]: (report.states?.[key] ?? 0) + 1 };
+  }
   for (const d of pending.docs) {
     const bet = toBet(d);
     if (bet.prop) {
