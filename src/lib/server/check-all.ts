@@ -57,6 +57,16 @@ export async function checkAll(db: Firestore, now: Date, deadline: number): Prom
   return report;
 }
 
+/** Só o tipo do motivo, sem o texto da aposta (o log do GitHub é público). */
+function reasonKind(reason: string): string {
+  return /^Escreva o evento/.test(reason) ? 'evento' : /^Mercado "/.test(reason) ? 'tempo' : /^Não sei ler/.test(reason) ? 'mercado'
+    : /ESPN não tem/.test(reason) ? 'semespn' : 'outro';
+}
+function ageOf(b: Bet, now: Date): string {
+  const d = (now.getTime() - new Date(b.date as unknown as string | Date).getTime()) / 86_400_000;
+  return !Number.isFinite(d) ? 'semdata' : d < 1 ? 'hoje' : d < 4 ? 'ate3d' : d < 31 ? 'ate30d' : 'mais30d';
+}
+
 async function checkUser(db: Firestore, uid: string, now: Date, report: CheckReport,
   feed: (day: string, sport: SportKind, league: string | null) => Promise<{ fixtures: Fixture[]; partial: boolean } | null>,
   box: (eventId: string) => Promise<BoxScore | null>) {
@@ -116,7 +126,7 @@ async function checkUser(db: Firestore, uid: string, now: Date, report: CheckRep
   for (const d of pending.docs) {
     const b = toBet(d), c = b.autoCheck && b.autoCheck.terms === betTerms(b) ? b.autoCheck : null;
     const at = c?.kickoff ? new Date(c.kickoff).getTime() : NaN;
-    const key = `${b.prop ? 'prop' : sportKind(b.sport) ?? 'outro'}:${c?.state ?? 'sem'}${Number.isFinite(at) && now.getTime() - at > 6 * 3600_000 ? ':velho' : ''}${!b.prop && boardReason(b, c) ? ':fora' : ''}`;
+    const key = `${b.prop ? 'prop' : sportKind(b.sport) ?? 'outro'}:${c?.state ?? 'sem'}${Number.isFinite(at) && now.getTime() - at > 6 * 3600_000 ? ':velho' : ''}${!b.prop && boardReason(b, c) ? ':fora-' + reasonKind(boardReason(b, c)!) : ''}:${ageOf(b, now)}`;
     report.states = { ...report.states, [key]: (report.states?.[key] ?? 0) + 1 };
   }
   for (const d of pending.docs) {
