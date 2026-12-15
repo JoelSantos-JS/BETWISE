@@ -22,7 +22,7 @@ const MIN = 60_000, HOUR = 60 * MIN;
 const PUSH_MAX_AGE = 6 * HOUR;
 const FINAL: AutoCheck['state'][] = ['settled', 'manual', 'postponed'];
 
-export type CheckReport = { users: number; settled: number; notified: number; errors: number; stoppedEarly: boolean; checked?: number };
+export type CheckReport = { users: number; settled: number; notified: number; errors: number; stoppedEarly: boolean; checked?: number; pending?: number };
 
 const toBet = (d: DocumentSnapshot): Bet => {
   const x = d.data() as any;
@@ -109,6 +109,7 @@ async function checkUser(db: Firestore, uid: string, now: Date, report: CheckRep
 
   // 2) Apostas pendentes: conferência pela ESPN (só se a conferência automática estiver ligada).
   const pending = await bets.where('status', '==', 'pending').get();
+  report.pending = (report.pending ?? 0) + pending.size;
   for (const d of pending.docs) {
     const bet = toBet(d);
     if (bet.prop) {

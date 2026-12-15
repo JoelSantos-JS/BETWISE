@@ -18,6 +18,7 @@ import { linkBet, loadBox } from './data';
 import { PropCard, type PropRow } from './prop-card';
 import { PropForm, type NewProp } from './prop-form';
 import { PropsStrip } from './props-strip';
+import { visibleProps } from '@/lib/props/visible';
 
 const MIN = 60_000;
 const PICKS: PropMarket[] = ['points', 'rebounds', 'assists', 'threes', 'pr', 'pa', 'ra', 'pra', 'steals', 'blocks', 'dd', 'td'];
@@ -95,12 +96,14 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
     return [];
   }), [pending]);
 
-  const shown = useMemo(() => [...new Map([...(rows ?? []), ...openRows].map(r => [r.id, r])).values()]
+  // Tudo o que ainda pode precisar do box score: abertos de qualquer dia e os do dia escolhido.
+  const tracked = useMemo(() => [...new Map([...(rows ?? []), ...openRows].map(r => [r.id, r])).values()]
     .filter(r => r.day === day || (day === today && !r.result))
     .sort((a, b) => Number(!!a.result) - Number(!!b.result) || a.gameDate.localeCompare(b.gameDate)), [rows, openRows, day, today]);
+  const shown = useMemo(() => visibleProps(tracked, day, today, now.getTime()), [tracked, day, today, now]);
 
   // Box score dos jogos em andamento ou perto de começar. Repete a cada 45 s enquanto houver jogo.
-  const watched = useMemo(() => [...new Set(shown.filter(r => !r.result && new Date(r.gameDate).getTime() - now.getTime() < 30 * MIN).map(r => r.eventId))], [shown, now]);
+  const watched = useMemo(() => [...new Set(tracked.filter(r => !r.result && new Date(r.gameDate).getTime() - now.getTime() < 30 * MIN).map(r => r.eventId))], [tracked, now]);
   const watchKey = watched.join(',');
   useEffect(() => {
     if (!watched.length) return;
@@ -117,7 +120,7 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
 
   // Jogo acabou: grava o resultado do prop e da aposta ligada. O aviso no celular sai pelo servidor.
   useEffect(() => {
-    for (const r of shown) {
+    for (const r of tracked) {
       const box = boxes[r.eventId];
       if (r.result || !box || settling.current.has(r.id)) continue;
       // Linha já decidida ao vivo: marca a hora e fecha no intervalo do quarto ou na próxima leitura, 3 min depois.
@@ -144,7 +147,7 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
       }).then(ok => { if (ok && r.betId) window.dispatchEvent(new Event(BETS_CHANGED_EVENT)); })
         .catch(() => settling.current.delete(r.id));
     }
-  }, [shown, boxes, uid]);
+  }, [tracked, boxes, uid]);
 
   // Mercado que faltava no texto: grava na aposta (o texto fica como está) e ela entra no painel.
   async function pickMarket(b: Bet, market: PropMarket) {

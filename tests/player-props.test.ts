@@ -4,6 +4,7 @@ import { fromGamelog, fromSearch, fromSummary, nextGame, rosterStatus, gamelogSe
 import { projectProp, propProgress, settleProp, gameElapsed, propText, lineDecided, atBreak, type GameLine, type PlayerProp, type BoxScore } from '../src/lib/props/model';
 import { propBetUpdate } from '../src/lib/props/settle-bet';
 import { betNotice, propNotice, settledCard } from '../src/lib/props/notice';
+import { visibleProps } from '../src/lib/props/visible';
 import { markPush, planCheck, betTerms } from '../src/lib/results/auto-check';
 import type { Bet } from '../src/lib/types';
 
@@ -181,4 +182,18 @@ test('marks a check that reached its end for the phone notice, once', () => {
   assert.equal(markPush({ state: 'scheduled', terms: 'x' }, { autoCheck: { state: 'manual', terms: 'x' } }).pushPending, true);
   assert.equal(markPush({ state: 'manual', terms: 'x' }, { autoCheck: { state: 'manual', terms: 'x' } }).pushPending, undefined);
   assert.equal(markPush(null, { autoCheck: { state: 'scheduled', terms: 'x' } }).pushPending, undefined);
+});
+
+test('today shows only open or manual props, not settled or stale ones', () => {
+  const now = new Date('2026-12-15T20:00:00Z').getTime();
+  const at = (h: number) => new Date(now - h * 3600_000).toISOString();
+  const rows = [
+    { id: 'live', day: '2026-12-15', gameDate: at(1), result: null },
+    { id: 'later', day: '2026-12-15', gameDate: at(-3), result: null },
+    { id: 'green', day: '2026-12-15', gameDate: at(3), result: { state: 'settled', value: 9, outcome: 'win', settledAt: '' } },
+    { id: 'manual', day: '2026-12-15', gameDate: at(4), result: { state: 'manual', value: null, outcome: null, settledAt: '' } },
+    { id: 'old-open', day: '2026-12-13', gameDate: at(40), result: null },
+  ] as const;
+  assert.deepEqual(visibleProps([...rows], '2026-12-15', '2026-12-15', now).map(r => r.id), ['live', 'later', 'manual']);
+  assert.equal(visibleProps([...rows], '2026-12-13', '2026-12-15', now).length, 5);
 });
