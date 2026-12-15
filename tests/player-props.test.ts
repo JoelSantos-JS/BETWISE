@@ -3,7 +3,7 @@ import test from 'node:test';
 import { fromGamelog, fromSearch, fromSummary, nextGame, rosterStatus, gamelogSeason } from '../src/lib/props/espn-nba';
 import { projectProp, propProgress, settleProp, gameElapsed, propText, lineDecided, atBreak, type GameLine, type PlayerProp, type BoxScore } from '../src/lib/props/model';
 import { propBetUpdate } from '../src/lib/props/settle-bet';
-import { betNotice, propNotice } from '../src/lib/props/notice';
+import { betNotice, propNotice, settledCard } from '../src/lib/props/notice';
 import { markPush, planCheck, betTerms } from '../src/lib/results/auto-check';
 import type { Bet } from '../src/lib/types';
 
@@ -156,11 +156,21 @@ test('settles the linked bet and writes the phone notices', () => {
   assert.equal(propBetUpdate(bet, prop, { state: 'manual', value: null, outcome: null, note: 'Não jogou', settledAt: '' }).status, undefined);
 
   const n = betNotice({ ...bet, ...won } as Bet)!;
-  assert.equal(n.title, 'Green ✅ · Indiana Pacers x Detroit Pistons');
-  assert.ok(n.body.includes('9 assistências') && n.body.includes('+R$'));
+  assert.equal(n.title, 'Deu green! +R$\u00a010,00');
+  assert.equal(n.body, 'Tyrese Haliburton · Mais de 2,5 assistências · Indiana Pacers x Detroit Pistons · 9 assistências · conferido pelo robô');
+  const card = settledCard({ ...bet, ...won } as Bet)!;
+  assert.equal(card.tone, 'green');
+  assert.equal(card.amount, '+R$\u00a010,00');
+  assert.equal(card.market, 'Tyrese Haliburton · Mais de 2,5 assistências');
+  assert.equal(card.event, 'Indiana Pacers x Detroit Pistons');
+  const lostBet = { ...bet, ...propBetUpdate(bet, prop, { state: 'settled', value: 1, outcome: 'loss', settledAt: now.toISOString() }) } as Bet;
+  assert.equal(settledCard(lostBet)!.amount, '−R$\u00a020,00');
+  assert.equal(betNotice(lostBet)!.title, 'Deu red! −R$\u00a020,00');
+  assert.equal(settledCard({ ...bet, ...voided } as Bet), null); // sem settledAt: não foi o robô agora
+  assert.equal(settledCard(bet), null);
   assert.equal(betNotice(bet), null);
   const pn = propNotice({ ...prop, id: 't1' }, { state: 'settled', value: 1, outcome: 'loss', settledAt: '' });
-  assert.equal(pn.title, 'Red ❌ · Tyrese Haliburton');
+  assert.equal(pn.title, 'Deu red! · Tyrese Haliburton');
   assert.equal(pn.body, 'Mais de 2,5 assistências · fez 1 assistência · IND x DET');
   assert.equal(pn.tag, 'prop-t1');
 });

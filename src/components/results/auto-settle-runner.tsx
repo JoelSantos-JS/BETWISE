@@ -26,7 +26,6 @@ const LIVE_EVERY = 60_000; // placar ao vivo: a cada minuto com jogo rolando
 const LIVE_BEFORE = 20 * MIN; // começa a buscar o placar 20 min antes do jogo
 /** A data vem do Firestore como Timestamp: vira Date, senão o dia do jogo sai inválido e a rodada inteira falha. */
 const asBet = (id: string, data: any): Bet => ({ ...data, id, date: data?.date?.toDate?.() ?? new Date(data?.date) }) as Bet;
-const money = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 /**
  * Confere sozinho as apostas pendentes de futebol enquanto o app está aberto.
@@ -236,12 +235,7 @@ export function AutoSettleRunner() {
           changed = true;
           const next = update.autoCheck.nextCheckAt;
           if (next) sleep = Math.min(sleep, new Date(next).getTime() - Date.now());
-          if (update.status && update.status !== 'pending') {
-            const profit = update.realizedProfit;
-            const label = update.status === 'won' ? 'Green' : update.status === 'lost' ? 'Red' : 'Devolvida';
-            toastRef.current({ title: `Aposta conferida: ${label}`,
-              description: `${bet.event} · ${update.autoCheck.score ?? ''}${profit != null ? ' · ' + money(profit) : ''}` });
-          }
+          // O aviso de green ou red aparece pelo SettledBanners, que lê o que foi gravado.
           } catch (e) {
             console.warn('Falha ao conferir uma aposta.', bet.id, e);
             errors.push(bet.event || bet.id);
@@ -283,11 +277,6 @@ export function AutoSettleRunner() {
           changed = true;
           const next = update.autoCheck.nextCheckAt;
           if (next) sleep = Math.min(sleep, new Date(next).getTime() - Date.now());
-          if (update.status && update.status !== 'pending') {
-            const label = update.status === 'won' ? 'Green' : update.status === 'lost' ? 'Red' : 'Devolvida';
-            toastRef.current({ title: `Aposta conferida: ${label}`,
-              description: `${claimed.event} · ${update.autoCheck.score ?? ''}${update.realizedProfit != null ? ' · ' + money(update.realizedProfit) : ''}` });
-          }
           } catch (e) {
             console.warn('Falha na busca da SerpApi.', job.bet.id, e);
             errors.push(job.bet.event || job.bet.id);
