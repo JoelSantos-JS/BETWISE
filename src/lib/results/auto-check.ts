@@ -25,6 +25,8 @@ export type AutoCheck = {
 };
 
 const MIN = 60_000, HOUR = 60 * MIN;
+/** Jogo ou registro mais antigo que isto não entra mais na conferência automática. */
+export const OLD_AFTER = 7 * 24 * HOUR;
 /** Depois do apito inicial, quando olhar o placar: 90 min + intervalo + acréscimos. */
 export const FIRST_CHECK_AFTER = 115 * MIN;
 const RETRY_LIVE = 15 * MIN;
@@ -93,6 +95,9 @@ export function planCheck(bet: Bet, now: Date, sources: Sources = { daily: true,
   const next = check?.nextCheckAt ? new Date(check.nextCheckAt) : null;
   if (check && (check.state === 'manual' || check.state === 'settled')) return { action: 'skip' };
   if (check?.state === 'postponed' && !next) return { action: 'skip' };
+  // Aposta de mais de uma semana (jogo ou registro): sobra de importação antiga, não é jogo de agora. Fica para o usuário.
+  const ref = check?.kickoff ? new Date(check.kickoff) : typedKickoff(bet) ?? new Date(bet.date);
+  if (Number.isFinite(ref.getTime()) && now.getTime() - ref.getTime() > OLD_AFTER) return { action: 'skip' };
   // Ordem: ESPN (grátis, cobre muitas ligas e a NBA), depois football-data, por último a SerpApi (250 buscas por mês).
   const feeds: FeedId[] = [];
   if (sources.espn) feeds.push('espn');

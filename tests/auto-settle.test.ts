@@ -238,3 +238,11 @@ test('reads the stored date of old imported bets', async () => {
   assert.ok(Number.isNaN(storedDate({}).getTime()));
   assert.ok(Number.isNaN(storedDate(undefined).getTime()));
 });
+
+test('leaves bets older than a week to the user', async () => {
+  const { planCheck } = await import('../src/lib/results/auto-check');
+  const now = new Date('2026-12-15T16:00:00Z');
+  const base = { id: 'o', type: 'single', sport: 'Futebol', event: 'Benfica x Braga', betType: 'Mais de 2,5 gols', stake: 10, odds: 2, status: 'pending' } as const;
+  assert.equal(planCheck({ ...base, date: new Date('2024-08-10T12:00:00Z') } as never, now, { espn: true, daily: false, serp: false }).action, 'skip');
+  assert.equal(planCheck({ ...base, date: new Date('2026-12-14T12:00:00Z') } as never, now, { espn: true, daily: false, serp: false }).action, 'lookup');
+});

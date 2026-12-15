@@ -16,6 +16,13 @@ export async function pendingDiag(db: Firestore, now: Date) {
     for (const d of all.docs) { const s = String(d.data().status); statuses[s] = (statuses[s] ?? 0) + 1; }
     for (const [s, n] of Object.entries(statuses)) out[`u${u}:status_${s}`] = n;
     const closed = all.docs.filter(d => d.data().status !== 'pending');
+    for (const d of closed) {
+      const x = d.data(), at = x.autoCheck?.settledAt;
+      if (!at || now.getTime() - new Date(at).getTime() > 86_400_000) continue;
+      const date = storedDate(x.date);
+      if (now.getTime() - date.getTime() < 7 * 86_400_000) continue;
+      add(`u${u}:robo_fechou_hoje_antiga:${x.type}:${date.toISOString().slice(0, 10)}:${x.status}:${x.autoCheck?.settledAt}`);
+    }
     for (const d of all.docs) {
       const x = d.data();
       if (x.status !== 'pending') continue;
