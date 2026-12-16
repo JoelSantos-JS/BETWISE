@@ -13,7 +13,9 @@ export type BetScore = { ft: [number, number]; ht: [number, number] | null; stat
   /** Lances em ordem (escanteios e gols) do ponto de vista da aposta. */
   timeline?: Timeline<TeamRef> | null;
   /** Placar de cada um dos 4 quartos (basquete/NFL), sem a prorrogação. */
-  quarters?: [number, number][] | null };
+  quarters?: [number, number][] | null;
+  /** Mata-mata (ESPN): ida ou volta, e quem passou de fase (null quando a fonte não diz). */
+  knockout?: { leg: 1 | 2 | null; advanced: TeamRef | null } | null };
 /** Estatísticas de um time no jogo. cards = amarelos; red = vermelhos. */
 export type TeamStats = Partial<Record<StatKey | 'red', number | null>>;
 
@@ -97,6 +99,10 @@ function scorerOutcome(market: Extract<Market, { kind: 'scorerOrder' }>, score: 
 export function marketOutcome(market: Market, score: BetScore): Outcome | null {
   if (market.kind === 'race' || (market.kind === 'stat' && market.stat === 'corners' && market.period !== 'ft')) return cornerOutcome(market, score);
   if (market.kind === 'scorerOrder') return scorerOutcome(market, score);
+  if (market.kind === 'qualify') {
+    const k = score.knockout;
+    return k?.advanced ? full(k.advanced === market.pick) : null;
+  }
   if (market.kind === 'statAh') {
     const x = score.stats?.team1[market.stat] ?? null, y = score.stats?.team2[market.stat] ?? null;
     if (x === null || y === null) return null;
@@ -205,6 +211,11 @@ export function settleFromScore(bet: Bet, score: BetScore): Settlement {
   for (const leg of legs) {
     const parsed = parseMarket(leg.betType ?? '', bet.event);
     if (!parsed) return { ok: false, reason: `Não sei conferir o mercado "${leg.betType || '—'}".` };
+    if (parsed.market.kind === 'qualify') {
+      if (kind !== 'football') return { ok: false, reason: 'Classificação só confiro sozinho no futebol.' };
+      if (score.knockout?.leg === 1) return { ok: false, reason: 'Este é o jogo de ida: a classificação sai no jogo de volta.' };
+      if (!score.knockout?.advanced) return { ok: false, reason: 'A ESPN não disse quem se classificou (agregado empatado sem pênaltis, ou jogo sem mata-mata).' };
+    }
     // Nos esportes americanos o placar da fonte já inclui a prorrogação.
     // Num quarto o empate existe (e o placar do quarto não tem prorrogação); no jogo e no 2º tempo, não.
     const quarter = parsed.market.period.startsWith('q');
