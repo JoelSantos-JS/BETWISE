@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, deleteDoc, doc, getDocs, onSnapshot, query, runTransaction, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDocs, query, runTransaction, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useBets } from '@/context/bet-provider';
 import { db } from '@/lib/firebase';
+import { liveQuery } from '@/lib/live-query';
 import { brDay, brKickoff, shiftBrDay } from '@/lib/results/auto-check';
 import { parseMarket } from '@/lib/results/market';
 import { BETS_CHANGED_EVENT, withoutUndefined } from '@/lib/results/settings';
@@ -41,14 +42,14 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
   useEffect(() => {
     setRows(null); setError('');
     const q = query(collection(db, 'users', uid, 'playerProps'), where('day', '>=', shiftBrDay(day, -3)), where('day', '<=', shiftBrDay(day, 2)));
-    return onSnapshot(q, s => setRows(s.docs.map(d => ({ ...d.data(), id: d.id }) as PropRow)), () => setError('Não consegui carregar os props.'));
+    return liveQuery(q, s => { setError(''); setRows(s.docs.map(d => ({ ...d.data(), id: d.id }) as PropRow)); }, () => setError('Não consegui carregar os props. Tento de novo sozinho.'));
   }, [uid, day]);
 
   // Props ainda abertos de qualquer dia (inclui apostas antigas ligadas agora), só na visão de hoje.
   useEffect(() => {
     if (day !== today) { setOpenRows([]); return; }
     const q = query(collection(db, 'users', uid, 'playerProps'), where('result', '==', null));
-    return onSnapshot(q, s => setOpenRows(s.docs.map(d => ({ ...d.data(), id: d.id }) as PropRow)), () => setOpenRows([]));
+    return liveQuery(q, s => setOpenRows(s.docs.map(d => ({ ...d.data(), id: d.id }) as PropRow)));
   }, [uid, day, today]);
 
   // Apostas pendentes já registradas: as que forem prop de jogador entram no painel sozinhas.
