@@ -12,6 +12,7 @@ import { splitEvent } from '../results/market';
 import { teamScore } from '../results/fixtures';
 import type { WorkItem } from '../results/run-plan';
 import { boxScore } from '../props/espn-nba';
+import { playerMarketMiss } from '../results/player-market';
 import { settleProp } from '../props/model';
 
 export async function dayDiag(db: Firestore, day: string, now: Date, full = false) {
@@ -31,6 +32,8 @@ export async function dayDiag(db: Firestore, day: string, now: Date, full = fals
       const row: Record<string, unknown> = { u, i, tipo: stored.type, esporte: sport ?? 'outro', status: stored.status, prop: !!stored.prop,
         horario: stored.tipKickoff ? 'sim' : 'nao', robo: x.autoCheck?.state ?? null, roboFechou: x.autoCheck?.settledAt ? 'sim' : 'nao',
         mercado: (stored.type === 'single' ? [stored.betType ?? ''] : (stored.subBets ?? []).map(l => l.betType ?? '')).map(t => parseMarket(t, stored.event ?? '')?.market.kind ?? 'nao_lido').join('+') };
+      row.porque = (stored.type === 'single' ? [stored.betType ?? ''] : (stored.subBets ?? []).map(l => l.betType ?? ''))
+        .map(t => parseMarket(t, stored.event ?? '') ? '-' : playerMarketMiss(t, stored.event ?? '')).join('+');
       if (full) { row.evento = stored.event; row.mercados = stored.type === 'single' ? [stored.betType] : (stored.subBets ?? []).map(l => l.betType); }
       if (stored.prop) {
         // Prop: o que o robô diria agora com o box score do ESPN (resultado e valor, sem nome de jogador).
@@ -67,7 +70,7 @@ export async function dayDiag(db: Firestore, day: string, now: Date, full = fals
             const best = (t: string) => Math.max(0, ...all.map(f => teamScore(t, [...f.homeNames, ...f.awayNames])));
             const pair = all.map(f => ({ f, s: Math.max(Math.min(teamScore(teams[0], f.homeNames), teamScore(teams[1], f.awayNames)), Math.min(teamScore(teams[0], f.awayNames), teamScore(teams[1], f.homeNames))) }))
               .sort((a, b) => b.s - a.s)[0];
-            steps.push(`naoachou:jogos=${all.length}:parcial=${loaded.some(l => l!.partial)}:time1=${best(teams[0]).toFixed(2)}:time2=${best(teams[1]).toFixed(2)}:par=${pair ? pair.s.toFixed(2) + '@' + pair.f.id.split(':').slice(0, 2).join(':') + '@' + pair.f.kickoff.slice(5, 16) : '-'}:dias=${days.join(',')}:registro=${bet.date.toISOString().slice(5, 16)}`);
+            steps.push(`naoachou:jogos=${all.length}:parcial=${loaded.some(l => l!.partial)}:time1=${best(teams[0]).toFixed(2)}:time2=${best(teams[1]).toFixed(2)}:par=${pair ? pair.s.toFixed(2) + '@' + pair.f.id.split(':').slice(0, 2).join(':') + '@' + pair.f.kickoff.slice(5, 16) : '-'}:letras=${teams.map(x => x.replace(/[^\p{L}\d]/gu, '').length).join(',')}:palavras=${teams.map(x => x.trim().split(/\s+/).length).join(',')}:dias=${days.join(',')}:registro=${bet.date.toISOString().slice(5, 16)}`);
           }
         }
         steps.push(`${plan.action}:${c.state}${c.fixtureId ? ':' + c.fixtureId.split(':').slice(0, 2).join(':') : ''}${r.write.status && r.write.status !== 'pending' ? ':' + r.write.status : ''}${c.score ? ':' + c.score : ''}${c.state === 'manual' || c.state === 'not_found' ? ':' + (c.note ?? '').replace(/"[^"]*"/g, '"…"').slice(0, 90) : ''}`);

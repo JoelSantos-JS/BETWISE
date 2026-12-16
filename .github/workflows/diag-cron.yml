@@ -1,4 +1,4 @@
-name: Diag dia
+name: Diag siglas
 on:
   push:
     branches: [diag/servidor]
@@ -6,7 +6,7 @@ jobs:
   uma:
     runs-on: ubuntu-latest
     steps:
-      - env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: |
-          curl -sS --max-time 90 -H "Authorization: Bearer $CRON_SECRET" "https://betwise-pearl.vercel.app/api/cron/resultados?dia=2026-12-15" | jq -c '.[]? | select(.prop == false) | {i, status, mercado, porque, simulado}' || true
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts && npx tsx scripts/diag/abbr.ts

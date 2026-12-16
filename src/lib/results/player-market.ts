@@ -134,6 +134,18 @@ const NOISE = new Set(['mais', 'menos', 'de', 'do', 'da', 'dos', 'das', 'acima',
   'impedimento', 'impedimentos', 'offside', 'offsides', 'defesa', 'defesas', 'save', 'saves', 'goleiro', 'sim', 'yes', 'incluindo', 'prorrogacao', 'com', 'the', 'of', 'in', 'por', 'cada', 'equipe', 'gk',
   'futebol', 'soccer', 'football', 'asiatico', 'asiaticos', 'asiatica', 'asiaticas', 'asian', 'linhas', 'tempo', 'normal', 'vencedor', 'ate', 'fim', 'stat', 'estatistica', 'estatisticas', 'especial', 'especiais', 'combo']);
 
+/** Por que o texto não virou aposta de jogador (só um código, para o diagnóstico; nada do texto). */
+export function playerMarketMiss(raw: string, event: string): string {
+  const t = plain(raw).replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!t) return 'vazio';
+  if (TEAM_MARKET.test(t)) return 'palavra_de_time';
+  if (PLAYER_UNSUPPORTED.test(t)) return 'nao_suportado';
+  if (/\blay\b|\bcontra\b/.test(t)) return 'lay';
+  if (!STATS.some(([, re]) => re.test(t))) return 'sem_estatistica';
+  if (!sideOf(t) && !(AT_LEAST_ONE.test(t) && !NEGATIVE.test(t))) return 'sem_linha';
+  return parsePlayerMarket(raw, event) ? 'ok' : 'nome_jogador:' + (t.split(' ').length) + 'palavras';
+}
+
 /**
  * Lê uma aposta de jogador do futebol. null quando não é (ou não dá para ter certeza).
  * Só vale nos 90 minutos e no jogo todo.
@@ -141,7 +153,7 @@ const NOISE = new Set(['mais', 'menos', 'de', 'do', 'da', 'dos', 'das', 'acima',
 export function parsePlayerMarket(raw: string, event: string): PlayerMarket | null {
   if (!raw) return null;
   const teams = splitEvent(event);
-  const paren = [...raw.matchAll(/\(([^)]*)\)/g)].map(x => x[1].trim()).filter(x => x && !/prorroga|overtime|\bot\b|incl|90|tempo/i.test(x));
+  const paren = [...raw.matchAll(/\(([^)]*)\)/g)].map(x => x[1].trim()).filter(x => x && !/prorroga|overtime|\bot\b|incl|90|tempo|regulamentar|regular|normal/i.test(x));
   let t = plain(raw).replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
   if (!t || TEAM_MARKET.test(t) || PLAYER_UNSUPPORTED.test(t) || /\blay\b|\bcontra\b/.test(t)) return null;
   const stat = STATS.find(([, re]) => re.test(t))?.[0];
@@ -154,11 +166,17 @@ export function parsePlayerMarket(raw: string, event: string): PlayerMarket | nu
   const teamWords = teams ? [...nameTokens(teams[0]), ...nameTokens(teams[1])] : [];
   const isTeam = (w: string) => teamWords.some(x => x === w || (x.length >= 4 && w.length >= 4 && (x.startsWith(w) || w.startsWith(x))));
   // O nome do time do evento sai ("Real Madrid - Vini Jr"); o que sobra é o jogador.
-  const named = words.filter(w => !NOISE.has(w) && /[a-z]/.test(w) && !isTeam(w));
+  let named = words.filter(w => !NOISE.has(w) && /[a-z]/.test(w) && !isTeam(w));
+  let teamHint: string | null = paren[0] ?? null;
+  // "Marcador - A qualquer momento (Lewandowski)": o jogador veio entre parênteses.
+  if (!named.length && paren.length === 1) {
+    const inner = plain(paren[0]).replace(/[^a-z0-9.'\- ]/g, ' ').split(/\s+/).filter(w => w && !NOISE.has(w) && /[a-z]/.test(w));
+    if (inner.length && !inner.every(isTeam)) { named = inner.filter(w => !isTeam(w)); teamHint = null; }
+  }
   const initial = named.length > 1 && named[0].length === 1 ? named[0] : null;
   const name = named.filter(w => w.length > 1);
   if (!name.length || name.join('').length < 3 || name.length > 4) return null;
-  return { kind: 'player', player: name.join(' '), initial, teamHint: paren[0] ?? null, stat, dir: side.dir, line: side.line, period: 'ft' };
+  return { kind: 'player', player: name.join(' '), initial, teamHint, stat, dir: side.dir, line: side.line, period: 'ft' };
 }
 
 // ---- Achar o jogador na escalação ----

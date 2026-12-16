@@ -37,6 +37,14 @@ const ALIASES: Record<string, string> = {
   'wolves': 'wolverhampton wanderers', 'newcastle': 'newcastle united', 'leverkusen': 'bayer leverkusen', 'dortmund': 'borussia dortmund',
   'gladbach': 'borussia monchengladbach', 'juve': 'juventus', 'napoles': 'napoli', 'roma': 'as roma', 'sporting': 'sporting cp',
   'benfica': 'sl benfica', 'porto': 'fc porto', 'ajax': 'afc ajax', 'psv': 'psv eindhoven', 'barca': 'barcelona', 'betis': 'real betis',
+  'paris sg': 'paris saint germain', 'om': 'marseille', 'olympique de marseille': 'marseille', 'ol': 'lyon', 'olympique lyonnais': 'lyon',
+  'bvb': 'borussia dortmund', 'rb leipzig': 'leipzig', 'rbl': 'leipzig', 'b04': 'bayer leverkusen', 'atm': 'atletico madrid', 'atleti': 'atletico madrid', 'rma': 'real madrid',
+  'qpr': 'queens park rangers', 'wba': 'west bromwich albion', 'west brom': 'west bromwich albion', 'sheff utd': 'sheffield united', 'sheff wed': 'sheffield wednesday',
+  'nottm forest': 'nottingham forest', 'notts forest': 'nottingham forest', 'forest': 'nottingham forest', 'boro': 'middlesbrough', 'palace': 'crystal palace',
+  'man utd.': 'manchester united', 'mufc': 'manchester united', 'mcfc': 'manchester city', 'lfc': 'liverpool', 'cfc': 'chelsea', 'thfc': 'tottenham hotspur',
+  'inter de milao': 'internazionale', 'inter milan': 'internazionale', 'sevilha': 'sevilla', 'atletico de bilbao': 'athletic club', 'athletic bilbao': 'athletic club', 'bilbao': 'athletic club',
+  'real sociedad b': 'real sociedad ii', 'sporting lisboa': 'sporting cp', 'sporting de lisboa': 'sporting cp', 'fla': 'flamengo', 'flu': 'fluminense', 'cam': 'atletico mineiro', 'cap': 'athletico paranaense',
+  'spfc': 'sao paulo', 'sep': 'palmeiras', 'scp': 'sporting cp', 'cor': 'corinthians', 'timao': 'corinthians', 'verdao': 'palmeiras', 'mengao': 'flamengo',
 };
 
 /** Apelidos da NBA. Valem junto com os do futebol ("Wolves" é Wolverhampton e também Timberwolves). */
@@ -59,10 +67,26 @@ function similarity(a: string, b: string) {
   return nba ? Math.max(base, similarityOf(nba, canonicalTeam(b))) : base;
 }
 
+/** "PSG" é Paris Saint-Germain: sigla de 2 a 4 letras com as iniciais (ou as letras em ordem, começando pela inicial) do nome. */
+function acronymOf(short: string, long: string) {
+  const s = short.replace(/[^a-z]/g, '');
+  if (s.length < 2 || s.length > 4 || /\s/.test(short.trim())) return false;
+  const words = plain(long).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(Boolean);
+  if (words.length < 2) return false;
+  if (words.map(w => w[0]).join('') === s || words.filter(w => !['de', 'do', 'da', 'del', 'la', 'the', 'of'].includes(w)).map(w => w[0]).join('') === s) return true;
+  // Sigla de 3 letras em ordem dentro do nome (MCI = Manchester CIty), começando pela inicial e passando por mais de uma palavra.
+  if (s.length !== 3 || words[0][0] !== s[0] || words.some(w => w.startsWith(s))) return false;
+  let i = 0;
+  const used = new Set<number>();
+  words.forEach((w, k) => { for (const ch of w) if (ch === s[i]) { i++; used.add(k); } });
+  return i === s.length && used.size >= 2;
+}
+
 function similarityOf(a: string, b: string) {
   const x = nameTokens(a), y = nameTokens(b);
-  if (!x.length || !y.length) return 0;
+  if (!x.length || !y.length) return acronymOf(teamKey(a), b) || acronymOf(teamKey(b), a) ? 0.95 : 0;
   if (x.join(' ') === y.join(' ')) return 1;
+  if ((x.length === 1 && acronymOf(x[0], b)) || (y.length === 1 && acronymOf(y[0], a))) return 0.95;
   const near = (p: string, q: string) => p === q || (Math.min(p.length, q.length) >= 4 && (p.startsWith(q) || q.startsWith(p)));
   const hitX = x.filter(t => y.some(u => near(t, u))).length / x.length;
   const hitY = y.filter(t => x.some(u => near(t, u))).length / y.length;
@@ -350,8 +374,8 @@ export function fromEspnEvent(ev: any, sport: SportKind, league: string, leagueN
   return {
     id: `espn:${league}:${ev.id}`, provider: 'espn', kickoff: new Date(ev.date).toISOString(), competition: leagueName,
     home: home.team.displayName, away: away.team.displayName,
-    homeNames: names(home.team.displayName, home.team.shortDisplayName, home.team.name, home.team.location),
-    awayNames: names(away.team.displayName, away.team.shortDisplayName, away.team.name, away.team.location),
+    homeNames: names(home.team.displayName, home.team.shortDisplayName, home.team.name, home.team.location, home.team.abbreviation),
+    awayNames: names(away.team.displayName, away.team.shortDisplayName, away.team.name, away.team.location, away.team.abbreviation),
     status, ft: status === 'finished' ? ft : null, ht: status === 'finished' ? ht : null,
     live: status === 'live' ? score : null, stats, clock, extraTime,
     logos: { home: typeof home.team.logo === 'string' ? home.team.logo : null, away: typeof away.team.logo === 'string' ? away.team.logo : null },

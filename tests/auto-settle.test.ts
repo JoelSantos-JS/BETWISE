@@ -132,6 +132,18 @@ test('accepts one strong team when the other name only partly matches, never a g
   assert.equal(matchFixture('Real Madrid x Deportivo Alaves', list, new Date('2026-12-20T18:00:00Z')), null);
 });
 
+test('finds the game by a club abbreviation or nickname, checked against the other team', () => {
+  const list = [fx('1', 'Paris Saint-Germain', 'Olympique de Marseille', '2026-12-15T20:00:00Z'), fx('2', 'Manchester City', 'Bradford City', '2026-12-15T20:00:00Z'),
+    fx('3', 'Real Madrid', 'Atlético Madrid', '2026-12-15T20:00:00Z')];
+  const near = new Date('2026-12-15T18:00:00Z');
+  assert.equal(matchFixture('PSG x OM', list, near)?.fixture.id, '1');
+  assert.equal(matchFixture('Marseille vs PSG', list, near)?.swapped, true);
+  assert.equal(matchFixture('MCI x Bradford', list, near)?.fixture.id, '2');
+  assert.equal(matchFixture('RMA x Atleti', list, near)?.fixture.id, '3');
+  // A sigla sozinha não basta: o outro time tem que bater.
+  assert.equal(matchFixture('PSG x Lyon', list, near), null);
+});
+
 test('normalizes provider payloads and keeps 90 minutes', () => {
   const fd = fromFootballData({ id: 9, utcDate: '2026-12-13T19:00:00Z', status: 'FINISHED', competition: { name: 'Campeonato Brasileiro Série A' },
     homeTeam: { name: 'CR Flamengo', shortName: 'Flamengo' }, awayTeam: { name: 'SE Palmeiras', shortName: 'Palmeiras' },
