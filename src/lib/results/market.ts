@@ -14,6 +14,8 @@ export type Market =
   | { kind: 'eh'; pick: TeamRef | 'draw'; line: number; period: Period }
   /** Handicap de escanteios/cartões/chutes no jogo todo (linha asiática). */
   | { kind: 'statAh'; stat: StatKey; pick: TeamRef; line: number; period: 'ft' }
+  /** Para se classificar (mata-mata): vale prorrogação, pênaltis e o agregado da ida e volta. */
+  | { kind: 'qualify'; pick: TeamRef; period: 'ft' }
   | { kind: 'total'; dir: 'over' | 'under'; line: number; team: TeamRef | null; period: Period }
   | { kind: 'btts'; yes: boolean; period: Period }
   | { kind: 'score'; team1: number; team2: number; period: Period }
@@ -104,6 +106,16 @@ function withoutTeamNumbers(t: string, team1: string, team2: string) {
   return t.split(' ').map(w => !/^[+-]/.test(w) && nums.has(w.replace(/[^a-z0-9]/g, '')) ? ' ' : w).join(' ').replace(/\s+/g, ' ');
 }
 
+const QUALIFY = /\b(?:para (?:se )?classificar|se classifica(?:r)?|classifica(?:cao|r|do|da)?|qualifica(?:r|cao|do|da)?|to qualify|qualif(?:y|ies|ied|ying)|para avancar|avanca(?:r)?|passa(?:r)? de fase|segue na copa|to advance|advances?|clasifica(?:r|cion|do)?|pasa de ronda)\b/g;
+
+/** "Flamengo para se classificar", "Classificação: PSG", "To qualify - Liverpool", "Palmeiras avança". */
+function parseQualify(t: string, team1: string, team2: string): Market | null {
+  if (!new RegExp(QUALIFY.source).test(t) || /campeao|titulo|vencedor da (liga|copa|competicao)|outright|\bwinner\b|grupo|tabela|ranking/.test(t)) return null;
+  const rest = t.replace(QUALIFY, ' ').replace(/\blay\b|\(contra\)|\bcontra\b|\bback\b|\(a favor\)|\bsim\b|\byes\b|\bo time\b|\bvai\b|\bpara\b|\bmercado\b|[-:|()]/g, ' ').replace(/\s+/g, ' ').trim();
+  const side = sideFromText(rest, team1, team2);
+  return side && side !== 'draw' ? { kind: 'qualify', pick: side, period: 'ft' } : null;
+}
+
 /** Uma palavra inteira do nome (4+ letras) aparece no texto. */
 function strongHit(t: string, team: string) {
   const words = new Set(nameTokens(t));
@@ -170,6 +182,8 @@ export function parseMarket(raw: string, event: string): ParsedMarket | null {
   if (derived) return { market: derived, lay: /\blay\b|\(contra\)|\bcontra\b/.test(t) };
   const player = parsePlayerMarket(raw, event);
   if (player) return { market: player, lay: false };
+  const qualify = parseQualify(t, team1, team2);
+  if (qualify) return { market: qualify, lay: /\blay\b|\(contra\)|\bcontra\b/.test(t) };
   if (UNSUPPORTED.test(t)) return null;
   const lay = /\blay\b|\(contra\)|\bcontra\b/.test(t);
   t = t.replace(/\blay\b|\(contra\)|\bcontra\b|\bback\b|\(a favor\)/g, ' ').replace(/\s+/g, ' ').trim();

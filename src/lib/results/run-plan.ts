@@ -20,7 +20,7 @@ export function planRun(rows: { id: string; bet: () => Bet; event?: string }[], 
       const plan = planCheck(bet, now, sources);
       const sport = sportKind(bet.sport) ?? 'football';
       if (plan.action === 'wait') wake(plan.at.getTime());
-      else if (plan.action === 'lookup') work.push({ bet, days: plan.days, provider: plan.provider, sport });
+      else if (plan.action === 'lookup') work.push({ bet, days: plan.days, provider: plan.provider, league: plan.league ?? null, sport });
       else if (plan.action === 'result') work.push({ bet, days: [plan.day], provider: plan.provider, league: plan.league, sport });
       else if (plan.action === 'serp') serpWork.push({ bet, query: plan.query, sport: plan.sport });
       // A ESPN não tinha achado antes: procura de novo pelo nome (só grava se achar).

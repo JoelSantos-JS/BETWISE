@@ -23,6 +23,10 @@ export type Fixture = {
   extraTime?: boolean;
   /** Placar de cada um dos 4 quartos (basquete/NFL, ESPN), sem a prorrogação. */
   quarters?: { home: number; away: number }[] | null;
+  /** Mata-mata (ESPN, futebol): ida ou volta, e quem passou de fase, contando prorrogação, pênaltis e agregado. */
+  knockout?: { leg: 1 | 2 | null; advanced: 'home' | 'away' | null } | null;
+  /** Placar com a prorrogação (futebol), quando teve. */
+  aet?: { home: number; away: number } | null;
   logos?: { home: string | null; away: string | null } | null;
   /** Placar parcial enquanto o jogo está rolando. */
   live?: { home: number; away: number } | null;
@@ -151,8 +155,9 @@ function pick(scored: FixtureMatch[]): FixtureMatch | null {
   return scored[0];
 }
 
-export function betScore(f: Fixture, swapped: boolean): BetScore | null {
-  if (!f.ft) return null;
+/** aetOnly: sem o placar dos 90 (prorrogação sem os minutos dos gols), usa o placar com a prorrogação; só para a classificação. */
+export function betScore(f: Fixture, swapped: boolean, aetOnly = false): BetScore | null {
+  if (!f.ft && !(aetOnly && f.aet && f.knockout)) return null;
   const pair = (g: { home: number; away: number }): [number, number] => swapped ? [g.away, g.home] : [g.home, g.away];
   const stats = f.stats ? (swapped ? { team1: f.stats.away, team2: f.stats.home } : { team1: f.stats.home, team2: f.stats.away }) : null;
   const tl = f.players?.timeline;
@@ -161,8 +166,9 @@ export function betScore(f: Fixture, swapped: boolean): BetScore | null {
     corners: tl.corners.map(c => ({ ...c, team: side(c.team) })), goals: tl.goals.map(g => ({ ...g, team: side(g.team) })),
     cornerTotals: tl.cornerTotals ? (swapped ? { team1: tl.cornerTotals.away, team2: tl.cornerTotals.home } : { team1: tl.cornerTotals.home, team2: tl.cornerTotals.away }) : null,
   } : null;
-  return { ft: pair(f.ft), ht: f.ht ? pair(f.ht) : null, stats, extraTime: Boolean(f.extraTime), ...(f.players !== undefined ? { players: f.players } : {}),
+  return { ft: pair(f.ft ?? f.aet!), ht: f.ht ? pair(f.ht) : null, stats, extraTime: Boolean(f.extraTime), ...(f.players !== undefined ? { players: f.players } : {}),
     ...(f.quarters ? { quarters: f.quarters.map(pair) } : {}),
+    ...(f.knockout ? { knockout: { leg: f.knockout.leg, advanced: f.knockout.advanced ? side(f.knockout.advanced) : null } } : {}),
     ...(timeline ? { timeline } : {}) };
 }
 
@@ -346,6 +352,37 @@ const US_PERIODS: Record<Exclude<SportKind, 'football'>, { regular: number; labe
   baseball: { regular: 9, label: p => `${p}ª entrada`, halves: false },
 };
 
+/**
+ * Quem passou de fase, pelo que a ESPN marca: "advance" no time; na volta, o vencedor do confronto, o agregado e os pênaltis;
+ * em jogo único, o vencedor com prorrogação e pênaltis. Ida e volta sem marca de ida/volta não dá para saber: fica null.
+ */
+function espnKnockout(c: any, home: any, away: any, typeName: string, score: { home: number; away: number } | null): Fixture['knockout'] {
+  const legNo = espnInt(c?.leg?.value);
+  const leg = legNo === 1 || legNo === 2 ? legNo : null;
+  const series = c?.series && typeof c.series === 'object' ? c.series : null;
+  const twoLegs = leg !== null || series?.totalCompetitions === 2;
+  const tid = (t: any) => String(t?.team?.id ?? t?.id ?? '');
+  const by = (a: number | null, b: number | null): 'home' | 'away' | null => a === null || b === null || a === b ? null : a > b ? 'home' : 'away';
+  const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : espnInt(v);
+  const flag = home?.advance === true ? 'home' : away?.advance === true ? 'away' : null;
+  if (flag) return { leg, advanced: flag };
+  const shootout = by(num(home?.shootoutScore), num(away?.shootoutScore));
+  if (twoLegs) {
+    if (leg === 1 || (series && series.completed !== true)) return { leg: leg ?? 1, advanced: null };
+    const w = (Array.isArray(series?.competitors) ? series.competitors : []).find((x: any) => x?.winner === true);
+    const wid = w ? String(w.id ?? '') : '';
+    const fromSeries = wid && wid === tid(home) ? 'home' : wid && wid === tid(away) ? 'away' : null;
+    return { leg: 2, advanced: fromSeries ?? by(num(home?.aggregateScore), num(away?.aggregateScore)) ?? shootout };
+  }
+  // Série de melhor de 3 (MLS) e afins: só com a marca de quem avançou.
+  if (series) return null;
+  const decided = /AET|PEN|EXTRA|SHOOTOUT/.test(typeName);
+  const winner = home?.winner === true ? 'home' : away?.winner === true ? 'away' : null;
+  const advanced = shootout ?? winner ?? (score ? by(score.home, score.away) : null);
+  // Empate no tempo normal sem prorrogação nem pênaltis: não é mata-mata de jogo único.
+  return advanced || decided ? { leg: null, advanced } : null;
+}
+
 export function fromEspnEvent(ev: any, sport: SportKind, league: string, leagueName = ''): Fixture | null {
   const c = ev?.competitions?.[0];
   const teams = Array.isArray(c?.competitors) ? c.competitors : [];
@@ -359,7 +396,7 @@ export function fromEspnEvent(ev: any, sport: SportKind, league: string, leagueN
   const sh = espnInt(home.score), sa = espnInt(away.score);
   const score = sh !== null && sa !== null ? { home: sh, away: sa } : null;
   let ft: Fixture['ft'] = null, ht: Fixture['ht'] = null, stats: Fixture['stats'] = null, extraTime = false, clock: string | null = null;
-  let quarters: Fixture['quarters'] = null;
+  let quarters: Fixture['quarters'] = null, knockout: Fixture['knockout'] = null;
   const clockText = String(st.displayClock ?? '');
   if (sport !== 'football') {
     const us = US_PERIODS[sport];
@@ -393,6 +430,7 @@ export function fromEspnEvent(ev: any, sport: SportKind, league: string, leagueN
       shotsOnTarget: espnStat(side, 'shotsOnTarget'), cards: cardsOf(side, false), red: cardsOf(side, true),
     });
     stats = { home: teamStats(home), away: teamStats(away) };
+    if (status === 'finished') knockout = espnKnockout(c, home, away, typeName, score);
     clock = /HALFTIME/.test(typeName) ? 'Intervalo' : status === 'live' ? `${period === 1 ? '1ºT' : period === 2 ? '2ºT' : 'Prorr.'} ${clockText}`.trim() : null;
   }
   return {
@@ -402,6 +440,7 @@ export function fromEspnEvent(ev: any, sport: SportKind, league: string, leagueN
     awayNames: names(away.team.displayName, away.team.shortDisplayName, away.team.name, away.team.location, away.team.abbreviation),
     status, ft: status === 'finished' ? ft : null, ht: status === 'finished' ? ht : null,
     live: status === 'live' ? score : null, stats, clock, extraTime, ...(status === 'finished' && quarters ? { quarters } : {}),
+    ...(knockout ? { knockout } : {}), ...(status === 'finished' && extraTime && sport === 'football' && score ? { aet: score } : {}),
     logos: { home: typeof home.team.logo === 'string' ? home.team.logo : null, away: typeof away.team.logo === 'string' ? away.team.logo : null },
   };
 }

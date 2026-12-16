@@ -22,11 +22,17 @@ export type AutoCheck = {
   settledAt?: string | null;
   serpTries?: number | null; // buscas na SerpApi gastas com esta aposta
   missed?: ProviderId[] | null; // fontes que não têm este jogo; passa para a próxima
+  firstLeg?: string | null; // aposta de classificação feita no jogo de ida: id da ida; procura a volta
 };
 
 const MIN = 60_000, HOUR = 60 * MIN;
 /** Jogo ou registro mais antigo que isto não entra mais na conferência automática. */
 export const OLD_AFTER = 7 * 24 * HOUR;
+/** Classificação apostada na ida: procura a volta por até este tempo depois da ida. */
+const SECOND_LEG_WITHIN = 30 * 24 * HOUR;
+/** Procura a volta nestes dias à frente, só na liga da ida. */
+const SECOND_LEG_DAYS = 10;
+const SECOND_LEG_RETRY = 12 * HOUR;
 /** Depois do apito inicial, quando olhar o placar: 90 min + intervalo + acréscimos. */
 export const FIRST_CHECK_AFTER = 115 * MIN;
 const RETRY_LIVE = 15 * MIN;
@@ -75,7 +81,7 @@ export function typedKickoff(bet: Pick<Bet, 'tipKickoff'>) {
 export type Plan =
   | { action: 'skip' }
   | { action: 'wait'; at: Date }
-  | { action: 'lookup'; days: string[]; provider: FeedId }
+  | { action: 'lookup'; days: string[]; provider: FeedId; league?: string | null }
   | { action: 'result'; day: string; provider: FeedId; league?: string | null }
   | { action: 'serp'; query: string; sport: SportKind };
 
@@ -99,7 +105,7 @@ export function planCheck(bet: Bet, now: Date, sources: Sources = { daily: true,
   if (check?.state === 'postponed' && !next) return { action: 'skip' };
   // Aposta de mais de uma semana (jogo ou registro): sobra de importação antiga, não é jogo de agora. Fica para o usuário.
   const ref = check?.kickoff ? new Date(check.kickoff) : typedKickoff(bet) ?? new Date(bet.date);
-  if (Number.isFinite(ref.getTime()) && now.getTime() - ref.getTime() > OLD_AFTER) return { action: 'skip' };
+  if (Number.isFinite(ref.getTime()) && now.getTime() - ref.getTime() > (check?.firstLeg ? SECOND_LEG_WITHIN : OLD_AFTER)) return { action: 'skip' };
   // Ordem: ESPN (grátis, cobre muitas ligas e a NBA), depois football-data, por último a SerpApi (250 buscas por mês).
   const feeds: FeedId[] = [];
   if (sources.espn) feeds.push('espn');
@@ -124,6 +130,12 @@ export function planCheck(bet: Bet, now: Date, sources: Sources = { daily: true,
   const own = check?.provider === feed ? check : null;
   if (own && !next && own.state === 'not_found') return { action: 'skip' };
   if (own && next && next > now) return { action: 'wait', at: next };
+  // Classificação apostada na ida: procura a volta nos próximos dias, só na liga da ida.
+  if (own?.firstLeg && !own.fixtureId) {
+    const start = brDay(now);
+    return { action: 'lookup', days: Array.from({ length: SECOND_LEG_DAYS }, (_, i) => shiftBrDay(start, i)), provider: feed,
+      league: own.firstLeg.startsWith('espn:') ? own.firstLeg.split(':')[1] : null };
+  }
   if (own?.fixtureId && own.kickoff) {
     const kickoff = new Date(own.kickoff);
     const due = new Date(kickoff.getTime() + (feed === 'espn' ? GAME_LENGTH[sport] - 15 * MIN : FIRST_CHECK_AFTER));
@@ -193,7 +205,13 @@ export function needsPlayers(bet: Pick<Bet, 'type' | 'betType' | 'subBets' | 'ev
 export function fixtureFor(bet: Bet, fixtures: Fixture[], provider: ProviderId): { fixture: Fixture; swapped: boolean } | null {
   const prior = bet.autoCheck && bet.autoCheck.terms === betTerms(bet) ? bet.autoCheck : null;
   const known = prior?.fixtureId ? fixtures.find(f => f.id === prior.fixtureId && f.provider === provider) : undefined;
-  return known ? { fixture: known, swapped: Boolean(prior?.swapped) } : matchFixture(bet.event, fixtures, typedKickoff(bet) ?? undefined);
+  if (known) return { fixture: known, swapped: Boolean(prior?.swapped) };
+  // Procurando o jogo de volta: qualquer jogo dos dois times depois da ida.
+  if (prior?.firstLeg && !prior.fixtureId) {
+    const after = prior.kickoff ? Date.parse(prior.kickoff) : 0;
+    return matchFixture(bet.event, fixtures.filter(f => f.id !== prior.firstLeg && Date.parse(f.kickoff) > after + 12 * HOUR));
+  }
+  return matchFixture(bet.event, fixtures, typedKickoff(bet) ?? undefined);
 }
 
 /** Id do jogo na ESPN ("espn:eng.1:401879209" → liga e evento). */
@@ -226,6 +244,12 @@ export function applyFixtures(bet: Bet, fixtures: Fixture[], now: Date, provider
   const match = fixtureFor(bet, fixtures, provider);
   const sport = sportKind(bet.sport) ?? 'football';
   const base = { terms, provider, note: null, missed: prior?.missed ?? null } satisfies Partial<AutoCheck>;
+  if (!match && prior?.firstLeg && !prior.fixtureId) {
+    const since = prior.kickoff ? now.getTime() - Date.parse(prior.kickoff) : 0;
+    return { autoCheck: since > SECOND_LEG_WITHIN
+      ? { ...prior, state: 'manual', nextCheckAt: null, note: 'Não achei o jogo de volta na ESPN. Confira a classificação à mão.' }
+      : { ...prior, nextCheckAt: new Date(now.getTime() + SECOND_LEG_RETRY).toISOString() } };
+  }
   if (!match && provider === 'espn') {
     const since = prior?.kickoff ? now.getTime() - new Date(prior.kickoff).getTime() : 0;
     // Já tinha o jogo: pode ter sido só uma liga que não respondeu agora.
@@ -260,10 +284,18 @@ export function applyFixtures(bet: Bet, fixtures: Fixture[], now: Date, provider
 
 function finish(bet: Bet, f: Fixture, swapped: boolean, fixtureInfo: Omit<AutoCheck, 'state'>, withKickoff: { tipKickoff?: string }, now: Date): CheckUpdate {
   const updatedTerms = betTerms({ ...bet, ...withKickoff });
-  const score = betScore(f, swapped);
+  const legs = bet.type === 'single' ? [bet.betType ?? ''] : (bet.subBets ?? []).map(l => l.betType ?? '');
+  const kinds = legs.map(t => parseMarket(t, bet.event)?.market.kind);
+  // Só classificação: não precisa do placar dos 90 minutos.
+  const score = betScore(f, swapped, kinds.length > 0 && kinds.every(k => k === 'qualify'));
   if (!score) {
     return { ...withKickoff, autoCheck: { ...fixtureInfo, terms: updatedTerms, state: 'manual', nextCheckAt: null,
       note: 'O jogo foi para a prorrogação e a fonte não separou o placar dos 90 minutos.' } };
+  }
+  // Classificação apostada no jogo de ida: espera a volta, que decide.
+  if (score.knockout?.leg === 1 && fixtureInfo.provider === 'espn' && kinds.includes('qualify')) {
+    return { ...withKickoff, autoCheck: { ...fixtureInfo, terms: updatedTerms, state: 'scheduled', fixtureId: null, firstLeg: f.id, score: scoreText(score),
+      nextCheckAt: new Date(now.getTime() + SECOND_LEG_RETRY).toISOString(), note: 'Jogo de ida. A classificação sai no jogo de volta.' } };
   }
   const result = settleFromScore(bet, score);
   if (!result.ok) {
@@ -320,7 +352,8 @@ export function autoCheckText(bet: Bet): string | null {
   const at = (iso?: string | null) => iso ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)) : '';
   switch (c.state) {
     case 'settled': return `Conferida sozinha: ${c.score ?? ''}${c.fixture ? ' · ' + c.fixture : ''}`;
-    case 'scheduled': return `Jogo ${at(c.kickoff)} · confere sozinha a partir de ${at(c.nextCheckAt)}`;
+    case 'scheduled': return c.firstLeg && !c.fixtureId ? `Ida: ${c.score ?? ''} · a classificação sai no jogo de volta`
+      : `Jogo ${at(c.kickoff)} · confere sozinha a partir de ${at(c.nextCheckAt)}`;
     case 'waiting': return 'Aguardando a conferência automática';
     case 'not_found': return c.note ?? 'Jogo não encontrado na fonte.';
     case 'postponed': return c.note ?? 'Jogo adiado.';
