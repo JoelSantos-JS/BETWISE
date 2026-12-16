@@ -11,6 +11,8 @@ import { sportKind } from '../results/settle';
 import { splitEvent } from '../results/market';
 import { teamScore } from '../results/fixtures';
 import type { WorkItem } from '../results/run-plan';
+import { boxScore } from '../props/espn-nba';
+import { settleProp } from '../props/model';
 
 export async function dayDiag(db: Firestore, day: string, now: Date, full = false) {
   const start = new Date(day + 'T00:00:00-03:00'), end = new Date(start.getTime() + 86_400_000);
@@ -30,7 +32,14 @@ export async function dayDiag(db: Firestore, day: string, now: Date, full = fals
         horario: stored.tipKickoff ? 'sim' : 'nao', robo: x.autoCheck?.state ?? null, roboFechou: x.autoCheck?.settledAt ? 'sim' : 'nao',
         mercado: (stored.type === 'single' ? [stored.betType ?? ''] : (stored.subBets ?? []).map(l => l.betType ?? '')).map(t => parseMarket(t, stored.event ?? '')?.market.kind ?? 'nao_lido').join('+') };
       if (full) { row.evento = stored.event; row.mercados = stored.type === 'single' ? [stored.betType] : (stored.subBets ?? []).map(l => l.betType); }
-      if (!sport || stored.prop) { out.push(row); continue; }
+      if (stored.prop) {
+        // Prop: o que o robô diria agora com o box score do ESPN (resultado e valor, sem nome de jogador).
+        const b = await boxScore(stored.prop.eventId).catch(() => null);
+        const r = b && settleProp(stored.prop, b, now);
+        row.simulado = !b ? 'sem_box' : !r ? `aberto:${b.state}` : `${r.state}:${r.outcome ?? '-'}:${r.value ?? '-'}`;
+        out.push(row); continue;
+      }
+      if (!sport) { out.push(row); continue; }
       const fresh: Bet = { ...stored, status: 'pending', autoCheck: null, realizedProfit: null };
       const kick = typedKickoff(fresh);
       // 1) Como o robô viu durante o jogo (40 min depois do início, ou no meio do dia sem horário).
