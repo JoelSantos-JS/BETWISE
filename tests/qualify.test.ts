@@ -91,3 +91,19 @@ test('classificação apostada na ida espera a volta e fecha pelo agregado', () 
   assert.equal(done.autoCheck.state, 'settled');
   assert.equal(done.autoCheck.fixtureId, 'espn:mex.1:3');
 });
+
+test('vitória no tempo normal só conta como classificação em copa de jogo único', () => {
+  const win = (league: string) => fromEspnEvent(ev('7', '2026-12-16T20:00Z', 'STATUS_FULL_TIME', { id: '1', name: 'Torino', ha: 'home', g: 2, w: true }, { id: '2', name: 'Lazio', ha: 'away', g: 1, w: false }), 'football', league)!.knockout ?? null;
+  assert.deepEqual(win('ita.coppa_italia'), { leg: null, advanced: 'home' });
+  // Liga, fase de grupos ou jogo de "todos" sem a marca da ESPN: não é mata-mata.
+  assert.equal(win('ita.1'), null);
+  assert.equal(win('all'), null);
+  // Sem a marca, a aposta espera a ESPN marcar, e depois de 2 dias fica para o usuário.
+  const f = fromEspnEvent(ev('8', '2026-12-16T20:00Z', 'STATUS_FULL_TIME', { id: '1', name: 'Mamelodi Sundowns', ha: 'home', g: 1, w: true }, { id: '2', name: 'Cruz Azul', ha: 'away', g: 0, w: false }), 'football', 'all')!;
+  const b = bet('Mamelodi Sundowns x Cruz Azul', 'Mamelodi Sundowns para se classificar', '2026-12-16T17:00');
+  const wait = applyFixtures(b, [f], new Date('2026-12-16T23:00:00Z'), 'espn');
+  assert.equal(wait.autoCheck.state, 'scheduled');
+  assert.equal(wait.status, undefined);
+  const late = applyFixtures({ ...b, autoCheck: wait.autoCheck } as Bet, [f], new Date('2026-12-19T23:00:00Z'), 'espn');
+  assert.equal(late.autoCheck.state, 'manual');
+});

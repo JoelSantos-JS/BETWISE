@@ -356,7 +356,10 @@ const US_PERIODS: Record<Exclude<SportKind, 'football'>, { regular: number; labe
  * Quem passou de fase, pelo que a ESPN marca: "advance" no time; na volta, o vencedor do confronto, o agregado e os pênaltis;
  * em jogo único, o vencedor com prorrogação e pênaltis. Ida e volta sem marca de ida/volta não dá para saber: fica null.
  */
-function espnKnockout(c: any, home: any, away: any, typeName: string, score: { home: number; away: number } | null): Fixture['knockout'] {
+/** Copas nacionais de jogo único (as semifinais de ida e volta vêm com a marca de ida/volta da ESPN). */
+const SINGLE_GAME_CUPS = new Set(['esp.copa_del_rey', 'ita.coppa_italia', 'eng.fa', 'eng.league_cup', 'ger.dfb_pokal', 'fra.coupe_de_france']);
+
+function espnKnockout(c: any, home: any, away: any, typeName: string, score: { home: number; away: number } | null, league: string): Fixture['knockout'] {
   const legNo = espnInt(c?.leg?.value);
   const leg = legNo === 1 || legNo === 2 ? legNo : null;
   const series = c?.series && typeof c.series === 'object' ? c.series : null;
@@ -378,9 +381,9 @@ function espnKnockout(c: any, home: any, away: any, typeName: string, score: { h
   if (series) return null;
   const decided = /AET|PEN|EXTRA|SHOOTOUT/.test(typeName);
   const winner = home?.winner === true ? 'home' : away?.winner === true ? 'away' : null;
-  const advanced = shootout ?? winner ?? (score ? by(score.home, score.away) : null);
-  // Empate no tempo normal sem prorrogação nem pênaltis: não é mata-mata de jogo único.
-  return advanced || decided ? { leg: null, advanced } : null;
+  // Vitória no tempo normal só vale como classificação numa copa de jogo único: em liga e em fase de grupos não é mata-mata.
+  if (!decided) return SINGLE_GAME_CUPS.has(league) && score && score.home !== score.away ? { leg: null, advanced: by(score.home, score.away) } : null;
+  return { leg: null, advanced: shootout ?? winner ?? (score ? by(score.home, score.away) : null) };
 }
 
 export function fromEspnEvent(ev: any, sport: SportKind, league: string, leagueName = ''): Fixture | null {
@@ -430,7 +433,7 @@ export function fromEspnEvent(ev: any, sport: SportKind, league: string, leagueN
       shotsOnTarget: espnStat(side, 'shotsOnTarget'), cards: cardsOf(side, false), red: cardsOf(side, true),
     });
     stats = { home: teamStats(home), away: teamStats(away) };
-    if (status === 'finished') knockout = espnKnockout(c, home, away, typeName, score);
+    if (status === 'finished') knockout = espnKnockout(c, home, away, typeName, score, league);
     clock = /HALFTIME/.test(typeName) ? 'Intervalo' : status === 'live' ? `${period === 1 ? '1ºT' : period === 2 ? '2ºT' : 'Prorr.'} ${clockText}`.trim() : null;
   }
   return {

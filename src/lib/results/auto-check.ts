@@ -33,6 +33,7 @@ const SECOND_LEG_WITHIN = 30 * 24 * HOUR;
 /** Procura a volta nestes dias à frente, só na liga da ida. */
 const SECOND_LEG_DAYS = 10;
 const SECOND_LEG_RETRY = 12 * HOUR;
+const QUALIFY_WAIT = 48 * HOUR, QUALIFY_RETRY = 6 * HOUR;
 /** Depois do apito inicial, quando olhar o placar: 90 min + intervalo + acréscimos. */
 export const FIRST_CHECK_AFTER = 115 * MIN;
 const RETRY_LIVE = 15 * MIN;
@@ -298,6 +299,11 @@ function finish(bet: Bet, f: Fixture, swapped: boolean, fixtureInfo: Omit<AutoCh
       nextCheckAt: new Date(now.getTime() + SECOND_LEG_RETRY).toISOString(), note: 'Jogo de ida. A classificação sai no jogo de volta.' } };
   }
   const result = settleFromScore(bet, score);
+  // A ESPN marca quem passou de fase depois do jogo: espera até 2 dias antes de deixar para o usuário.
+  if (!result.ok && kinds.includes('qualify') && !score.knockout?.advanced && fixtureInfo.provider === 'espn' && sportKind(bet.sport) === 'football' && now.getTime() - new Date(f.kickoff).getTime() < QUALIFY_WAIT) {
+    return { ...withKickoff, autoCheck: { ...fixtureInfo, terms: updatedTerms, state: 'scheduled', score: scoreText(score),
+      nextCheckAt: new Date(now.getTime() + QUALIFY_RETRY).toISOString(), note: 'Esperando a ESPN marcar quem se classificou.' } };
+  }
   if (!result.ok) {
     return { ...withKickoff, autoCheck: { ...fixtureInfo, terms: updatedTerms, state: 'manual', nextCheckAt: null, score: scoreText(score), note: result.reason } };
   }
