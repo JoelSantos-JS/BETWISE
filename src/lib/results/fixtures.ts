@@ -82,6 +82,19 @@ function acronymOf(short: string, long: string) {
   return i === s.length && used.size >= 2;
 }
 
+/** Sigla solta de 2 a 4 letras que começa como o nome e tem as letras em ordem nele ("MAL" em Málaga, "SEV" em Sevilla). Só vale junto com o outro time certo. */
+function looseAbbr(short: string, names: string[]) {
+  const s = teamKey(short).replace(/\s/g, '');
+  if (!/^[a-z]{2,4}$/.test(s) || /\s/.test(teamKey(short))) return false;
+  return names.some(n => {
+    const flat = teamKey(n).split(' ').filter(w => !['fc', 'cf', 'sc', 'ac', 'cd', 'ca', 'ce', 'ud', 'rc', 'club', 'clube', 'real'].includes(w)).join('');
+    if (flat[0] !== s[0]) return false;
+    let i = 0;
+    for (const ch of flat) if (ch === s[i]) i++;
+    return i === s.length;
+  });
+}
+
 function similarityOf(a: string, b: string) {
   const x = nameTokens(a), y = nameTokens(b);
   if (!x.length || !y.length) return acronymOf(teamKey(a), b) || acronymOf(teamKey(b), a) ? 0.95 : 0;
@@ -114,9 +127,11 @@ export function matchFixture(event: string, fixtures: Fixture[], near?: Date): F
     const hours = near ? Math.abs(new Date(f.kickoff).getTime() - near.getTime()) / 3_600_000 : 0;
     const penalty = Math.min(0.2, hours / 240);
     // Um time igual e o outro só parecido ("Real Sociedad B" no ESPN como "Sanse"): guarda para a reserva abaixo.
-    const pair = (a: number, b: number) => Math.max(a, b) >= 0.95 && Math.min(a, b) >= 0.4;
+    // Um time certo e o outro parecido, ou escrito como sigla com as letras em ordem no nome ("MAL" = Málaga).
+    const pair = (a: number, b: number, ta: string, tb: string, na: string[], nb: string[]) =>
+      (a >= 0.95 && (b >= 0.4 || looseAbbr(tb, nb))) || (b >= 0.95 && (a >= 0.4 || looseAbbr(ta, na)));
     const d1 = teamScore(t1, f.homeNames), d2 = teamScore(t2, f.awayNames), s1 = teamScore(t1, f.awayNames), s2 = teamScore(t2, f.homeNames);
-    const strong = pair(d1, d2) ? { swapped: false } : pair(s1, s2) ? { swapped: true } : null;
+    const strong = pair(d1, d2, t1, t2, f.homeNames, f.awayNames) ? { swapped: false } : pair(s1, s2, t1, t2, f.awayNames, f.homeNames) ? { swapped: true } : null;
     return { fixture: f, swapped: swapped > direct, score: Math.max(direct, swapped) - penalty, strong, penalty };
   });
   const good = scored.filter(x => x.score >= 0.6).sort((a, b) => b.score - a.score).map(({ fixture, swapped, score }) => ({ fixture, swapped, score }));
