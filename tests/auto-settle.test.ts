@@ -295,3 +295,9 @@ test('only checks between the kickoff and the likely end plus 3 hours', async ()
   assert.deepEqual(espnRetryDays(missed, new Date('2026-12-13T17:00:00-03:00'), sources), ['2026-12-13']);
   assert.equal(espnRetryDays(missed, new Date('2026-12-13T22:00:00-03:00'), sources), null);
 });
+
+test('an ESPN abbreviation never matches the initials of a long team name in the bet', () => {
+  const list = [fx('1', 'Bradford City', 'Manchester City', '2026-12-13T19:00:00Z', { homeNames: ['Bradford City', 'BRA'], awayNames: ['Manchester City', 'MCI'] })];
+  assert.equal(matchFixture('Blue Rose Athletic x Manchester City', list), null);
+  assert.equal(matchFixture('BRA x MCI', list)?.fixture.id, '1');
+});
