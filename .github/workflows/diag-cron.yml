@@ -8,13 +8,15 @@ jobs:
     steps:
       - run: |
           B=https://site.api.espn.com/apis/site/v2/sports/soccer
-          curl -sS --max-time 30 "$B/eng.league_cup/scoreboard?dates=20261216" | jq -c '.events[] | {name, st: .status.type.name, t: (.competitions[0].competitors | map({ha: .homeAway, n: .team.shortDisplayName, g: .score, shots: ((.statistics // []) | map(select(.name=="totalShots")) | map(.displayValue) | first)}))}' || true
-          echo "== chaves mata-mata"
-          for L in eng.league_cup mex.1 bra.copa_do_brazil conmebol.libertadores conmebol.sudamericana fifa.intercontinental_cup; do
-            curl -sS --compressed --max-time 30 "$B/$L/scoreboard?dates=20261201-20261216" -o /tmp/s.json; head -c 120 /tmp/s.json; echo; cat /tmp/s.json | jq -c --arg L "$L" '.events[]? | {L: $L, name, date, st: .status.type.name, det: .status.type.detail, leg: .competitions[0].leg, series: .competitions[0].series, notes: [.competitions[0].notes[]?.headline], ck: (.competitions[0] | keys), t: (.competitions[0].competitors | map({n: .team.shortDisplayName, g: .score, w: .winner, adv: .advance, agg: .aggregateScore, so: .shootoutScore, k: keys}))}' | tail -n 6 || true
+          for L in eng.league_cup mex.1 esp.copa_del_rey ita.coppa_italia usa.1 bra.copa_do_brazil fifa.intercontinental_cup conmebol.sudamericana; do
+            for D in $(seq 20261128 20261130) $(seq 20261201 20261216); do
+              curl -sS --compressed --max-time 20 "$B/$L/scoreboard?dates=$D" | jq -c --arg L "$L" '.events[]? | select(.status.type.completed) | {L: $L, d: .date[0:10], name, st: .status.type.name, det: .status.type.detail, leg: .competitions[0].leg, series: .competitions[0].series, notes: [.competitions[0].notes[]?.headline], t: (.competitions[0].competitors | map({n: .team.shortDisplayName, g: .score, w: .winner, adv: .advance, agg: .aggregateScore, so: .shootoutScore}))}' 2>/dev/null || true
+            done
           done
+          echo "== chaves"
+          curl -sS --compressed --max-time 20 "$B/mex.1/scoreboard?dates=20261213" | jq -c '.events[0].competitions[0] | {ck: keys, tk: (.competitors[0] | keys)}' || true
       - uses: actions/checkout@v4
         with: { ref: diag/servidor }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm ci --ignore-scripts --no-audit --no-fund && npx tsx scripts/diag/handicap.ts
+      - run: npm ci --ignore-scripts --no-audit --no-fund && echo skip
