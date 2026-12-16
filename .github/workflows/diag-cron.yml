@@ -6,8 +6,5 @@ jobs:
   uma:
     runs-on: ubuntu-latest
     steps:
-      - env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: |
-          curl -sS --max-time 90 -H "Authorization: Bearer $CRON_SECRET" "https://betwise-pearl.vercel.app/api/cron/resultados?dia=2026-12-16" -o d.json
-          jq -c '.[]? | select(.mercado == "stat") | del(.event, .betType)' d.json | cut -c1-600 || true
+      - run: |
+          curl -sS --max-time 30 "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.league_cup/scoreboard?dates=20261216" | jq -c '.events[] | {name, st: .status.type.name, clock: .status.displayClock, t: (.competitions[0].competitors | map({ha: .homeAway, n: .team.shortDisplayName, g: .score, shots: ((.statistics // []) | map(select(.name=="totalShots" or .name=="shotsOnTarget")) | map({(.name): .displayValue}) | add)}))}' || true
