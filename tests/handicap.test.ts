@@ -99,3 +99,14 @@ test('nome de time com "under"/"over" dentro não atrapalha', () => {
   assert.equal(parseMarket('Handicap escanteios Sunderland +1.5', 'Crystal Palace vs Sunderland')?.market.kind, 'statAh');
   assert.equal(parseMarket('Handicap Hannover -1', 'Hannover 96 vs Hertha Berlin')?.market.kind, 'ah');
 });
+
+test('time com número no nome, "U17/U20" e "Rangers" não confundem a linha', () => {
+  const k = (text: string, event: string) => parseMarket(text, event)?.market;
+  assert.deepEqual(k('Handicap asiático 1. FC Heidenheim 1846 +0.25', 'VfL Bochum vs 1. FC Heidenheim 1846'), { kind: 'ah', pick: 'team2', line: 0.25, period: 'ft' });
+  assert.equal(k('Handicap escanteios 1. FC Heidenheim 1846 +1.5', 'VfL Bochum vs 1. FC Heidenheim 1846')?.kind, 'statAh');
+  assert.deepEqual(k('Handicap asiático Rangers +0.25', 'Hibernian vs Rangers'), { kind: 'ah', pick: 'team2', line: 0.25, period: 'ft' });
+  assert.deepEqual(k('Senegal U17 -0.75', 'Senegal U17 vs France U17'), { kind: 'ah', pick: 'team1', line: -0.75, period: 'ft' });
+  assert.deepEqual(k('Flamengo U20 mais de 1.5 gols', 'Flamengo U20 vs Palmeiras U20'), { kind: 'total', dir: 'over', line: 1.5, team: 'team1', period: 'ft' });
+  assert.deepEqual(k('Empate (Spain U17 -1)', 'Spain U17 vs Italy U17'), { kind: 'eh', pick: 'draw', line: -1, period: 'ft' });
+  assert.deepEqual(k('u2.5', 'Flamengo vs Palmeiras'), { kind: 'total', dir: 'under', line: 2.5, team: null, period: 'ft' });
+});
