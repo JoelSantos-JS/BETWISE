@@ -1,6 +1,7 @@
 // Diagnóstico: o portão de leituras do servidor (settings/cron) com Firestore de mentira e ESPN de verdade.
 import { checkAll } from '../../src/lib/server/check-all';
 import { espnDay } from '../../src/lib/results/espn-feed';
+import { brKickoff } from '../../src/lib/results/auto-check';
 import type { SportKind } from '../../src/lib/results/settle';
 
 const store = new Map<string, any>();
@@ -51,11 +52,11 @@ const db: any = {
   console.log(`futebol 15/12: ${r?.fixtures.length ?? 'null'} jogos, ${fin.length} terminados`);
   for (const f of fin.slice(0, 2)) {
     console.log(`  real: ${f.home} ${f.ft?.home} x ${f.ft?.away} ${f.away} ${f.kickoff}`);
-    add({ sport: 'Futebol', event: `${f.home} x ${f.away}`, betType: `Vencedor - ${f.home}`, date: new Date(f.kickoff), tipKickoff: f.kickoff });
+    add({ sport: 'Futebol', event: `${f.home} x ${f.away}`, betType: `Vencedor - ${f.home}`, date: new Date(f.kickoff), tipKickoff: brKickoff(new Date(f.kickoff)) });
   }
   const t = await espnDay('2026-12-16', 'football');
   const up = (t?.fixtures ?? []).find(f => f.status === 'scheduled' && Date.parse(f.kickoff) > Date.now() + 3600_000);
-  if (up) { console.log(`  futuro: ${up.home} x ${up.away} ${up.kickoff}`); add({ sport: 'Futebol', event: `${up.home} x ${up.away}`, betType: `Vencedor - ${up.home}`, date: new Date(up.kickoff), tipKickoff: up.kickoff }); }
+  if (up) { console.log(`  futuro: ${up.home} x ${up.away} ${up.kickoff}`); add({ sport: 'Futebol', event: `${up.home} x ${up.away}`, betType: `Vencedor - ${up.home}`, date: new Date(up.kickoff), tipKickoff: brKickoff(new Date(up.kickoff)) }); }
   else console.log('  sem jogo futuro hoje na ESPN');
   for (let i = 0; i < 25; i++) add({ sport: 'Futebol', event: `Antigo ${i} x Velho ${i}`, betType: 'Mais de 1.5', date: { seconds: 1717200000 + i * 86400 } });
   const show = (tag: string, rep: any, before: number) => console.log(`\n== ${tag}: leituras=${reads - before} ${JSON.stringify(rep)}\n   cron=${JSON.stringify(store.get('users/joel/settings/cron'))}`);

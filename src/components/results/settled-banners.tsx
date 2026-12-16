@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, query, where } from 'firebase/firestore';
+import { liveQuery } from '@/lib/live-query';
 import { Bot, Trophy, Undo2, X, XCircle } from 'lucide-react';
 
 import { useAuth } from '@/context/auth-context';
@@ -51,7 +52,7 @@ export function SettledBanners() {
     if (!uid) { setCards([]); return; }
     const { since } = readSeen(uid);
     const q = query(collection(db, 'users', uid, 'bets'), where('autoCheck.settledAt', '>', since));
-    return onSnapshot(q, snap => {
+    return liveQuery(q, snap => {
       const seen = new Set(readSeen(uid).ids);
       const found = snap.docs
         .map(d => settledCard(asBet(d.id, d.data())))

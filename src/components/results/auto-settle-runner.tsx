@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { collection, doc, getDoc, getDocs, onSnapshot, query, runTransaction, setDoc, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, runTransaction, setDoc, where } from 'firebase/firestore';
+import { liveQuery } from '@/lib/live-query';
 
 import { useAuth } from '@/context/auth-context';
 import { useToast } from '@/hooks/use-toast';
@@ -311,11 +312,11 @@ export function AutoSettleRunner() {
     window.addEventListener(BET_SAVED_EVENT, rerun);
     timer = window.setTimeout(() => void run(), 3_000);
     // Lista das pendentes sempre atual para o painel ao vivo (só lê o que muda).
-    const stopPending = onSnapshot(query(collection(db, 'users', uid, 'bets'), where('status', '==', 'pending')), snap => {
+    const stopPending = liveQuery(query(collection(db, 'users', uid, 'bets'), where('status', '==', 'pending')), snap => {
       pending = snap.docs.map(d => asBet(d.id, d.data()));
       pendingReady = true;
       if (liveSettings) void live();
-    }, () => undefined);
+    }, () => { pendingReady = false; });
     return () => {
       alive = false;
       stopPending();

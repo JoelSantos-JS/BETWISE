@@ -88,14 +88,17 @@ test('ESPN comes first, then football-data, then SerpApi', () => {
   const all = { espn: true, daily: true, serp: true };
   const now = new Date('2026-12-13T11:00:00-03:00');
   const b = bet('Mais de 8.5 escanteios');
-  assert.deepEqual(planCheck(b, now, all), { action: 'lookup', days: ['2026-12-13'], provider: 'espn' });
+  // Antes do horário do jogo não procura; no início, a ESPN vem primeiro.
+  assert.equal(planCheck(b, now, all).action, 'wait');
+  const start = new Date('2026-12-13T14:30:00-03:00');
+  assert.deepEqual(planCheck(b, start, all), { action: 'lookup', days: ['2026-12-13'], provider: 'espn' });
   const missed = { ...b, autoCheck: applyFixtures(b, [], now, 'espn').autoCheck } as Bet;
   assert.deepEqual(missed.autoCheck!.missed, ['espn']);
-  assert.equal((planCheck(missed, now, all) as any).provider, 'football-data');
+  assert.equal((planCheck(missed, start, all) as any).provider, 'football-data');
   assert.equal(planCheck(missed, new Date('2026-12-13T17:00:00-03:00'), { espn: true, daily: false, serp: true }).action, 'serp');
   assert.equal(planCheck(missed, now, { espn: true, daily: false, serp: false }).action, 'skip');
   const nba = bet('Mais de 210.5 pontos', { sport: 'Basquete', event: 'Lakers x Celtics' });
-  assert.equal((planCheck(nba, now, all) as any).provider, 'espn');
+  assert.equal((planCheck(nba, start, all) as any).provider, 'espn');
   // Achou o jogo: espera até perto do fim e pede só a liga dele.
   const f = fromEspnEvent(event({ period: 0, type: { name: 'STATUS_SCHEDULED', state: 'pre' } }, [], ['0', '0']), 'football', 'esp.1')!;
   const found = { ...b, ...applyFixtures(b, [f], now, 'espn') } as Bet;

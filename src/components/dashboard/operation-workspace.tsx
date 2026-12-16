@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { LiveBoard } from '@/components/results/live-board';
 import { PropsPanel } from '@/components/props/props-panel';
 import Link from 'next/link';
-import { eachDayOfInterval, endOfMonth, format, startOfMonth } from 'date-fns';
+import { addDays, eachDayOfInterval, endOfMonth, format, startOfMonth } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { addDoc, collection, deleteDoc, doc, getDocs, query, updateDoc, where } from 'firebase/firestore';
 import { ArrowLeft, ArrowRight, CalendarDays } from 'lucide-react';
@@ -13,7 +13,8 @@ import { useAuth } from '@/context/auth-context';
 import { db } from '@/lib/firebase';
 import { localDate } from '@/lib/history-period';
 import { readDatedRows } from '@/lib/history-queries';
-import { markAllRowsDirty, readAllRows } from '@/lib/all-rows-cache';
+import { storedDate } from '@/lib/stored-date';
+import { cachedAllRows, markAllRowsDirty, readAllRows } from '@/lib/all-rows-cache';
 import { availableBalance, bankrollMovements, cashLegs } from '@/lib/bankroll';
 import { winningLegReturn, recordedLayAmounts, needsLayConfirmation } from '@/lib/recorded-lay';
 import type { Bet, Bookmaker, FreeSpin } from '@/lib/types';
@@ -23,7 +24,9 @@ import { autoCheckText } from '@/lib/results/auto-check';
 import { BETS_CHANGED_EVENT } from '@/lib/results/settings';
 import { betNet, brl, confirmedCover, coverCandidate, dayKey, liveByTime, moneyCents, operationSummary, operationWindow, parseAdjustment, shiftDay, type OperationEntry } from '@/lib/operation-day';
 
-type Dataset = {owner: string; key: string; bets: Bet[]; spins: FreeSpin[]; entries: OperationEntry[]};
+type Dataset = {owner: string; key: string; bets: Bet[]; spins: FreeSpin[]; entries: OperationEntry[]; open: Bet[]};
+type MonthData = {key: string; bets: Bet[]; spins: FreeSpin[]; entries: OperationEntry[]};
+const OPEN_DAYS = 7;
 type Balance = {owner: string; rows: {id: string; name: string; free: number; open: number}[]};
 const statuses = {pending:'Pendente',won:'Green',lost:'Red',void:'Devolvida',cashed_out:'Cashout'};
 const style = {
@@ -40,27 +43,46 @@ export function OperationWorkspace() {
   const uid=user?.uid, [now,setNow]=useState(()=>new Date()), [picked,setPicked]=useState<string|null>(null);
   const today=dayKey(now), day=picked??today, month=day.slice(0,7), date=localDate(day)!;
   const [mode,setMode]=useState<'month'|'week'>('month');
-  const [data,setData]=useState<Dataset|null>(null), [error,setError]=useState<{key:string; text:string}|null>(null), [round,setRound]=useState(0);
+  const [data,setData]=useState<Dataset|null>(null), [monthData,setMonthData]=useState<MonthData|null>(null), [error,setError]=useState<{key:string; text:string}|null>(null), [round,setRound]=useState(0);
   const [feedback,setFeedback]=useState(''), [busy,setBusy]=useState(false);
   const [resolving,setResolving]=useState<Bet|null>(null), [editing,setEditing]=useState<string|null>(null);
   const [housesOpen,setHousesOpen]=useState(false), [balances,setBalances]=useState<Balance|null>(null), [houseError,setHouseError]=useState<string|null>(null);
-  const key=uid+'@'+month, current=data?.key===key?data:null;
+  const key=uid+'@'+day, current=data?.key===key?data:null, monthKey=uid+'@'+month, monthNow=monthData?.key===monthKey?monthData:null;
 
   useEffect(()=>{const id=window.setInterval(()=>setNow(new Date()),15_000);return ()=>window.clearInterval(id);},[]);
   useEffect(()=>{const again=()=>setRound(x=>x+1);window.addEventListener(BETS_CHANGED_EVENT,again);return ()=>window.removeEventListener(BETS_CHANGED_EVENT,again);},[]);
+  // Só o dia escolhido e as apostas em aberto vêm do servidor, e são essas que relemos quando uma aposta fecha.
   useEffect(()=>{
     if(!uid)return;
-    let active=true;const window=operationWindow(month);
+    let active=true;const start=localDate(day)!, window={start,end:addDays(start,1)}, isToday=day===today;
     setError(null);
     Promise.all([
       readDatedRows<Bet>(collection(db,'users',uid,'bets'),window),
       readDatedRows<FreeSpin>(collection(db,'users',uid,'freeSpins'),window),
+      getDocs(query(collection(db,'users',uid,'operationEntries'),where('day','==',day))),
+      isToday?getDocs(query(collection(db,'users',uid,'bets'),where('status','==','pending'))):null,
+    ]).then(([bets,spins,snapshot,pending])=>{
+      const since=addDays(start,-OPEN_DAYS).getTime();
+      const open=(pending?.docs??[]).map(d=>({...d.data(),id:d.id,date:storedDate(d.data().date)??new Date(0)}) as Bet)
+        .filter(b=>!bets.some(x=>x.id===b.id)&&b.date.getTime()>=since&&b.date.getTime()<start.getTime())
+        .sort((a,b)=>b.date.getTime()-a.date.getTime());
+      if(active)setData({owner:uid,key,bets,spins,entries:snapshot.docs.map(item=>({...item.data(),id:item.id}) as OperationEntry),open});
+    }).catch(()=>{if(active)setError({key,text:'Não consegui carregar os registros deste dia.'});});
+    return ()=>{active=false;};
+  },[uid,day,today,key,round]);
+  // Mês e gráfico: da leitura completa guardada no aparelho; lançamentos avulsos do mês (poucos) uma vez.
+  useEffect(()=>{
+    if(!uid)return;
+    let active=true;const window=operationWindow(month), inMonth=(d:Date)=>d>=window.start&&d<window.end;
+    const all=async<T extends {id:string;date:Date}>(name:string)=>(await cachedAllRows<T>(uid,name))??await readAllRows<T>(uid,name,collection(db,'users',uid,name));
+    Promise.all([
+      all<Bet>('bets'),all<FreeSpin>('freeSpins'),
       getDocs(query(collection(db,'users',uid,'operationEntries'),where('day','>=',dayKey(window.start)),where('day','<',dayKey(window.end)))),
     ]).then(([bets,spins,snapshot])=>{
-      if(active)setData({owner:uid,key,bets,spins,entries:snapshot.docs.map(item=>({...item.data(),id:item.id}) as OperationEntry)});
-    }).catch(()=>{if(active)setError({key,text:'Não consegui carregar os registros deste período.'});});
+      if(active)setMonthData({key:monthKey,bets:bets.filter(b=>inMonth(b.date)),spins:spins.filter(x=>inMonth(x.date)),entries:snapshot.docs.map(item=>({...item.data(),id:item.id}) as OperationEntry)});
+    }).catch(()=>{if(active)setMonthData({key:monthKey,bets:[],spins:[],entries:[]});});
     return ()=>{active=false;};
-  },[uid,month,key,round]);
+  },[uid,month,monthKey]);
   useEffect(()=>{
     if(!uid||!housesOpen||balances?.owner===uid)return;
     let alive=true;setHouseError(null);
@@ -79,11 +101,13 @@ export function OperationWorkspace() {
   const buckets=useMemo(()=>{
     const m=new Map<string,{bets:Bet[];spins:FreeSpin[];entries:OperationEntry[]}>();
     const row=(d:string)=>{let r=m.get(d);if(!r){r={bets:[],spins:[],entries:[]};m.set(d,r);}return r;};
-    current?.bets.forEach(x=>row(dayKey(x.date)).bets.push(x));
-    current?.spins.forEach(x=>row(dayKey(x.date)).spins.push(x));
-    current?.entries.forEach(x=>row(x.day).entries.push(x));
+    monthNow?.bets.forEach(x=>row(dayKey(x.date)).bets.push(x));
+    monthNow?.spins.forEach(x=>row(dayKey(x.date)).spins.push(x));
+    monthNow?.entries.forEach(x=>row(x.day).entries.push(x));
+    // O dia escolhido vale como veio agora do servidor.
+    if(current)m.set(day,{bets:current.bets,spins:current.spins,entries:current.entries});
     return m;
-  },[current]);
+  },[current,monthNow,day]);
   function sum(d:string){const b=buckets.get(d);return operationSummary(b?.bets??[],b?.spins??[],b?.entries??[]);}
   const days=eachDayOfInterval({start:startOfMonth(date),end:endOfMonth(date)}).map(dayKey);
   const series=mode==='month'?days:Array.from({length:7},(_,i)=>shiftDay(day,i-6));
@@ -92,7 +116,7 @@ export function OperationWorkspace() {
   const mn=days.reduce((n,x)=>n+sum(x).realized,0);
   const total=seriesPoints.reduce((n,x)=>n+x.n,0), max=Math.max(1,...seriesPoints.map(x=>Math.abs(x.n)));
   const best=validDays.length?Math.max(...validDays.map(x=>x.n)):null;
-  const s=sum(day), ops=buckets.get(day);
+  const s=sum(day), ops=buckets.get(day), open=(current?.open??[]).filter(b=>b.status==='pending');
   const bets=ops?.bets??[], entries=ops?.entries??[];
   const currentBalances=balances?.owner===uid?balances?.rows??[]:null;
   async function save(event:FormEvent<HTMLFormElement>,kind:OperationEntry['kind']) {
@@ -105,7 +129,7 @@ export function OperationWorkspace() {
     try{
       const payload={day,title,kind,...(n!==null?{amountCents:n}:{})};
       const item=await addDoc(collection(db,'users',uid,'operationEntries'),payload);
-      setData(old=>old?.key===key?{...old,entries:[...old.entries,{...payload,id:item.id}]}:old);
+      setData(old=>old?.key===key?{...old,entries:[...old.entries,{...payload,id:item.id}]}:old);setMonthData(old=>old?{...old,entries:[...old.entries,{...payload,id:item.id}]}:old);
       form.reset();setFeedback(kind==='note'?'Conferência anotada.':kind==='simple_surebet'?'Surebet simples lançada.':'Ajuste salvo no dia.');
     }catch{setFeedback('Não foi possível salvar. Nenhum valor foi lançado na tela.');}
     finally{setBusy(false);}
@@ -113,13 +137,13 @@ export function OperationWorkspace() {
   async function remove(id:string){
     if(!uid||busy||!current||!window.confirm('Remover este lançamento da Operação?'))return;
     setBusy(true);setFeedback('');
-    try{await deleteDoc(doc(db,'users',uid,'operationEntries',id));setData(old=>old?.key===key?{...old,entries:old.entries.filter(x=>x.id!==id)}:old);setFeedback('Lançamento removido.');}
+    try{await deleteDoc(doc(db,'users',uid,'operationEntries',id));setData(old=>old?.key===key?{...old,entries:old.entries.filter(x=>x.id!==id)}:old);setMonthData(old=>old?{...old,entries:old.entries.filter(x=>x.id!==id)}:old);setFeedback('Lançamento removido.');}
     catch{setFeedback('Não foi possível remover.');}finally{setBusy(false);}
   }
   async function update(b:Bet, values:Pick<Partial<Bet>,'tipKickoff'|'operationCoverage'>){
     if(!uid||busy||!current)return;
     setBusy(true);setFeedback('');
-    try{await updateDoc(doc(db,'users',uid,'bets',b.id),values);markAllRowsDirty(uid);setData(old=>old?.key===key?{...old,bets:old.bets.map(x=>x.id===b.id?{...x,...values}:x)}:old);setFeedback('Registro atualizado.');}
+    try{await updateDoc(doc(db,'users',uid,'bets',b.id),values);markAllRowsDirty(uid);setData(old=>old?.key===key?{...old,bets:old.bets.map(x=>x.id===b.id?{...x,...values}:x),open:old.open.map(x=>x.id===b.id?{...x,...values}:x)}:old);setFeedback('Registro atualizado.');}
     catch{setFeedback('Não consegui atualizar o registro.');}finally{setBusy(false);}
   }
   async function resolve(update:ResolveUpdate){
@@ -127,7 +151,7 @@ export function OperationWorkspace() {
     const b=resolving, values=manualResolution(b,update);
     try{
       await updateDoc(doc(db,'users',uid,'bets',b.id),values);markAllRowsDirty(uid);
-      setData(old=>old?.key===key?{...old,bets:old.bets.map(x=>x.id===b.id?{...x,...values}:x)}:old);
+      setData(old=>old?.key===key?{...old,bets:old.bets.map(x=>x.id===b.id?{...x,...values}:x),open:old.open.map(x=>x.id===b.id?{...x,...values}:x)}:old);
       setFeedback(b.status==='pending'?'Aposta finalizada.':'Resultado corrigido.');setResolving(null);
     }catch{setFeedback('Não consegui salvar o resultado.');}
   }
@@ -141,7 +165,7 @@ export function OperationWorkspace() {
     try{
       const values={title,...(n!==null?{amountCents:n}:{})};
       await updateDoc(doc(db,'users',uid,'operationEntries',x.id),values);
-      setData(old=>old?.key===key?{...old,entries:old.entries.map(e=>e.id===x.id?{...e,...values}:e)}:old);
+      setData(old=>old?.key===key?{...old,entries:old.entries.map(e=>e.id===x.id?{...e,...values}:e)}:old);setMonthData(old=>old?{...old,entries:old.entries.map(e=>e.id===x.id?{...e,...values}:e)}:old);
       setEditing(null);setFeedback('Lançamento corrigido.');
     }catch{setFeedback('Não consegui corrigir o lançamento.');}finally{setBusy(false);}
   }
@@ -182,7 +206,7 @@ export function OperationWorkspace() {
     {current&&<>
     <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
       {([
-        ['Lucro do mês',brl(mn),tone(mn),'Resultados confirmados no mês'],
+        ['Lucro do mês',monthNow?brl(mn):'…',monthNow?tone(mn):'','Resultados confirmados no mês'],
         ['Previsto no dia',brl(s.projected),tone(s.projected),'Realizado + surebets com cobertura confirmada'],
         ['Apostas do dia',String(s.total),'',s.done+' concluídas · '+s.pending+' pendentes'],
         ['Resultado do dia',brl(s.realized),tone(s.realized),s.unverified?s.unverified+' com resultado a conferir':'Resultado realizado'],
@@ -250,6 +274,11 @@ export function OperationWorkspace() {
         </tr>;
       })}</tbody></table></div>}
     </section>
+    {open.length>0&&<section aria-labelledby="op-open" className={style.panel}>
+      <h2 id="op-open" className="text-lg font-semibold">Em aberto de outros dias</h2>
+      <p className={style.muted}>Pendentes dos últimos {OPEN_DAYS} dias.</p>
+      <ul className="mt-2">{open.map(b=><li key={b.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border py-2"><span className="mr-auto"><span className="font-medium">{b.event}</span><span className={'block '+style.muted}>{format(b.date,"dd/MM")} · {b.betType??(b.type==='single'?'Simples':'Surebet')} · {brl(moneyCents(b.stake))}</span>{autoLine(b)}</span>{liveByTime(b,now)&&<span className="whitespace-nowrap font-semibold text-rose-300 motion-safe:animate-pulse">● LIVE</span>}{resolveButton(b)}</li>)}</ul>
+    </section>}
     <section aria-labelledby="op-ajustes" className={style.panel}>
       <h2 id="op-ajustes" className="text-lg font-semibold">Cashouts e ajustes avulsos</h2>
       <p className={style.muted}>Cashouts já registrados na aposta entram uma vez. Use ajuste avulso só para valores que ainda não estão no histórico.</p>
