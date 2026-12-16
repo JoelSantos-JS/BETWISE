@@ -120,6 +120,18 @@ test('matches fixtures by team names, including swapped order and short names', 
   assert.equal(matchFixture('Grêmio vs Inter', list), null);
 });
 
+test('accepts one strong team when the other name only partly matches, never a guess between two games', () => {
+  const list = [fx('1', 'Real Madrid', 'Alaves Vitoria', '2026-12-15T20:00:00Z'), fx('2', 'Getafe', 'Valencia', '2026-12-15T20:00:00Z')];
+  const near = new Date('2026-12-15T18:00:00Z');
+  assert.equal(matchFixture('Real Madrid x Deportivo Alaves', list, near)?.fixture.id, '1');
+  const swapped = matchFixture('Deportivo Alaves x Real Madrid', list, near)!;
+  assert.equal(swapped.swapped, true);
+  assert.equal(matchFixture('Getafe x Sevilla', list, near), null);
+  const twice = [...list, fx('3', 'Real Madrid', 'Alaves Vitoria', '2026-12-15T23:00:00Z')];
+  assert.equal(matchFixture('Real Madrid x Deportivo Alaves', twice, near), null);
+  assert.equal(matchFixture('Real Madrid x Deportivo Alaves', list, new Date('2026-12-20T18:00:00Z')), null);
+});
+
 test('normalizes provider payloads and keeps 90 minutes', () => {
   const fd = fromFootballData({ id: 9, utcDate: '2026-12-13T19:00:00Z', status: 'FINISHED', competition: { name: 'Campeonato Brasileiro Série A' },
     homeTeam: { name: 'CR Flamengo', shortName: 'Flamengo' }, awayTeam: { name: 'SE Palmeiras', shortName: 'Palmeiras' },
