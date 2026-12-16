@@ -8,6 +8,8 @@ import { updateFor } from '../results/run-plan';
 import { espnDay } from '../results/espn-feed';
 import { parseMarket } from '../results/market';
 import { sportKind } from '../results/settle';
+import { splitEvent } from '../results/market';
+import { teamScore } from '../results/fixtures';
 import type { WorkItem } from '../results/run-plan';
 
 export async function dayDiag(db: Firestore, day: string, now: Date) {
@@ -46,6 +48,16 @@ export async function dayDiag(db: Firestore, day: string, now: Date) {
         const r = updateFor(w, loaded.flatMap(l => l!.fixtures), loaded.some(l => l!.partial), at);
         if ('skip' in r) { steps.push(`${plan.action}:pulou_${r.skip}`); continue; }
         const c = r.write.autoCheck;
+        if (c.state === 'waiting' || c.state === 'not_found') {
+          const all = loaded.flatMap(l => l!.fixtures), teams = splitEvent(bet.event ?? '');
+          if (!teams) steps.push('evento_sem_x');
+          else {
+            const best = (t: string) => Math.max(0, ...all.map(f => teamScore(t, [...f.homeNames, ...f.awayNames])));
+            const pair = all.map(f => ({ f, s: Math.max(Math.min(teamScore(teams[0], f.homeNames), teamScore(teams[1], f.awayNames)), Math.min(teamScore(teams[0], f.awayNames), teamScore(teams[1], f.homeNames))) }))
+              .sort((a, b) => b.s - a.s)[0];
+            steps.push(`naoachou:jogos=${all.length}:parcial=${loaded.some(l => l!.partial)}:time1=${best(teams[0]).toFixed(2)}:time2=${best(teams[1]).toFixed(2)}:par=${pair ? pair.s.toFixed(2) + '@' + pair.f.id.split(':').slice(0, 2).join(':') + '@' + pair.f.kickoff.slice(5, 16) : '-'}:dias=${days.join(',')}:registro=${bet.date.toISOString().slice(5, 16)}`);
+          }
+        }
         steps.push(`${plan.action}:${c.state}${c.fixtureId ? ':' + c.fixtureId.split(':').slice(0, 2).join(':') : ''}${r.write.status && r.write.status !== 'pending' ? ':' + r.write.status : ''}${c.score ? ':' + c.score : ''}${c.state === 'manual' || c.state === 'not_found' ? ':' + (c.note ?? '').slice(0, 60).replace(/"[^"]*"/g, '"…"') : ''}`);
         bet = { ...bet, ...r.write } as Bet;
       }
