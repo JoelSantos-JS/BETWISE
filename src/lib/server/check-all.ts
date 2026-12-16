@@ -175,18 +175,19 @@ async function checkUser(db: Firestore, uid: string, now: Date, report: CheckRep
     const plan = planRun(rows, now, { espn: true, daily: false, serp: false });
     report.errors += plan.failed.length;
     if (plan.wakeAt != null) soon(plan.wakeAt);
-    if (plan.work.some(w => w.provider === 'espn')) soon(now.getTime());
     for (const w of plan.work) {
       if (w.provider !== 'espn') continue;
       try {
         const loaded = await Promise.all(w.days.map(day => feed(day, w.sport, w.sport === 'football' ? w.league ?? null : null)));
-        if (loaded.some(x => x === null)) continue;
+        if (loaded.some(x => x === null)) { soon(now.getTime()); continue; }
         const partial = loaded.some(x => x!.partial);
         const list = await withLineups(w.bet, loaded.flatMap(x => x!.fixtures), 'espn', (league, event) => espnPlayers(league, event, true));
-        if (!list) continue;
+        if (!list) { soon(now.getTime()); continue; }
         const decided = updateFor(w, list, partial, now);
-        if ('skip' in decided) continue;
+        if ('skip' in decided) { if (decided.skip === 'partial') soon(now.getTime()); continue; }
         const update = decided.write;
+        const again = update.autoCheck.nextCheckAt ? Date.parse(update.autoCheck.nextCheckAt) : NaN;
+        if (Number.isFinite(again)) soon(again);
         const bet = w.bet;
         const before = bet.autoCheck?.terms === betTerms(bet) ? bet.autoCheck?.state : null;
         const wrote = await writeBet(db, bets.doc(bet.id), bet, withoutUndefined({ ...update, pushPending: false }));
@@ -196,7 +197,7 @@ async function checkUser(db: Firestore, uid: string, now: Date, report: CheckRep
           if (update.autoCheck.state === 'settled') report.settled++;
           await send(betNotice({ ...bet, ...update } as Bet));
         }
-      } catch { report.errors++; }
+      } catch { report.errors++; soon(now.getTime()); }
     }
   }
 

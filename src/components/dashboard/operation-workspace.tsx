@@ -13,6 +13,7 @@ import { useAuth } from '@/context/auth-context';
 import { db } from '@/lib/firebase';
 import { localDate } from '@/lib/history-period';
 import { readDatedRows } from '@/lib/history-queries';
+import { markAllRowsDirty, readAllRows } from '@/lib/all-rows-cache';
 import { availableBalance, bankrollMovements, cashLegs } from '@/lib/bankroll';
 import { winningLegReturn, recordedLayAmounts, needsLayConfirmation } from '@/lib/recorded-lay';
 import type { Bet, Bookmaker, FreeSpin } from '@/lib/types';
@@ -65,8 +66,8 @@ export function OperationWorkspace() {
     let alive=true;setHouseError(null);
     Promise.all([
       getDocs(collection(db,'users',uid,'bookmakers')),
-      readDatedRows<Bet>(collection(db,'users',uid,'bets')),
-      readDatedRows<FreeSpin>(collection(db,'users',uid,'freeSpins')),
+      readAllRows<Bet>(uid,'bets',collection(db,'users',uid,'bets')),
+      readAllRows<FreeSpin>(uid,'freeSpins',collection(db,'users',uid,'freeSpins')),
     ]).then(([h,b,s])=>{
       if(!alive)return;
       const m=bankrollMovements(b,s), pending=new Map<string,number>();
@@ -118,14 +119,14 @@ export function OperationWorkspace() {
   async function update(b:Bet, values:Pick<Partial<Bet>,'tipKickoff'|'operationCoverage'>){
     if(!uid||busy||!current)return;
     setBusy(true);setFeedback('');
-    try{await updateDoc(doc(db,'users',uid,'bets',b.id),values);setData(old=>old?.key===key?{...old,bets:old.bets.map(x=>x.id===b.id?{...x,...values}:x)}:old);setFeedback('Registro atualizado.');}
+    try{await updateDoc(doc(db,'users',uid,'bets',b.id),values);markAllRowsDirty(uid);setData(old=>old?.key===key?{...old,bets:old.bets.map(x=>x.id===b.id?{...x,...values}:x)}:old);setFeedback('Registro atualizado.');}
     catch{setFeedback('Não consegui atualizar o registro.');}finally{setBusy(false);}
   }
   async function resolve(update:ResolveUpdate){
     if(!uid||!resolving)return;
     const b=resolving, values=manualResolution(b,update);
     try{
-      await updateDoc(doc(db,'users',uid,'bets',b.id),values);
+      await updateDoc(doc(db,'users',uid,'bets',b.id),values);markAllRowsDirty(uid);
       setData(old=>old?.key===key?{...old,bets:old.bets.map(x=>x.id===b.id?{...x,...values}:x)}:old);
       setFeedback(b.status==='pending'?'Aposta finalizada.':'Resultado corrigido.');setResolving(null);
     }catch{setFeedback('Não consegui salvar o resultado.');}

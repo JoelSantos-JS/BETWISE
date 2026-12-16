@@ -43,6 +43,7 @@ import { DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/di
 import { safeHouseUrl } from "@/lib/bankroll";
 import { BookmakerForm } from '@/components/bookmakers/bookmaker-form';
 import { readDatedRows } from '@/lib/history-queries';
+import { markAllRowsDirty, readAllRows } from '@/lib/all-rows-cache';
 import { defaultHistoryFilters, historyPeriod, inPeriod, readHistoryFilters } from '@/lib/history-period';
 import { calculateSurebet } from '@/lib/surebet-calculator';
 import { formatDateSafe, toValidDate } from '@/lib/utils';
@@ -201,8 +202,8 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
                 if (view === 'overview') {
                     // Keep the dashboard's all-time count and status chart unchanged.
                     const [betRows, spinRows, settings] = await Promise.all([
-                        readDatedRows<Bet>(collection(db, 'users', uid, 'bets')),
-                        readDatedRows<FreeSpin>(collection(db, 'users', uid, 'freeSpins')),
+                        readAllRows<Bet>(uid, 'bets', collection(db, 'users', uid, 'bets')),
+                        readAllRows<FreeSpin>(uid, 'freeSpins', collection(db, 'users', uid, 'freeSpins')),
                         getDoc(doc(db, 'users', uid, 'settings', 'dashboard')).catch(error => {
                             console.warn('Falha ao carregar configurações do dashboard.', error);
                             return null;
@@ -1213,6 +1214,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
         const partial = sanitizeForFirestore(manualResolution(betToResolve, update));
         try {
             await setDoc(doc(db, 'users', user.uid, 'bets', betToResolve.id), partial, { merge: true });
+            markAllRowsDirty(user.uid);
             setBets(prev => prev.map(b => (b.id === betToResolve.id ? { ...b, ...partial } as Bet : b)));
             toast({ title: correcting ? 'Resultado corrigido' : 'Aposta finalizada!', description: `"${betToResolve.event}" marcada como ${betStatusLabels[update.status] ?? update.status}.` });
             setBetToResolve(null);
@@ -1263,6 +1265,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
             if (isEditing) {
                 const betDocRef = doc(betsCollectionRef, betToEdit.id);
                 await setDoc(betDocRef, betToSave, { merge: true });
+                markAllRowsDirty(user.uid);
                 const updatedDate = new Date(betData.date);
                 setBets(prev => prev.map(b => b.id === betToEdit.id ? { ...b, ...savedFields, date: updatedDate } : b)
                     .filter(b => !period || inPeriod(b.date, period))
@@ -1294,6 +1297,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
 
         try {
             await deleteDoc(doc(db, "users", user.uid, "bets", betId));
+            markAllRowsDirty(user.uid);
             setBets(prev => prev.filter(b => b.id !== betId));
             setBetToDelete(null);
             toast({ variant: 'destructive', title: "Aposta Excluída!", description: `A aposta em "${bet.event}" foi removida.` });
