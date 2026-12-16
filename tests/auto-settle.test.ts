@@ -301,3 +301,24 @@ test('an ESPN abbreviation never matches the initials of a long team name in the
   assert.equal(matchFixture('Blue Rose Athletic x Manchester City', list), null);
   assert.equal(matchFixture('BRA x MCI', list)?.fixture.id, '1');
 });
+
+test('ESPN "todos": jogo fora da lista de ligas entra, e o repetido fica com a liga', async () => {
+  const { espnDay } = await import('../src/lib/results/espn-feed');
+  const real = globalThis.fetch;
+  const ev = (id: string, home: string, away: string) => ({ id, date: '2026-12-16T16:00Z', competitions: [{ status: { type: { state: 'post', name: 'STATUS_FULL_TIME', completed: true } }, competitors: [
+    { homeAway: 'home', score: '2', team: { displayName: home } }, { homeAway: 'away', score: '0', team: { displayName: away } }] }] });
+  globalThis.fetch = (async (url: string) => {
+    const u = String(url);
+    const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (u.includes('/soccer/all/')) return json({ events: [ev('900', 'Paris Saint-Germain', 'Mamelodi Sundowns'), ev('901', 'Crystal Palace', 'Sunderland')] });
+    if (u.includes('/soccer/eng.league_cup/')) return json({ leagues: [{ name: 'Copa da Liga' }], events: [ev('901', 'Crystal Palace', 'Sunderland')] });
+    return json({ events: [] });
+  }) as typeof fetch;
+  try {
+    const day = await espnDay('2026-12-16', 'football');
+    const ids = day!.fixtures.map(f => f.id).sort();
+    assert.deepEqual(ids, ['espn:all:900', 'espn:eng.league_cup:901']);
+    const hit = matchFixture('PSG x Mamelodi Sundowns', day!.fixtures);
+    assert.equal(hit?.fixture.id, 'espn:all:900');
+  } finally { globalThis.fetch = real; }
+});

@@ -11,6 +11,9 @@ export const ESPN_SOCCER_LEAGUES: string[] = [
   'ger.1', 'ger.2', 'ger.dfb_pokal', 'fra.1', 'fra.2', 'fra.coupe_de_france', 'por.1', 'ned.1', 'bel.1', 'tur.1', 'sco.1', 'gre.1', 'aut.1', 'sui.1',
   'den.1', 'nor.1', 'swe.1', 'arg.1', 'mex.1', 'usa.1', 'sau.1', 'jpn.1', 'chn.1', 'col.1', 'chi.1', 'uru.1', 'par.1', 'ecu.1', 'per.1',
   'uefa.champions', 'uefa.europa', 'uefa.europa.conf', 'uefa.nations', 'fifa.world', 'fifa.worldq.conmebol', 'fifa.friendly', 'fifa.cwc',
+  // "Todos" da ESPN: pega os campeonatos fora da lista (Intercontinental, ligas africanas e asiáticas, copas menores).
+  // Por último: o mesmo jogo achado numa liga da lista fica com o id dela.
+  'all',
 ];
 /** Ligas dos esportes americanos na ESPN: slug (vai no id do jogo) e caminho do scoreboard. */
 export const ESPN_US_LEAGUES: Record<Exclude<SportKind, 'football'>, { league: string; path: string; query?: string }[]> = {
@@ -62,10 +65,12 @@ export async function espnDay(day: string, sport: SportKind, asked?: unknown[]):
     for (const r of part) r.status === 'fulfilled' ? out.push(...r.value) : failed++;
   }
   if (failed === jobs.length) return null;
+  // Mesmo jogo da ESPN em duas listas (a liga e "todos"): fica um só, o da liga.
   const seen = new Set<string>();
-  const fixtures = out.filter(f => {
+  const eventOf = (f: Fixture) => f.id.split(':').at(-1)!;
+  const fixtures = out.sort((a, b) => Number(a.id.startsWith('espn:all:')) - Number(b.id.startsWith('espn:all:'))).filter(f => {
     const t = new Date(f.kickoff).getTime();
-    return t >= start.getTime() && t < end.getTime() && !seen.has(f.id) && !!seen.add(f.id);
+    return t >= start.getTime() && t < end.getTime() && !seen.has(eventOf(f)) && !!seen.add(eventOf(f));
   });
   return { fixtures, partial: failed > 0 };
 }
