@@ -57,6 +57,8 @@ async function run(sport: SportKind, name: string, list: string[], max: number) 
   console.log(`== ${name}: ${games} jogos, ${ot} com prorrogação, ${bad} erros\n`);
 }
 
-await run('basketball', 'NBA', days('2026-12-15', 6), 3);
-await run('american_football', 'NFL', days('2026-12-15', 4), 3);
-await run('football', 'Futebol', days('2026-12-16', 4), 4);
+(async () => {
+  await run('basketball', 'NBA', days('2026-12-15', 6), 3);
+  await run('american_football', 'NFL', days('2026-12-15', 4), 3);
+  await run('football', 'Futebol', days('2026-12-16', 4), 4);
+})();
