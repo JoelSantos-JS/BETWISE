@@ -6,7 +6,7 @@ jobs:
   uma:
     runs-on: ubuntu-latest
     steps:
-      - env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: |
-          curl -sS --max-time 90 -H "Authorization: Bearer $CRON_SECRET" "https://betwise-pearl.vercel.app/api/cron/resultados?repetidas=2026-11-16" | jq -c . || true
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts --no-audit --no-fund && npx tsx scripts/diag/proprede.ts

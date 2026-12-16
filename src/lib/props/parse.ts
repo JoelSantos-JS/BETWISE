@@ -69,7 +69,9 @@ const NOISE = new Set(['mais', 'menos', 'de', 'do', 'da', 'dos', 'das', 'acima',
   'roubos', 'roubo', 'roubadas', 'roubada', 'steals', 'steal', 'stl', 'tocos', 'toco', 'bloqueios', 'bloqueio', 'blocks', 'block', 'blk',
   'turnovers', 'turnover', 'perdas', 'perda', 'perdidas', 'perdida', 'erros', 'erro', 'pra', 'p', 'r', 'a', 'maior', 'menor', 'que', 'more', 'mercado',
   'aposta', 'simples', 'single', 'live', 'ao', 'vivo', 'jogo', 'partida', 'incluindo', 'prorrogacao', 'ot', 'sim', 'yes',
-  'para', 'fazer', 'um', 'uma', 'duplo', 'duplos', 'double', 'doubles', 'triple', 'to', 'record', 'nao', 'no', 'sem', 'not']);
+  'para', 'fazer', 'um', 'uma', 'duplo', 'duplos', 'double', 'doubles', 'triple', 'to', 'record', 'nao', 'no', 'sem', 'not',
+  'conseguidos', 'conseguidas', 'conseguido', 'conseguida', 'convertidas', 'convertido', 'convertida', 'marcadas', 'marcado', 'marcada', 'feitos', 'feitas',
+  'acertados', 'acertadas', 'acertos', 'made', 'makes', 'scored', 'tentativas', 'attempts', 'tempo', 'regulamentar', 'including', 'overtime']);
 
 /** Separa jogador, mercado, lado e linha. null quando falta qualquer um. */
 export function parsePropText(raw: string | null | undefined): ParsedProp | null {
@@ -89,7 +91,8 @@ export function parsePropParts(raw: string | null | undefined): PropParts | null
   if (!side || !(side.line >= 0) || side.line > 200) return null;
   // "Pts-Reb", "Pts/Ast", "Reb+Ast": separa as siglas para não virarem parte do nome.
   const words = t.replace(MARKET_JOIN, '$1 ').replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9.'\- ]/g, ' ').replace(/\b\d+(?:\.\d+)?\b/g, ' ').split(/\s+/).map(w => w.replace(/^[.'-]+|[.'-]+$/g, '')).filter(Boolean);
-  const keep = words.filter(w => !NOISE.has(w) && /[a-z]/.test(w));
+  // "3pt", "2pts": começa com número, é o mercado e não parte do nome.
+  const keep = words.filter(w => !NOISE.has(w) && /[a-z]/.test(w) && !/^\d/.test(w));
   // "K. Durant": a inicial ajuda a escolher entre jogadores de mesmo sobrenome.
   const initial = keep.length > 1 && keep[0].length === 1 ? keep[0] : null;
   const name = keep.filter(w => w.length > 1);
@@ -132,8 +135,8 @@ export function propCandidate(bet: { type?: string; status?: string; sport?: str
   return {
     text: bet.betType, event: bet.event ?? '', day, odds: Number.isFinite(odds) && odds > 1 ? odds : null,
     strict: !basketball && !parts.teamAbbr && !picked && !!parsed.market && !BASKETBALL_ONLY.includes(parsed.market),
-    // v3: leitura de "Reb.-Ast" e do duplo-duplo; muda os termos para tentar de novo as que falharam antes.
-    terms: `${bet.betType}|${bet.event ?? ''}|${day}|${parsed.market ?? ''}|v3`, market: parsed.market,
+    // v4: "3pt conseguidos" e nome com grafia diferente (elenco do time); muda os termos para tentar de novo as que falharam antes.
+    terms: `${bet.betType}|${bet.event ?? ''}|${day}|${parsed.market ?? ''}|v4`, market: parsed.market,
   };
 }
 

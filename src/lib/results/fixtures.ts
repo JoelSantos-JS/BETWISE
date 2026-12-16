@@ -97,9 +97,10 @@ function looseAbbr(short: string, names: string[]) {
 
 function similarityOf(a: string, b: string) {
   const x = nameTokens(a), y = nameTokens(b);
-  if (!x.length || !y.length) return acronymOf(teamKey(a), b) || acronymOf(teamKey(b), a) ? 0.95 : 0;
+  if (!x.length || !y.length) return acronymOf(teamKey(a), b) ? 0.95 : 0;
   if (x.join(' ') === y.join(' ')) return 1;
-  if ((x.length === 1 && acronymOf(x[0], b)) || (y.length === 1 && acronymOf(y[0], a))) return 0.95;
+  // Só a sigla da aposta conta: a sigla da ESPN ("BRA") nunca casa com as iniciais de um nome longo da aposta.
+  if (x.length === 1 && acronymOf(x[0], b)) return 0.95;
   const near = (p: string, q: string) => p === q || (Math.min(p.length, q.length) >= 4 && (p.startsWith(q) || q.startsWith(p)));
   const hitX = x.filter(t => y.some(u => near(t, u))).length / x.length;
   const hitY = y.filter(t => x.some(u => near(t, u))).length / y.length;

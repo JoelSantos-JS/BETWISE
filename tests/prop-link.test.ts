@@ -199,3 +199,46 @@ test('duplo e triplo-duplo do jogador; vencedor do jogo não vira prop', async (
     assert.ok(m && m.kind === '1x2' && m.pick === pick, text);
   }
 });
+
+test('textos das casas que ficavam fora do painel (Dybantssa, 3pt conseguidos, 1º tempo - 1x2)', async () => {
+  const { parseMarket } = await import('../src/lib/results/market');
+  const wemby = parsePropText('Victor Wembanyama (SAS) mais 1,5 3pt conseguidos (incluindo Prorrogação)');
+  assert.deepEqual(wemby, { player: 'victor wembanyama', initial: null, market: 'threes', dir: 'over', line: 1.5, teamAbbr: 'SAS' });
+  assert.equal(parsePropText('Jalen Brunson (NYK) mais 2,5 bolas de 3 feitas')?.player, 'jalen brunson');
+  for (const [text, event, pick] of [
+    ['Houston Rockets (1º tempo - 1x2)', 'Houston Rockets vs. Milwaukee Bucks', 'team1'],
+    ['Oklahoma City Thunder (1º tempo - 1×2)', 'Oklahoma City Thunder vs. Sacramento Kings', 'team1'],
+    ['Sacramento Kings (1º tempo - 1×2)', 'Oklahoma City Thunder vs. Sacramento Kings', 'team2'],
+  ] as const) {
+    assert.deepEqual(parseMarket(text, event)?.market, { kind: '1x2', pick, period: 'ht' }, text);
+    assert.equal(parsePropParts(text), null, text);
+  }
+  assert.deepEqual(parseMarket('Placar exato 1x2', 'Flamengo x Palmeiras')?.market, { kind: 'score', team1: 1, team2: 2, period: 'ft' });
+
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => {
+    const u = String(url);
+    const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (u.includes('/search?')) return json({ items: [] });
+    if (u.endsWith('/nba/teams')) return json({ sports: [{ leagues: [{ teams: [
+      { team: { id: '27', abbreviation: 'WSH', displayName: 'Washington Wizards' } },
+      { team: { id: '2', abbreviation: 'BOS', displayName: 'Boston Celtics' } }] }] }] });
+    if (u.includes('/teams/27/roster')) return json({ athletes: [
+      { id: '5100', displayName: 'AJ Dybantsa', jersey: '1' }, { id: '5101', displayName: 'Alex Sarr', jersey: '20' }] });
+    if (u.includes('/teams/2/roster')) return json({ athletes: [{ id: '4065648', displayName: 'Jayson Tatum' }] });
+    if (u.includes('/scoreboard?')) return json({ events: [{
+      id: '401900', date: '2026-12-16T00:30Z',
+      competitions: [{ status: { type: { state: 'pre', name: 'STATUS_SCHEDULED' } }, competitors: [
+        { homeAway: 'home', team: { displayName: 'Boston Celtics', shortDisplayName: 'Celtics' } },
+        { homeAway: 'away', team: { displayName: 'Washington Wizards', shortDisplayName: 'Wizards' } }] }] }] });
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+  try {
+    const r = await linkPropBet({ text: 'AJ Dybantssa (WAS) mais 7,5', event: 'Boston Celtics vs. Washington Wizards', day: '2026-12-15', market: 'rebounds' });
+    assert.equal(r.ok, true);
+    if (r.ok) { assert.equal(r.prop.athleteId, '5100'); assert.equal(r.prop.eventId, '401900'); assert.equal(r.prop.market, 'rebounds'); }
+    // Nome que não bate com ninguém do elenco continua sem ligar.
+    const miss = await linkPropBet({ text: 'Fulano Beltrano (WAS) mais 7,5 pontos', event: 'Boston Celtics vs. Washington Wizards', day: '2026-12-15' });
+    assert.equal(miss.ok, false);
+  } finally { globalThis.fetch = real; }
+});

@@ -20,6 +20,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { BetForm } from '@/components/bets/bet-form';
+import { findTicketDuplicate } from '@/lib/bets/ticket-duplicates';
 import { SummaryCard } from '@/components/dashboard/summary-card';
 import { normalizedHouse, recordedLegs } from '@/lib/bankroll';
 import { conditionalProfit, buildDailyResults } from '@/lib/daily-results';
@@ -1262,6 +1263,13 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
         const betsCollectionRef = collection(db, 'users', user.uid, 'bets');
 
         try {
+            // Mesmo bilhete (casa + ID) já registrado: não grava de novo.
+            const duplicate = await findTicketDuplicate(user.uid, betData.ticketKeys ?? [], betToEdit?.id).catch(() => null);
+            if (duplicate) {
+                const when = duplicate.date ? ` em ${format(duplicate.date, 'dd/MM/yyyy')}` : '';
+                toast({ variant: 'destructive', title: 'Aposta já registrada', description: `O mesmo ID de bilhete já está em "${duplicate.event}"${when}. Não salvei de novo.` });
+                return false;
+            }
             if (isEditing) {
                 const betDocRef = doc(betsCollectionRef, betToEdit.id);
                 await setDoc(betDocRef, betToSave, { merge: true });
