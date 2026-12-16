@@ -70,3 +70,10 @@ export async function readAllRows<T extends { id: string; date: Date }>(uid: str
   if (dirty) { try { localStorage.removeItem(dirtyKey(uid)); } catch { /* nada */ } }
   return rows;
 }
+
+/** A última leitura completa guardada no aparelho, sem ir ao servidor (null se não houver ou estiver velha). */
+export async function cachedAllRows<T extends { id: string; date: Date }>(uid: string, name: string, now = new Date()): Promise<T[] | null> {
+  try { if (localStorage.getItem(dirtyKey(uid)) === '1') return null; } catch { return null; }
+  const saved = await load<T>(`${uid}:${name}`);
+  return saved && Array.isArray(saved.rows) && now.getTime() - saved.at < FULL_EVERY ? saved.rows : null;
+}
