@@ -16,6 +16,7 @@ export interface SubBet {
     cashbackMode?: 'percent' | 'fixed' | null;
     accountName?: string | null;
     accountCpf?: string | null;
+    ticketId?: string | null; // ID do bilhete na casa, como aparece no comprovante.
 }
 
 export interface Bookmaker {
@@ -82,6 +83,8 @@ export interface Bet {
   isBoostedBet?: boolean | null;
   cashbackValue?: number | null;
   cashbackMode?: 'percent' | 'fixed' | null;
+  ticketId?: string | null; // ID do bilhete na casa, como aparece no comprovante.
+  ticketKeys?: string[] | null; // "casa:ID" de cada bilhete, para não registrar a mesma aposta duas vezes.
   
   // For 'surebet' or 'pa_surebet'
   subBets?: SubBet[] | null;

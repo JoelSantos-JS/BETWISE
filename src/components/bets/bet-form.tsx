@@ -37,6 +37,8 @@ import { sameSettlementTerms, settleBetProfit } from "@/lib/bet-settlement";
 import { calculateLayAmounts } from "@/lib/scenario-calculator";
 import { recordedLayAmounts, hasRecordedLay, needsLayConfirmation } from "@/lib/recorded-lay";
 import { calculateSurebet } from "@/lib/surebet-calculator";
+import { dropRepeatedLegs, ticketKeysOf } from "@/lib/bets/ticket";
+import { findTicketDuplicate, type TicketDuplicate } from "@/lib/bets/ticket-duplicates";
  
 
 
@@ -58,6 +60,7 @@ const subBetSchema = z.object({
   accountCpf: z.string().optional().nullable(),
   cashbackValue: z.coerce.number().min(0).optional(),
   cashbackMode: z.enum(['percent','fixed']).optional(),
+  ticketId: z.string().optional().nullable(),
 }).superRefine((leg, ctx) => {
   if (leg.lay ? !recordedLayAmounts(leg.odds, leg.lay) : !(leg.stake && Number.isFinite(leg.stake) && leg.stake >= 0.01)) {
     ctx.addIssue({ code: 'custom', path: leg.lay ? ['lay', 'amount'] : ['stake'], message: 'Informe um valor válido para a aposta.' });
@@ -87,6 +90,7 @@ const singleBetSchema = baseBetSchema.extend({
   isBoostedBet: z.boolean().optional().nullable(),
   currency: z.enum(['BRL', 'USD', 'EUR']).optional(),
   fxRate: z.coerce.number().optional().nullable(),
+  ticketId: z.string().optional().nullable(),
 });
 
 const surebetSchema = baseBetSchema.extend({
@@ -120,6 +124,7 @@ type BetFormValues = z.infer<typeof baseBetSchema> & {
   isBoostedBet?: boolean | null;
   currency?: Currency;
   fxRate?: number | null;
+  ticketId?: string | null;
   subBets?: z.infer<typeof subBetSchema>[];
   totalStake?: number;
   guaranteedProfit?: number | null;
@@ -186,6 +191,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
         odds: betToEdit.odds || 1.01,
         bookmaker: initialHouse(betToEdit.bookmakerId, betToEdit.bookmaker),
         isBoostedBet: Boolean(betToEdit.isBoostedBet),
+        ticketId: betToEdit.ticketId ?? '',
     } : {
         type: (betToEdit.type || 'surebet') as 'surebet' | 'pa_surebet',
         sport: betToEdit.sport,
@@ -205,6 +211,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
           accountCpf: sb.accountCpf ?? '',
           cashbackValue: sb.cashbackValue ?? undefined,
           cashbackMode: (sb.cashbackMode as any) ?? undefined,
+          ticketId: sb.ticketId ?? '',
         })),
          totalStake: betToEdit.totalStake || undefined,
          guaranteedProfit: betToEdit.guaranteedProfit || undefined,
@@ -224,6 +231,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
         earnedFreebetValue: 0,
         bookmaker: bookmakers.length === 1 ? bookmakers[0].id : '',
         isBoostedBet: false,
+        ticketId: '',
         outcomeScenario: 'standard',
     },
   });
@@ -300,8 +308,22 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
       reader.readAsDataURL(file);
     });
 
+  // Mesmo bilhete (casa + ID) já registrado: avisa aqui e o salvar recusa.
+  const [ticketDuplicate, setTicketDuplicate] = useState<TicketDuplicate | null>(null);
+  const houseNameOf = (value?: string | null) =>
+    bookmakers.find(h => h.id === value)?.name ?? (value?.startsWith(legacyHousePrefix) ? value.slice(legacyHousePrefix.length) : '');
+  const checkTicketDuplicate = async () => {
+    const v = getValues();
+    const keys = ticketKeysOf({
+      type: v.type, bookmaker: houseNameOf(v.bookmaker), ticketId: v.ticketId,
+      subBets: (v.subBets ?? []).map(l => ({ bookmaker: houseNameOf(l.bookmaker), ticketId: l.ticketId })),
+    });
+    if (!user || !keys.length) { setTicketDuplicate(null); return; }
+    try { setTicketDuplicate(await findTicketDuplicate(user.uid, keys, betToEdit?.id)); } catch { /* sem rede: o salvar confere de novo */ }
+  };
+
   const applyExtraction = (result: ExtractBetFromImageOutput) => {
-    const legs = result.subBets ?? [];
+    const legs = dropRepeatedLegs(result.subBets ?? []);
     // 3 pernas ou mais é sempre P.A. Surebet, independente do que o modelo classificou.
     const type = legs.length >= 3 ? 'pa_surebet' : (result.type || 'single');
     const sport = normalizeSport(result.sport);
@@ -322,6 +344,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
       setValue('stake', result.stake ?? 0);
       setValue('odds', result.odds ?? 1.01);
       setValue('isBoostedBet', Boolean(result.isBoostedBet));
+      setValue('ticketId', clean(result.ticketId));
     } else {
       const subBets = legs.map((sb) => {
         return {
@@ -336,10 +359,12 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
           accountCpf: '',
           cashbackValue: sb.cashbackValue ?? undefined,
           cashbackMode: sb.cashbackMode ?? undefined,
+          ticketId: clean(sb.ticketId),
         };
       });
       setValue('subBets', subBets);
     }
+    void checkTicketDuplicate();
     setActiveTab(type);
     toast({ title: "Dados extraídos!", description: "Revise os campos e salve a aposta." });
   };
@@ -653,19 +678,25 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
       finalData.bankrollTracked = false;
       finalData.houseReturns = null;
     }
+    const trimmedId = (value?: string | null) => (value ?? '').trim() || null;
+    finalData.ticketId = finalData.type === 'single' ? trimmedId(finalData.ticketId) : null;
+    if (finalData.subBets) finalData.subBets = finalData.subBets.map(l => ({ ...l, ticketId: trimmedId(l.ticketId) }));
+    const ticketKeys = ticketKeysOf(finalData);
+    finalData.ticketKeys = ticketKeys.length ? ticketKeys : null;
     const kickoff = typeof data.tipKickoff === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(data.tipKickoff) ? data.tipKickoff.slice(0, 16) : null;
     finalData.tipKickoff = kickoff;
     const another = anotherRef.current && !betToEdit;
     anotherRef.current = false;
     const saved = await onSave(finalData, { another });
     if (saved === false) return;
+    setTicketDuplicate(null);
     if (another) {
       // Próximo registro: mesmo tipo e casas; o resto em branco.
       form.reset({
         type: data.type, sport: data.sport, event: '', tipKickoff: '', status: 'pending', date: new Date(),
         accountName: '', accountCpf: '', notes: '', earnedFreebetValue: 0,
         realizedProfit: null, outcomeScenario: 'standard', betType: '', bookmaker: data.bookmaker ?? '',
-        stake: undefined, odds: undefined, isBoostedBet: false,
+        stake: undefined, odds: undefined, isBoostedBet: false, ticketId: '',
         currency: data.currency ?? 'BRL', fxRate: data.currency && data.currency !== 'BRL' ? data.fxRate ?? null : null,
         subBets: data.type === 'single' ? undefined : (data.subBets ?? []).map((l, i) => ({
           ...emptyLeg(i), bookmaker: l.bookmaker, hasPa: l.hasPa ?? false,
@@ -797,6 +828,11 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                             </div>
                         )}
                         {extractError && <p className="text-xs text-destructive">{extractError}</p>}
+                        {ticketDuplicate && (
+                            <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                                Essa aposta já está registrada (mesmo ID de bilhete){ticketDuplicate.event ? `: ${ticketDuplicate.event}` : ''}{ticketDuplicate.date ? `, em ${format(ticketDuplicate.date, 'dd/MM/yyyy')}` : ''}. Não vou salvar de novo.
+                            </p>
+                        )}
                     </div>
 
                         </div>
@@ -847,6 +883,13 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                                 <FormItem>
                                     <FormLabel>Mercado</FormLabel>
                                     <FormControl><Input className="h-11" autoComplete="on" autoCapitalize="sentences" {...field} placeholder="Ex: Vitória Time A" /></FormControl>
+                                    <FormMessage />
+                                </FormItem>
+                            )} />
+                            <FormField control={control} name="ticketId" render={({ field }) => (
+                                <FormItem>
+                                    <FormLabel>ID do bilhete <span className="font-normal text-muted-foreground">(opcional)</span></FormLabel>
+                                    <FormControl><Input className="h-11" autoComplete="off" {...field} value={field.value ?? ''} onBlur={() => { field.onBlur(); void checkTicketDuplicate(); }} placeholder="Como aparece no comprovante" /></FormControl>
                                     <FormMessage />
                                 </FormItem>
                             )} />
@@ -981,6 +1024,13 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                                                 <FormMessage />
                                             </FormItem>
                                         )} />
+                                        <FormField control={control} name={`subBets.${index}.ticketId`} render={({ field }) => (
+                                            <FormItem>
+                                                <FormLabel>ID do bilhete <span className="font-normal text-muted-foreground">(opcional)</span></FormLabel>
+                                                <FormControl><Input autoComplete="off" {...field} value={field.value ?? ''} onBlur={() => { field.onBlur(); void checkTicketDuplicate(); }} placeholder="Como aparece no comprovante" /></FormControl>
+                                                <FormMessage />
+                                            </FormItem>
+                                        )} />
                                         {renderLegPricing(index)}
                                         <details className="rounded-lg border bg-card p-3">
                                           <summary className="cursor-pointer text-sm font-medium">Cashback, freebet e P.A.</summary>
@@ -1087,6 +1137,13 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                                             <FormItem>
                                                 <FormLabel>Mercado</FormLabel>
                                                 <FormControl><Input placeholder="Ex: 'Vitória Time A' ou 'Lay Empate (contra)'" {...field} /></FormControl>
+                                                <FormMessage />
+                                            </FormItem>
+                                        )} />
+                                        <FormField control={control} name={`subBets.${index}.ticketId`} render={({ field }) => (
+                                            <FormItem>
+                                                <FormLabel>ID do bilhete <span className="font-normal text-muted-foreground">(opcional)</span></FormLabel>
+                                                <FormControl><Input autoComplete="off" {...field} value={field.value ?? ''} onBlur={() => { field.onBlur(); void checkTicketDuplicate(); }} placeholder="Como aparece no comprovante" /></FormControl>
                                                 <FormMessage />
                                             </FormItem>
                                         )} />

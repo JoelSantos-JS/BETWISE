@@ -55,6 +55,10 @@ const ExtractedSubBetSchema = z.object({
     .enum(['percent', 'fixed'])
     .nullable()
     .describe('"fixed" se o cashback é um valor fixo em R$, "percent" se é percentual.'),
+  ticketId: z
+    .string()
+    .nullable()
+    .describe('ID/código do bilhete desta perna, copiado exatamente como aparece no comprovante; null se não estiver visível.'),
 });
 
 const ExtractBetFromImageInputSchema = z.object({
@@ -155,6 +159,10 @@ const ExtractBetFromImageOutputSchema = z.object({
   isBoostedBet: z
     .boolean()
     .describe('true se a aposta é uma aposta aumentada/boosted.'),
+  ticketId: z
+    .string()
+    .nullable()
+    .describe('Apenas para aposta simples: ID/código do bilhete, copiado exatamente como aparece; null se não estiver visível.'),
   subBets: z
     .array(ExtractedSubBetSchema)
     .describe('Apenas para surebet/pa_surebet: lista das pernas apostadas.'),
@@ -197,7 +205,10 @@ export const extractBetFromImageFlow = ai.defineFlow(
           `7. Valores monetários em R$, sem símbolo. Odds em formato decimal (ex: 3.40).\n` +
           `8. Data em ISO (YYYY-MM-DD). Se não houver data visível, use null.\n` +
           `9. "status": use "pending" a menos que o comprovante mostre claramente resultado (ganho/perdido).\n` +
-          `10. Se houver cashback visível, informe valor e modo ("fixed" para R$, "percent" para %).\n\n` +
+          `10. Se houver cashback visível, informe valor e modo ("fixed" para R$, "percent" para %).\n` +
+          `11. ID do bilhete: copie o ID/código da aposta (ex: "ID da aposta", "Código", "Bilhete", "Ref.") exatamente como aparece, letra por letra. ` +
+          `Não confunda com valor, odd, data, hora ou CPF. Se não houver ID visível, use null.\n` +
+          `12. Nunca repita: cada perna aparece UMA vez em subBets. Se a mesma aposta (mesmo ID, ou mesma casa, mercado, odd e valor) aparecer duplicada na imagem, liste uma vez só.\n\n` +
           `Responda SOMENTE com o JSON preenchido de acordo com o schema.`,
       },
       {
