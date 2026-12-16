@@ -10,3 +10,4 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           curl -sS --max-time 70 -w '\nstatus=%{http_code}\n' -H "Authorization: Bearer $CRON_SECRET" "https://betwise-pearl.vercel.app/api/cron/resultados?dia=2026-12-15" | jq -c '.[]?' || true
+# 12:30
