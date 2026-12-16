@@ -7,9 +7,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          echo dump-skip
+          B=https://site.api.espn.com/apis/site/v2/sports/soccer
+          for D in 20261201 20261212 20261213 20261128 20261206; do
+            curl -sS --compressed --max-time 30 "$B/all/scoreboard?dates=$D" | jq -r '.events[]? | select(.status.type.completed) | [.shortName, (.season.slug // "-"), (.season.type // "-"|tostring), (.competitions[0].type.abbreviation // "-")] | @tsv' | sort -t$'\t' -k2 | awk -F'\t' '{print $2}' | sort | uniq -c || true
+          done
       - uses: actions/checkout@v4
         with: { ref: diag/servidor }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm ci --ignore-scripts --no-audit --no-fund && npx tsx scripts/diag/qualify.ts
+      - run: npm ci --ignore-scripts --no-audit --no-fund && echo skip
