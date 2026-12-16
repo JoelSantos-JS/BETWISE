@@ -134,6 +134,18 @@ const NOISE = new Set(['mais', 'menos', 'de', 'do', 'da', 'dos', 'das', 'acima',
   'impedimento', 'impedimentos', 'offside', 'offsides', 'defesa', 'defesas', 'save', 'saves', 'goleiro', 'sim', 'yes', 'incluindo', 'prorrogacao', 'com', 'the', 'of', 'in', 'por', 'cada', 'equipe', 'gk',
   'futebol', 'soccer', 'football', 'asiatico', 'asiaticos', 'asiatica', 'asiaticas', 'asian', 'linhas', 'tempo', 'normal', 'vencedor', 'ate', 'fim', 'stat', 'estatistica', 'estatisticas', 'especial', 'especiais', 'combo']);
 
+/** Por que o texto não virou aposta de jogador (só um código, para o diagnóstico; nada do texto). */
+export function playerMarketMiss(raw: string, event: string): string {
+  const t = plain(raw).replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!t) return 'vazio';
+  if (TEAM_MARKET.test(t)) return 'palavra_de_time';
+  if (PLAYER_UNSUPPORTED.test(t)) return 'nao_suportado';
+  if (/\blay\b|\bcontra\b/.test(t)) return 'lay';
+  if (!STATS.some(([, re]) => re.test(t))) return 'sem_estatistica';
+  if (!sideOf(t) && !(AT_LEAST_ONE.test(t) && !NEGATIVE.test(t))) return 'sem_linha';
+  return parsePlayerMarket(raw, event) ? 'ok' : 'nome_jogador:' + (t.split(' ').length) + 'palavras';
+}
+
 /**
  * Lê uma aposta de jogador do futebol. null quando não é (ou não dá para ter certeza).
  * Só vale nos 90 minutos e no jogo todo.

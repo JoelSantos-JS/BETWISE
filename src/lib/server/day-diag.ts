@@ -12,6 +12,7 @@ import { splitEvent } from '../results/market';
 import { teamScore } from '../results/fixtures';
 import type { WorkItem } from '../results/run-plan';
 import { boxScore } from '../props/espn-nba';
+import { playerMarketMiss } from '../results/player-market';
 import { settleProp } from '../props/model';
 
 export async function dayDiag(db: Firestore, day: string, now: Date, full = false) {
@@ -31,6 +32,8 @@ export async function dayDiag(db: Firestore, day: string, now: Date, full = fals
       const row: Record<string, unknown> = { u, i, tipo: stored.type, esporte: sport ?? 'outro', status: stored.status, prop: !!stored.prop,
         horario: stored.tipKickoff ? 'sim' : 'nao', robo: x.autoCheck?.state ?? null, roboFechou: x.autoCheck?.settledAt ? 'sim' : 'nao',
         mercado: (stored.type === 'single' ? [stored.betType ?? ''] : (stored.subBets ?? []).map(l => l.betType ?? '')).map(t => parseMarket(t, stored.event ?? '')?.market.kind ?? 'nao_lido').join('+') };
+      row.porque = (stored.type === 'single' ? [stored.betType ?? ''] : (stored.subBets ?? []).map(l => l.betType ?? ''))
+        .map(t => parseMarket(t, stored.event ?? '') ? '-' : playerMarketMiss(t, stored.event ?? '')).join('+');
       if (full) { row.evento = stored.event; row.mercados = stored.type === 'single' ? [stored.betType] : (stored.subBets ?? []).map(l => l.betType); }
       if (stored.prop) {
         // Prop: o que o robô diria agora com o box score do ESPN (resultado e valor, sem nome de jogador).
