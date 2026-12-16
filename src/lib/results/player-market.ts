@@ -24,7 +24,69 @@ export type PlayerLine = {
   photo?: string | null;
   stats: Partial<Record<'goals' | 'shots' | 'shotsOnTarget' | 'assists' | 'yellow' | 'red' | 'fouls' | 'foulsSuffered' | 'offsides' | 'saves', number>>;
 };
-export type Lineups = { home: PlayerLine[]; away: PlayerLine[]; teams?: { home: string[]; away: string[] } };
+export type Lineups = { home: PlayerLine[]; away: PlayerLine[]; teams?: { home: string[]; away: string[] };
+  /** Lances do jogo em ordem (escanteios e gols), para corrida de escanteios, quem marcou primeiro e escanteios por tempo. */
+  timeline?: Timeline | null };
+
+/** Um lance: lado, tempo (1, 2; 3 e 4 = prorrogação) e a ordem dentro do jogo. */
+export type TimelineEvent<S extends string = 'home' | 'away'> = { team: S; period: number; seq: number };
+export type TimelineGoal<S extends string = 'home' | 'away'> = TimelineEvent<S> & { scorer: string | null; own: boolean };
+export type Timeline<S extends string = 'home' | 'away'> = {
+  corners: TimelineEvent<S>[]; goals: TimelineGoal<S>[];
+  /** Escanteios no box score. Quando bate com a contagem dos lances, a ordem dos escanteios é confiável. */
+  cornerTotals: Record<S, number> | null;
+};
+
+/** Lances do summary da ESPN: escanteios dos comentários e gols dos lances-chave. Sem disputa de pênaltis. */
+export function fromEspnTimeline(body: any): Timeline | null {
+  const comps = body?.header?.competitions?.[0]?.competitors;
+  const sides = new Map<string, 'home' | 'away'>();
+  for (const c of Array.isArray(comps) ? comps : []) {
+    const side = c?.homeAway === 'home' ? 'home' : c?.homeAway === 'away' ? 'away' : null;
+    if (!side) continue;
+    for (const k of [c?.team?.id, c?.id, c?.team?.displayName]) if (k != null) sides.set(String(k), side);
+  }
+  const sideOf = (team: any) => {
+    for (const k of [team?.id, team?.displayName]) if (k != null && sides.has(String(k))) return sides.get(String(k))!;
+    return null;
+  };
+  if (!sides.size) return null;
+  const corners: TimelineEvent[] = [];
+  const comm = Array.isArray(body?.commentary) ? body.commentary : [];
+  comm.forEach((c: any, i: number) => {
+    const play = c?.play;
+    if (!play || !/corner/i.test(String(play?.type?.text ?? ''))) return;
+    const team = sideOf(play.team), period = num(play?.period?.number);
+    if (!team || !period) return;
+    corners.push({ team, period, seq: (c?.sequence != null ? num(c.sequence) : null) ?? i });
+  });
+  corners.sort((a, b) => a.seq - b.seq);
+  const goals: TimelineGoal[] = [];
+  const keys = Array.isArray(body?.keyEvents) ? body.keyEvents : [];
+  keys.forEach((e: any, i: number) => {
+    if (e?.scoringPlay !== true || e?.shootout === true) return;
+    const team = sideOf(e.team), period = num(e?.period?.number);
+    if (!team || !period || period > 4) return;
+    const first = Array.isArray(e?.participants) ? e.participants[0]?.athlete?.displayName : null;
+    goals.push({ team, period, seq: i, scorer: typeof first === 'string' ? first : null, own: /own goal/i.test(String(e?.type?.text ?? '')) });
+  });
+  let cornerTotals: Record<'home' | 'away', number> | null = null;
+  for (const t of Array.isArray(body?.boxscore?.teams) ? body.boxscore.teams : []) {
+    const side = t?.homeAway === 'home' || t?.homeAway === 'away' ? t.homeAway as 'home' | 'away' : sideOf(t?.team);
+    const st = Array.isArray(t?.statistics) ? t.statistics.find((x: any) => x?.name === 'wonCorners') : null;
+    const v = st ? num(st.value ?? st.displayValue) : null;
+    if (!side || v === null) continue;
+    cornerTotals = { ...(cornerTotals ?? { home: NaN, away: NaN }), [side]: v };
+  }
+  if (cornerTotals && !(Number.isFinite(cornerTotals.home) && Number.isFinite(cornerTotals.away))) cornerTotals = null;
+  return { corners, goals, cornerTotals };
+}
+
+/** A ordem dos escanteios só vale quando a contagem dos lances bate com o box score. */
+export function cornersComplete<S extends string>(t: Timeline<S>, sides: [S, S]) {
+  if (!t.cornerTotals) return false;
+  return sides.every(s => t.corners.filter(c => c.team === s).length === t.cornerTotals![s]);
+}
 
 /** Mercados de jogador que precisam da ordem dos gols ou de algo que a fonte não traz. */
 export const PLAYER_UNSUPPORTED = /primeiro a marcar|primeiro gol|first (goal ?)?scorer|ultimo a marcar|ultimo gol|last (goal ?)?scorer|hat.?trick|de cabeca|header|fora da area|outside the box|de falta|penalti|penalty|1o tempo|2o tempo|primeiro tempo|segundo tempo|\b[12]t\b|1st half|2nd half|\bht\b|intervalo/;

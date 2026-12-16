@@ -33,9 +33,9 @@ test('reads common Portuguese markets', () => {
 });
 
 test('leaves unclear or non-goal markets for manual review', () => {
-  assert.equal(m('Mais de 4.5 escanteios 1º tempo'), null);
+  assert.equal(m('Mais de 4.5 escanteios 1º tempo')?.kind, 'stat');
   assert.equal(m('Handicap escanteios Flamengo -1.5'), null);
-  assert.equal(m('Gabigol primeiro a marcar'), null);
+  assert.equal(m('Gabigol primeiro a marcar')?.kind, 'scorerOrder');
   assert.equal(m('Handicap europeu Flamengo -1'), null);
   assert.equal(m('Vitória Flamengo', 'Flamengo e Palmeiras'), null);
 });
@@ -118,6 +118,18 @@ test('matches fixtures by team names, including swapped order and short names', 
   assert.equal(matchFixture('Bragantino - Atletico MG', list)?.fixture.id, '2');
   assert.equal(matchFixture('Man City vs Man Utd', list)?.fixture.id, '3');
   assert.equal(matchFixture('Grêmio vs Inter', list), null);
+});
+
+test('accepts one strong team when the other name only partly matches, never a guess between two games', () => {
+  const list = [fx('1', 'Real Madrid', 'Alaves Vitoria', '2026-12-15T20:00:00Z'), fx('2', 'Getafe', 'Valencia', '2026-12-15T20:00:00Z')];
+  const near = new Date('2026-12-15T18:00:00Z');
+  assert.equal(matchFixture('Real Madrid x Deportivo Alaves', list, near)?.fixture.id, '1');
+  const swapped = matchFixture('Deportivo Alaves x Real Madrid', list, near)!;
+  assert.equal(swapped.swapped, true);
+  assert.equal(matchFixture('Getafe x Sevilla', list, near), null);
+  const twice = [...list, fx('3', 'Real Madrid', 'Alaves Vitoria', '2026-12-15T23:00:00Z')];
+  assert.equal(matchFixture('Real Madrid x Deportivo Alaves', twice, near), null);
+  assert.equal(matchFixture('Real Madrid x Deportivo Alaves', list, new Date('2026-12-20T18:00:00Z')), null);
 });
 
 test('normalizes provider payloads and keeps 90 minutes', () => {

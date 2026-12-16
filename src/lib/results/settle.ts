@@ -2,14 +2,16 @@ import type { Bet, SubBet } from '../types';
 import { recordedLayAmounts, needsLayConfirmation } from '../recorded-lay';
 import { cents } from '../bankroll';
 import { parseMarket, plain, STAT_LABEL, type Market, type Period, type StatKey, type TeamRef } from './market';
-import { settlePlayer, type Lineups } from './player-market';
+import { settlePlayer, findPlayer, playerScore, cornersComplete, type Lineups, type Timeline } from './player-market';
 
 export type Goals = { home: number; away: number };
 export type FinalScore = { ft: Goals; ht: Goals | null };
 /** Placar do ponto de vista da aposta: team1/team2 como o evento foi escrito. */
 export type BetScore = { ft: [number, number]; ht: [number, number] | null; stats?: { team1: TeamStats; team2: TeamStats } | null; extraTime?: boolean;
   /** Escalação com a estatística de cada jogador (ESPN), para as apostas de jogador. */
-  players?: Lineups | null };
+  players?: Lineups | null;
+  /** Lances em ordem (escanteios e gols) do ponto de vista da aposta. */
+  timeline?: Timeline<TeamRef> | null };
 /** Estatísticas de um time no jogo. cards = amarelos; red = vermelhos. */
 export type TeamStats = Partial<Record<StatKey | 'red', number | null>>;
 
@@ -46,7 +48,52 @@ function asian(margin: (line: number) => number, line: number): Outcome {
   return o;
 }
 
+const inPeriod = (p: number, period: Period) => period === 'ft' ? p === 1 || p === 2 : period === 'ht' ? p === 1 : p === 2;
+const SIDES: [TeamRef, TeamRef] = ['team1', 'team2'];
+
+/** Escanteios por tempo e corrida de escanteios: só com a ordem dos lances completa (ou, na corrida, quando os totais já decidem). */
+function cornerOutcome(market: Extract<Market, { kind: 'race' | 'stat' }>, score: BetScore): Outcome | null {
+  const tl = score.timeline && cornersComplete(score.timeline, SIDES) ? score.timeline : null;
+  if (market.kind === 'stat') {
+    if (!tl) return null;
+    const list = tl.corners.filter(c => inPeriod(c.period, market.period) && (!market.team || c.team === market.team));
+    return asian(l => market.dir === 'over' ? list.length - l : l - list.length, market.line);
+  }
+  if (tl) {
+    const count = { team1: 0, team2: 0 };
+    let winner: TeamRef | 'none' = 'none';
+    for (const c of tl.corners.filter(x => inPeriod(x.period, market.period))) {
+      if (++count[c.team] >= market.n) { winner = c.team; break; }
+    }
+    return full(winner === market.pick);
+  }
+  // Sem a ordem: os totais do jogo decidem quando só um time (ou nenhum) chegou a N.
+  if (market.period !== 'ft' || score.extraTime || !score.stats) return null;
+  const a = score.stats.team1.corners, b = score.stats.team2.corners;
+  if (a == null || b == null || (a >= market.n && b >= market.n)) return null;
+  return full((a >= market.n ? 'team1' : b >= market.n ? 'team2' : 'none') === market.pick);
+}
+
+/** Primeiro/último marcador. Gol contra não conta; jogador que não entrou devolve a aposta. */
+function scorerOutcome(market: Extract<Market, { kind: 'scorerOrder' }>, score: BetScore): Outcome | null {
+  const tl = score.timeline, lineups = score.players;
+  if (!tl || !lineups) return null;
+  const goals = tl.goals.filter(g => g.period <= 2);
+  if (goals.length !== score.ft[0] + score.ft[1]) return null;
+  const found = findPlayer({ kind: 'player', player: market.player, initial: market.initial, teamHint: null, stat: 'goals', dir: 'over', line: 0.5, period: 'ft' }, lineups);
+  if ('error' in found) return null;
+  if (!found.player.played) return { win: 0, push: 1, lose: 0 };
+  const real = goals.filter(g => !g.own);
+  const g = market.which === 'first' ? real[0] : real[real.length - 1];
+  if (!g) return full(false);
+  if (!g.scorer) return null;
+  const me = found.player;
+  return full(g.scorer === me.name || playerScore({ player: me.name, initial: null }, { name: g.scorer }) >= 0.99);
+}
+
 export function marketOutcome(market: Market, score: BetScore): Outcome | null {
+  if (market.kind === 'race' || (market.kind === 'stat' && market.stat === 'corners' && market.period !== 'ft')) return cornerOutcome(market, score);
+  if (market.kind === 'scorerOrder') return scorerOutcome(market, score);
   if (market.kind === 'stat') {
     const count = score.stats ? statCount(market, score.stats) : null;
     return count === null ? null : asian(l => market.dir === 'over' ? count - l : l - count, market.line);
@@ -64,6 +111,14 @@ export function marketOutcome(market: Market, score: BetScore): Outcome | null {
     case 'player': {
       const r = settlePlayer(market, score.players, Boolean(score.extraTime));
       return r.ok ? { win: r.outcome === 'win' ? 1 : 0, push: r.outcome === 'push' ? 1 : 0, lose: r.outcome === 'loss' ? 1 : 0 } : null;
+    }
+    case 'goalOrder': {
+      // Sem gol no período, ou só um time marcou: o placar já responde.
+      if (a === 0 && b === 0) return full(market.pick === 'none');
+      if (a === 0 || b === 0) return full(market.pick === (a > 0 ? 'team1' : 'team2'));
+      const goals = score.timeline?.goals.filter(x => inPeriod(x.period, market.period));
+      if (!goals || goals.length !== a + b) return null;
+      return full((market.which === 'first' ? goals[0] : goals[goals.length - 1]).team === market.pick);
     }
     case 'total': {
       const goals = market.team === null ? a + b : market.team === 'team1' ? a : b;
@@ -146,7 +201,7 @@ export function settleFromScore(bet: Bet, score: BetScore): Settlement {
       return { ok: false, reason: 'O jogo terminou empatado: confira a regra da casa para o vencedor.' };
     if (parsed.lay !== Boolean(leg.lay)) return { ok: false, reason: `O mercado "${leg.betType}" fala em Lay, mas a perna não está configurada como Lay.` };
     const mk = parsed.market;
-    if (mk.kind === 'stat') {
+    if (mk.kind === 'stat' && mk.period === 'ft') {
       const what = STAT_LABEL[mk.stat].many;
       if (!score.stats || statCount(mk, score.stats) === null) return { ok: false, reason: `A fonte não trouxe os ${what} deste jogo.` };
       if (score.extraTime) return { ok: false, reason: `Teve prorrogação, e a fonte soma os ${what} dela junto.` };
@@ -158,7 +213,11 @@ export function settleFromScore(bet: Bet, score: BetScore): Settlement {
       if (!r.ok) return { ok: false, reason: r.reason };
     }
     const o = marketOutcome(mk, score);
-    if (!o) return { ok: false, reason: 'A fonte não trouxe o placar do 1º tempo.' };
+    if (!o) return { ok: false, reason: mk.kind === 'race' ? `A ESPN não trouxe a ordem dos escanteios, e só os totais não decidem a corrida aos ${mk.n}.`
+      : mk.kind === 'stat' ? 'A ESPN não trouxe os escanteios de cada tempo deste jogo.'
+      : mk.kind === 'goalOrder' ? 'A ESPN não trouxe a ordem dos gols deste jogo.'
+      : mk.kind === 'scorerOrder' ? `Não consegui ver na ESPN quem marcou cada gol, ou não achei "${mk.player}" na escalação.`
+      : 'A fonte não trouxe o placar do 1º tempo.' };
     // P.A.: a casa pode ter pago antes do fim. Só o placar final não mostra isso.
     if (leg.hasPa && !leg.lay && o.lose > 0) return { ok: false, reason: 'Perna com P.A. que perdeu no placar final: confira se o pagamento antecipado bateu.' };
     const back = leg.lay ? null : Number(leg.stake);

@@ -1,6 +1,6 @@
-import { nameTokens, plain, splitEvent } from './market';
+import { nameTokens, plain, splitEvent, type TeamRef } from './market';
 import type { BetScore, SportKind, TeamStats } from './settle';
-import type { Lineups } from './player-market';
+import type { Lineups, Timeline } from './player-market';
 
 export type ProviderId = 'espn' | 'football-data' | 'api-football' | 'serpapi';
 /** Fontes com chave que trazem todos os jogos de um dia. */
@@ -88,9 +88,23 @@ export function matchFixture(event: string, fixtures: Fixture[], near?: Date): F
     const direct = Math.min(teamScore(t1, f.homeNames), teamScore(t2, f.awayNames));
     const swapped = Math.min(teamScore(t1, f.awayNames), teamScore(t2, f.homeNames));
     const hours = near ? Math.abs(new Date(f.kickoff).getTime() - near.getTime()) / 3_600_000 : 0;
-    return { fixture: f, swapped: swapped > direct, score: Math.max(direct, swapped) - Math.min(0.2, hours / 240) };
-  }).filter(x => x.score >= 0.6).sort((a, b) => b.score - a.score);
-  if (!scored.length) return null;
+    const penalty = Math.min(0.2, hours / 240);
+    // Um time igual e o outro só parecido ("Real Sociedad B" no ESPN como "Sanse"): guarda para a reserva abaixo.
+    const pair = (a: number, b: number) => Math.max(a, b) >= 0.95 && Math.min(a, b) >= 0.4;
+    const d1 = teamScore(t1, f.homeNames), d2 = teamScore(t2, f.awayNames), s1 = teamScore(t1, f.awayNames), s2 = teamScore(t2, f.homeNames);
+    const strong = pair(d1, d2) ? { swapped: false } : pair(s1, s2) ? { swapped: true } : null;
+    return { fixture: f, swapped: swapped > direct, score: Math.max(direct, swapped) - penalty, strong, penalty };
+  });
+  const good = scored.filter(x => x.score >= 0.6).sort((a, b) => b.score - a.score).map(({ fixture, swapped, score }) => ({ fixture, swapped, score }));
+  if (!good.length) {
+    // Reserva: um só jogo no dia com um time certo e o outro parecido. Dois candidatos assim, nenhum vale.
+    const strong = scored.filter(x => x.strong && x.penalty < 0.1);
+    return strong.length === 1 ? { fixture: strong[0].fixture, swapped: strong[0].strong!.swapped, score: 0.6 } : null;
+  }
+  return pick(good);
+}
+
+function pick(scored: FixtureMatch[]): FixtureMatch | null {
   if (scored[1] && scored[0].score - scored[1].score < 0.15) return null;
   return scored[0];
 }
@@ -99,7 +113,14 @@ export function betScore(f: Fixture, swapped: boolean): BetScore | null {
   if (!f.ft) return null;
   const pair = (g: { home: number; away: number }): [number, number] => swapped ? [g.away, g.home] : [g.home, g.away];
   const stats = f.stats ? (swapped ? { team1: f.stats.away, team2: f.stats.home } : { team1: f.stats.home, team2: f.stats.away }) : null;
-  return { ft: pair(f.ft), ht: f.ht ? pair(f.ht) : null, stats, extraTime: Boolean(f.extraTime), ...(f.players !== undefined ? { players: f.players } : {}) };
+  const tl = f.players?.timeline;
+  const side = (t: 'home' | 'away'): TeamRef => (t === 'home') !== swapped ? 'team1' : 'team2';
+  const timeline: Timeline<TeamRef> | null = tl ? {
+    corners: tl.corners.map(c => ({ ...c, team: side(c.team) })), goals: tl.goals.map(g => ({ ...g, team: side(g.team) })),
+    cornerTotals: tl.cornerTotals ? (swapped ? { team1: tl.cornerTotals.away, team2: tl.cornerTotals.home } : { team1: tl.cornerTotals.home, team2: tl.cornerTotals.away }) : null,
+  } : null;
+  return { ft: pair(f.ft), ht: f.ht ? pair(f.ht) : null, stats, extraTime: Boolean(f.extraTime), ...(f.players !== undefined ? { players: f.players } : {}),
+    ...(timeline ? { timeline } : {}) };
 }
 
 // ---- Normalização das fontes (servidor) ----

@@ -1,6 +1,6 @@
 import { fromEspn, type Fixture } from './fixtures';
 import type { SportKind } from './settle';
-import { fromEspnRosters, type Lineups } from './player-market';
+import { fromEspnRosters, fromEspnTimeline, type Lineups } from './player-market';
 
 // ESPN: os scoreboards públicos (sem chave) trazem placar, minuto e estatística de cada jogo.
 // Não é uma API oficial: pode mudar sem aviso. Por isso o app guarda a última resposta e cai para as outras fontes.
@@ -86,7 +86,9 @@ export async function espnPlayers(league: string, eventId: string, final = false
     { cache: 'no-store', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
   if (res.status === 400 || res.status === 404) return null;
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const lineups = fromEspnRosters(await res.json());
+  const body = await res.json();
+  const rosters = fromEspnRosters(body), timeline = fromEspnTimeline(body);
+  const lineups: Lineups | null = rosters ? { ...rosters, timeline } : timeline ? { home: [], away: [], timeline } : null;
   playersCache.set(key, { at: Date.now(), lineups, final });
   if (playersCache.size > 300) playersCache.delete(playersCache.keys().next().value!);
   return lineups;

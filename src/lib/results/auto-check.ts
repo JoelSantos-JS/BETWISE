@@ -182,7 +182,11 @@ const scoreText = (s: NonNullable<ReturnType<typeof betScore>>) =>
 /** A aposta tem perna de jogador (gols, chutes, cartões do jogador): precisa da escalação da ESPN. */
 export function needsPlayers(bet: Pick<Bet, 'type' | 'betType' | 'subBets' | 'event'>) {
   const texts = bet.type === 'single' ? [bet.betType ?? ''] : (bet.subBets ?? []).map(l => l.betType ?? '');
-  return texts.some(t => parseMarket(t, bet.event)?.market.kind === 'player');
+  // Jogador, corrida de escanteios, ordem dos gols e escanteios por tempo vêm do summary da ESPN (escalação + lances).
+  return texts.some(t => {
+    const m = parseMarket(t, bet.event)?.market;
+    return !!m && (m.kind === 'player' || m.kind === 'race' || m.kind === 'goalOrder' || m.kind === 'scorerOrder' || (m.kind === 'stat' && m.period !== 'ft'));
+  });
 }
 
 /** O jogo da aposta numa lista: o já achado antes (pelo id) ou o que bate com o evento. */

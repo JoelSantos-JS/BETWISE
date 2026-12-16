@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { adminDb } from '@/lib/server/admin';
 import { checkAll } from '@/lib/server/check-all';
 import { pendingDiag } from '@/lib/server/pending-diag';
+import { dayDiag } from '@/lib/server/day-diag';
 
 // Chamada pelo agendador (GitHub Actions) a cada poucos minutos, com Authorization: Bearer CRON_SECRET.
 export const maxDuration = 60;
@@ -23,6 +24,8 @@ export async function GET(req: NextRequest) {
     return Response.json({ ...(result as object), ms: Date.now() - t0 });
   }
   if (req.nextUrl.searchParams.get('diag') === '1') return Response.json(await pendingDiag(db, new Date()));
+  const dia = req.nextUrl.searchParams.get('dia');
+  if (dia && /^\d{4}-\d\d-\d\d$/.test(dia)) return Response.json(await dayDiag(db, dia, new Date(), req.nextUrl.searchParams.get('full') === '1'));
   const started = Date.now();
   const report = await checkAll(db, new Date(), started + 45_000);
   return Response.json({ ...report, ms: Date.now() - started });
