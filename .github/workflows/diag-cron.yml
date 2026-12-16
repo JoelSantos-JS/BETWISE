@@ -10,5 +10,4 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           curl -sS --max-time 90 -H "Authorization: Bearer $CRON_SECRET" "https://betwise-pearl.vercel.app/api/cron/resultados?dia=2026-12-16" -o d.json
-          jq -c '[.[]? | select(.prop == false)] | {total: length, naoachou: map(select((.simulado|tostring)|test("naoachou"))) | length}' d.json || true
-          jq -c '.[]? | select(.prop == false) | select((.simulado|tostring)|test(":all:")) | {i, status, mercado, porque, simulado}' d.json || true
+          jq -c '.[]? | select(.mercado == "stat") | del(.event, .betType)' d.json | cut -c1-600 || true
