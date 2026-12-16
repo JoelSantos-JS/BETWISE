@@ -113,6 +113,11 @@ test('fetches the lineup only for a finished ESPN game with a player bet', async
   assert.equal(await withLineups(bet, [fixture({ status: 'finished', ft: { home: 2, away: 2 } })], 'espn', async () => { throw new Error('x'); }), null);
 });
 
+test('reads a scorer bet with the player inside parentheses', () => {
+  assert.deepEqual(m('Marcador - A Qualquer Momento (Regulamentar) Vinícius Júnior'), { kind: 'player', player: 'vinicius junior', initial: null, teamHint: null, stat: 'goals', dir: 'over', line: 0.5, period: 'ft' });
+  assert.deepEqual(m('Marcador - A Qualquer Momento (Mbappé)'), { kind: 'player', player: 'mbappe', initial: null, teamHint: null, stat: 'goals', dir: 'over', line: 0.5, period: 'ft' });
+});
+
 test('board shows football bets and says why others stay out', () => {
   const now = Date.parse('2026-12-14T19:00:00Z');
   const b = (id: string, extra: Partial<Bet>) => ({ id, type: 'single', sport: 'Futebol', event: ev, betType: 'Over 2.5 gols', status: 'pending',
