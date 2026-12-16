@@ -322,3 +322,13 @@ test('ESPN "todos": jogo fora da lista de ligas entra, e o repetido fica com a l
     assert.equal(hit?.fixture.id, 'espn:all:900');
   } finally { globalThis.fetch = real; }
 });
+
+test('"Total Chutes 2" conta só os chutes do time 2', () => {
+  const stats = { team1: { shots: 14 }, team2: { shots: 6 } } as never;
+  const bet = (betType: string): Bet => ({ id: 'c', type: 'single', sport: 'Futebol', event: 'Liverpool x Bournemouth', date: new Date(), status: 'pending', betType, stake: 10, odds: 2 } as Bet);
+  const sc = { ft: [2, 0], ht: [1, 0], stats } as BetScore;
+  assert.equal(settleFromScore(bet('Mais de 9,5 (Total Chutes 2)'), sc).ok && (settleFromScore(bet('Mais de 9,5 (Total Chutes 2)'), sc) as { status: string }).status, 'lost');
+  assert.equal((settleFromScore(bet('Mais de 9,5 (Total Chutes 1)'), sc) as { status: string }).status, 'won');
+  assert.equal((settleFromScore(bet('Mais de 9,5 (Total Chutes)'), sc) as { status: string }).status, 'won');
+  assert.equal(parseMarket('Mais de 2,5 gols', 'Liverpool x Bournemouth')?.market.kind === 'total' && (parseMarket('Mais de 2,5 gols', 'Liverpool x Bournemouth')!.market as { team: unknown }).team, null);
+});

@@ -143,7 +143,7 @@ export function parseMarket(raw: string, event: string): ParsedMarket | null {
     const line = Math.abs(Number(ov?.[1] ?? un?.[1] ?? gs![2]));
     if (!Number.isFinite(line) || line * 4 % 1 !== 0) return null;
     const s1 = nameScore(t, team1), s2 = nameScore(t, team2);
-    const team = s1 >= 0.5 && s1 > s2 ? 'team1' : s2 >= 0.5 && s2 > s1 ? 'team2' : null;
+    const team = s1 >= 0.5 && s1 > s2 ? 'team1' : s2 >= 0.5 && s2 > s1 ? 'team2' : teamNumber(t.replace((ov ?? un ?? gs)![0], ' '));
     return out({ kind: 'total', dir, line, team, period });
   }
 
@@ -186,6 +186,14 @@ const STAT_FILLER = new Set(['total', 'totais', 'de', 'do', 'da', 'dos', 'das', 
  * Totais de estatística: "Mais de 9.5 escanteios", "Flamengo over 4.5 cartões", "Escanteios +9.5", "Under 23.5 faltas".
  * Só o total do jogo ou de um time, nos 90 minutos. Se sobrar qualquer palavra que não entendo (um jogador, por exemplo), devolve null.
  */
+// "Total Chutes 2", "Escanteios 1", "Gols 2", "time 2": o número logo depois do mercado é o time (1 = casa, 2 = fora).
+const TEAM_NUMBER = /\b(?:time|equipe|team)\s*([12])(?![\d.])|\b(?:escanteios?|cantos?|corners?|cart(?:ao|oes)|cards?|chutes?(?: (?:no|ao|a|em) (?:gol|alvo))?|chutes? certos|finalizac(?:ao|oes)|remates?|shots?(?: on (?:target|goal))?|faltas?|fouls?|gols?|goals?)\s+([12])(?![\d.x])/;
+function teamNumber(rest: string): TeamRef | null {
+  const m = TEAM_NUMBER.exec(rest);
+  const n = m?.[1] ?? m?.[2];
+  return n === '1' ? 'team1' : n === '2' ? 'team2' : null;
+}
+
 function parseStat(t: string, period: Period, team1: string, team2: string): Market | null {
   // Escanteios por tempo saem da ordem dos lances da ESPN; o resto só no jogo todo.
   if (period !== 'ft' && !/escanteio|\bcantos?\b|corner/.test(t)) return null;
@@ -207,6 +215,7 @@ function parseStat(t: string, period: Period, team1: string, team2: string): Mar
   let team: TeamRef | null = s1 >= 0.5 && s1 > s2 ? 'team1' : s2 >= 0.5 && s2 > s1 ? 'team2' : null;
   if (!team && /\b(casa|mandante|home)\b/.test(rest)) team = 'team1';
   if (!team && /\b(fora|visitante|away)\b/.test(rest)) team = 'team2';
+  if (!team) team = teamNumber(rest);
   // "+9.5" de um time pode ser handicap: só aceito o sinal no total do jogo.
   if (sign && team) return null;
   rest = rest.replace(/escanteios?|cantos?|corners?|cart(ao|oes)|cards?|bookings?|chutes?|finalizac(ao|oes)|remates?|shots?|faltas?|fouls?|cometidas?/g, ' ');
