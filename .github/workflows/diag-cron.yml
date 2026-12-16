@@ -8,10 +8,9 @@ jobs:
     steps:
       - run: |
           KNOWN="bra.1 bra.2 bra.copa_do_brazil conmebol.libertadores conmebol.sudamericana eng.1 eng.2 eng.fa eng.league_cup esp.1 esp.2 esp.copa_del_rey ita.1 ita.2 ita.coppa_italia ger.1 ger.2 ger.dfb_pokal fra.1 fra.2 fra.coupe_de_france por.1 ned.1 bel.1 tur.1 sco.1 gre.1 aut.1 sui.1 den.1 nor.1 swe.1 arg.1 mex.1 usa.1 sau.1 jpn.1 chn.1 col.1 chi.1 uru.1 par.1 ecu.1 per.1 uefa.champions uefa.europa uefa.europa.conf uefa.nations fifa.world fifa.worldq.conmebol fifa.friendly fifa.cwc"
-          for d in 20261214 20261215 20261216 20261217 20261218 20261219 20261220; do
-            curl -sS --max-time 30 "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=$d&limit=1000" -o all.json -w "$d http=%{http_code} " || true
-            jq -r '"eventos=\(.events|length)"' all.json 2>/dev/null || echo sem_json
-            jq -r '.events[]? | (.season.slug // "") as $s | (.links[0].href // "") as $h | ( .competitions[0].competitors | map(.team.displayName) | join(" vs ") ) + " | " + ($h|capture("/(?<l>[a-z]+\\.[a-z0-9_.]+)/")?.l // "?")' all.json 2>/dev/null | head -0
-            jq -r '[.leagues[]? | .slug] | join(",")' all.json 2>/dev/null | tr ',' '\n' | while read l; do case " $KNOWN " in *" $l "*) ;; *) [ -n "$l" ] && echo "  fora_da_lista $l";; esac; done | sort -u | head -60
+          for d in 20261216 20261217 20261218; do
+            curl -sS --max-time 30 "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=$d&limit=1000" -o all.json
+            echo "dia $d"
+            jq -c '.events[0] | {uid, keys: keys, league: .league, season: .season, link: .links[0].href}' all.json | cut -c1-600
+            jq -r '.events[] | (.uid // "") + " " + ((.links // [])[0].href // "")' all.json | sed -E 's#.*/soccer/[a-z]+/_/gameId/[0-9]+.*##' | head -0
           done
-          curl -sS --max-time 30 "https://site.api.espn.com/apis/site/v2/sports/soccer/fifa.intercontinental_cup/scoreboard?dates=20261201-20261231" | jq -c '[.events[]? | {date, name}]' || true
