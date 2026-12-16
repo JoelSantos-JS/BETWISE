@@ -89,8 +89,10 @@ export function parseMarket(raw: string, event: string): ParsedMarket | null {
   const teams = splitEvent(event);
   if (!teams) return null;
   const [team1, team2] = teams;
-  let t = plain(raw);
+  let t = plain(raw).replace(/×/g, 'x');
   if (!t) return null;
+  // "1x2" é só o nome do mercado (resultado do jogo); no placar exato é o placar.
+  if (!/(placar|resultado) (exato|correto)|correct score|exact score/.test(t)) t = t.replace(/(^|[\s(\-:])1\s*x\s*2(?=$|[\s)\-:,])/g, '$1 ').replace(/\s+/g, ' ').trim();
   // Corrida de escanteios e ordem dos gols antes do jogador: "Primeiro time a marcar Palmeiras" não é aposta de jogador.
   const derived = parseDerived(t, team1, team2);
   if (derived) return { market: derived, lay: /\blay\b|\(contra\)|\bcontra\b/.test(t) };

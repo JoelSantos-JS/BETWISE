@@ -20,6 +20,23 @@ export function fromSearch(body: any): NbaPlayer[] {
   }).filter(p => p.name && p.teamId);
 }
 
+export type NbaTeam = { id: string; abbr: string; name: string };
+
+export function fromTeams(body: any): NbaTeam[] {
+  const teams: any[] = body?.sports?.[0]?.leagues?.[0]?.teams ?? [];
+  return teams.map(x => x?.team).filter((t: any) => t?.id).map((t: any) => ({ id: String(t.id), abbr: String(t.abbreviation ?? ''), name: String(t.displayName ?? '') }));
+}
+
+/** Elenco do time. A ESPN manda a lista solta ou em grupos ({ items }). */
+export function fromRoster(body: any, team: NbaTeam): NbaPlayer[] {
+  const raw: any[] = Array.isArray(body?.athletes) ? body.athletes : [];
+  const athletes = raw.flatMap(a => Array.isArray(a?.items) ? a.items : [a]);
+  return athletes.filter(a => a?.id && (a.displayName || a.fullName)).map(a => ({
+    id: String(a.id), name: String(a.displayName ?? a.fullName), jersey: a.jersey != null ? String(a.jersey) : null,
+    position: a.position?.abbreviation ?? null, headshot: a.headshot?.href ?? null, teamId: team.id, teamAbbr: team.abbr, teamName: team.name,
+  }));
+}
+
 /** Jogos de temporada regular e playoffs, do mais novo para o mais antigo. Pré-temporada fica de fora. */
 export function fromGamelog(body: any, season: 'current' | 'previous' = 'current'): GameLine[] {
   const names: string[] = Array.isArray(body?.names) ? body.names : [];
@@ -116,6 +133,14 @@ const WEB = 'https://site.web.api.espn.com/apis/common/v3';
 
 export async function searchPlayers(q: string) {
   return fromSearch(await get(`${WEB}/search?query=${encodeURIComponent(q)}&limit=25&type=player`, 3600));
+}
+
+export async function nbaTeams() {
+  return fromTeams(await get(`${NBA}/teams`, 86400));
+}
+
+export async function teamRoster(team: NbaTeam) {
+  return fromRoster(await get(`${NBA}/teams/${encodeURIComponent(team.id)}/roster`, 3600), team);
 }
 
 export async function playerInsight(athleteId: string, teamId: string): Promise<PlayerInsight> {

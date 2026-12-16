@@ -3,7 +3,7 @@
 import { espnDay } from '../results/espn-feed';
 import type { Fixture } from '../results/fixtures';
 import { nameScore, nameTokens, plain, splitEvent } from '../results/market';
-import { searchPlayers, type NbaPlayer } from './espn-nba';
+import { nbaTeams, searchPlayers, teamRoster, type NbaPlayer } from './espn-nba';
 import type { PlayerProp, PropMarket } from './model';
 import { parsePropParts, type PropParts } from './parse';
 
@@ -37,6 +37,37 @@ export function playerScore(p: NbaPlayer, name: string, initial: string | null, 
   return score;
 }
 
+// Distância de edição curta (nomes de jogador): "dybantssa" x "dybantsa" = 1.
+function editDistance(a: string, b: string) {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/** Nome escrito com uma ou duas letras trocadas: cada palavra tem de bater com uma palavra do nome da ESPN. */
+export function looseNameHit(written: string, espnName: string) {
+  const want = written.split(' ').filter(Boolean), have = plain(espnName).replace(/[^a-z0-9 -]/g, ' ').split(/[\s-]+/).filter(Boolean);
+  if (!want.length || want.join('').length < 5) return false;
+  return want.every(w => have.some(h => h === w || (w.length >= 4 && editDistance(w, h) <= (w.length >= 8 ? 2 : 1))));
+}
+
+/** Busca da ESPN não achou: procura no elenco do time (sigla da casa ou times do evento), tolerando erro de grafia. */
+async function rosterFallback(name: string, teamAbbr: string | null | undefined, event: string | null | undefined): Promise<NbaPlayer[]> {
+  const teams = await nbaTeams().catch(() => []);
+  const sides = event ? splitEvent(event) ?? [] : [];
+  const wanted = teams.filter(t => (teamAbbr && sameAbbr(teamAbbr, t.abbr)) || sides.some(s => nameScore(s, t.name) >= 0.5 || nameScore(t.name, s) >= 0.5));
+  // Com a sigla, só o time dela; sem sigla, os dois do evento.
+  const pick = teamAbbr && wanted.some(t => sameAbbr(teamAbbr, t.abbr)) ? wanted.filter(t => sameAbbr(teamAbbr, t.abbr)) : wanted.slice(0, 2);
+  const rosters = await Promise.all(pick.map(t => teamRoster(t).catch(() => [] as NbaPlayer[])));
+  const hits = rosters.flat().filter(p => looseNameHit(name, p.name));
+  return hits.length === 1 ? hits : [];
+}
+
 const playsIn = (f: Fixture, teamName: string) => [f.home, ...f.homeNames].some(n => plain(n) === plain(teamName)) ? 'home'
   : [f.away, ...f.awayNames].some(n => plain(n) === plain(teamName)) ? 'away' : null;
 
@@ -53,7 +84,12 @@ export async function linkPropBet(input: LinkInput): Promise<LinkResult> {
   if (!players.length && name.includes(' ')) {
     try { players = await searchPlayers(name.split(' ').at(-1)!); } catch { /* fica sem */ }
   }
-  const ranked = players.map(p => ({ p, s: playerScore(p, name, parsed.initial, input.event, parsed.teamAbbr) })).filter(x => x.s >= (input.strict ? 1.1 : 0.6)).sort((a, b) => b.s - a.s);
+  let ranked = players.map(p => ({ p, s: playerScore(p, name, parsed.initial, input.event, parsed.teamAbbr) })).filter(x => x.s >= (input.strict ? 1.1 : 0.6)).sort((a, b) => b.s - a.s);
+  if (!ranked.length && (parsed.teamAbbr || input.event)) {
+    // Um único jogador do elenco com o nome quase igual: vale como se tivesse batido o nome e o time.
+    const loose = await rosterFallback(name, parsed.teamAbbr, input.event);
+    ranked = loose.map(p => ({ p, s: 2 }));
+  }
   if (!ranked.length) return { ok: false, reason: 'jogador', note: `Não achei "${name}" na NBA.` };
   // Dois jogadores empatados e nenhum time no jogo para desempatar: melhor não chutar.
   if (ranked.length > 1 && ranked[0].s === ranked[1].s && ranked[0].s < 1.5) return { ok: false, reason: 'jogador', note: `Mais de um jogador combina com "${name}".` };
