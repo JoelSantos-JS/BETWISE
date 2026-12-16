@@ -15,6 +15,7 @@ const show = (u: any) => u.status ? u.status : `${u.autoCheck?.state}${u.autoChe
   for (let t = new Date('2026-11-28T12:00:00Z').getTime(); t <= new Date('2026-12-16T12:00:00Z').getTime(); t += 864e5) days.push(new Date(t).toISOString().slice(0, 10));
   const byDay = new Map<string, Fixture[]>();
   for (const d of days) byDay.set(d, (await espnDay(d, 'football', LEAGUES))?.fixtures ?? []);
+  const per = new Map<string, number>();
   let n = 0, settled = 0, waited = 0, manual = 0, bad = 0;
   for (const [i, d] of days.entries()) {
     for (const f of byDay.get(d)!) {
@@ -38,8 +39,11 @@ const show = (u: any) => u.status ? u.status : `${u.autoCheck?.state}${u.autoChe
       const [a, b2] = res;
       if (a && b2) { settled++; if (!((a === 'won' && b2 === 'lost') || (a === 'lost' && b2 === 'won'))) { bad++; out.push('ERR lados iguais'); } }
       else if (out.join().includes('(ida)')) waited++; else manual++;
+      const lg = f.id.split(':')[1]; per.set(lg, (per.get(lg) ?? 0) + 1);
+      if (lg === 'fra.coupe_de_france' && !f.aet && out.every(x => !x.includes('ERR'))) continue;
       console.log(`${f.id.split(':')[1]} ${d} ${f.home} ${f.ft ? f.ft.home + 'x' + f.ft.away : '-'} ${f.away} aet=${f.aet ? f.aet.home + 'x' + f.aet.away : '-'} ko=${JSON.stringify(f.knockout)} | ${out.join(' | ')}`);
     }
   }
+  console.log('== por liga', JSON.stringify([...per]));
   console.log(`== ${n} jogos de mata-mata, ${settled} fechados, ${waited} ida sem volta achada, ${manual} ficaram, ${bad} erros`);
 })();

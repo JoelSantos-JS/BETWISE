@@ -93,11 +93,18 @@ test('classificação apostada na ida espera a volta e fecha pelo agregado', () 
 });
 
 test('vitória no tempo normal só conta como classificação em copa de jogo único', () => {
-  const win = (league: string) => fromEspnEvent(ev('7', '2026-12-16T20:00Z', 'STATUS_FULL_TIME', { id: '1', name: 'Torino', ha: 'home', g: 2, w: true }, { id: '2', name: 'Lazio', ha: 'away', g: 1, w: false }), 'football', league)!.knockout ?? null;
+  // A ESPN marca "advance" no vencedor até em jogo de liga: quem decide é a fase do jogo.
+  const win = (league: string, slug?: string) => fromEspnEvent({ ...ev('7', '2026-12-16T20:00Z', 'STATUS_FULL_TIME', { id: '1', name: 'Torino', ha: 'home', g: 2, w: true, adv: true }, { id: '2', name: 'Lazio', ha: 'away', g: 1, w: false, adv: false }),
+    ...(slug ? { season: { slug } } : {}) }, 'football', league)!.knockout ?? null;
   assert.deepEqual(win('ita.coppa_italia'), { leg: null, advanced: 'home' });
-  // Liga, fase de grupos ou jogo de "todos" sem a marca da ESPN: não é mata-mata.
-  assert.equal(win('ita.1'), null);
+  assert.deepEqual(win('all', 'round-of-16'), { leg: null, advanced: 'home' });
+  assert.deepEqual(win('fifa.intercontinental_cup', 'final'), { leg: null, advanced: 'home' });
+  assert.equal(win('ita.1', '2026-27-italian-serie-a'), null);
+  assert.equal(win('all', '2026-27-english-premier-league'), null);
+  assert.equal(win('uefa.champions', 'league-phase'), null);
   assert.equal(win('all'), null);
+  // Copa do Brasil: a ESPN não marca ida e volta, então só fecha com prorrogação ou pênaltis.
+  assert.equal(win('bra.copa_do_brazil', 'final'), null);
   // Sem a marca, a aposta espera a ESPN marcar, e depois de 2 dias fica para o usuário.
   const f = fromEspnEvent(ev('8', '2026-12-16T20:00Z', 'STATUS_FULL_TIME', { id: '1', name: 'Mamelodi Sundowns', ha: 'home', g: 1, w: true }, { id: '2', name: 'Cruz Azul', ha: 'away', g: 0, w: false }), 'football', 'all')!;
   const b = bet('Mamelodi Sundowns x Cruz Azul', 'Mamelodi Sundowns para se classificar', '2026-12-16T17:00');
