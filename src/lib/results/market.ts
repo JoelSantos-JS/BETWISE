@@ -205,8 +205,8 @@ export function parseMarket(raw: string, event: string): ParsedMarket | null {
   }
 
   // Totais de gols (inclui linhas asiáticas e total de um time)
-  const overRe = new RegExp(`(?:over|mais de|acima de|\\bo)\\s*${NUM}`);
-  const underRe = new RegExp(`(?:under|menos de|abaixo de|\\bu)\\s*${NUM}`);
+  const overRe = new RegExp(`(?:\\bover|mais de|acima de|\\bo)\\s*${NUM}`);
+  const underRe = new RegExp(`(?:\\bunder|menos de|abaixo de|\\bu)\\s*${NUM}`);
   const golsRe = new RegExp(`(\\+|-)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:gols?|pontos?|pts)`);
   // "Handicap Lakers -5.5 pontos" é handicap, não total.
   let gs = HCP.test(t) ? null : golsRe.exec(t);
@@ -286,7 +286,7 @@ function parseStatHandicap(t: string, period: Period, team1: string, team2: stri
     : /(chutes?|finalizac(ao|oes)|remates?) (no|ao|a|em) (gol|alvo)|chutes? certos|shots? on (target|goal)/.test(t) ? 'shotsOnTarget'
     : /chute|finaliza|remate|\bshots?\b/.test(t) ? 'shots'
     : /falta|\bfouls?\b/.test(t) ? 'fouls' : null;
-  if (!stat || /europeu|european|3 ?vias|3-way|empate|draw|corrida|race|over|under|mais de|menos de/.test(t)) return null;
+  if (!stat || /europeu|european|3 ?vias|3-way|\bempate\b|\bdraw\b|corrida|\brace\b|\bover\b|\bunder\b|mais de|menos de/.test(t)) return null;
   const joined = joinSplitLine(t);
   if (joined === null) return null;
   const rest = joined.replace(HCP_WORDS, ' ').replace(/escanteios?|cantos?|corners?|cart(ao|oes)|cards?|bookings?|chutes?|finalizac(ao|oes)|remates?|shots?|faltas?|fouls?|no gol|ao gol|on target/g, ' ');
@@ -307,8 +307,8 @@ function parseStat(t: string, period: Period, team1: string, team2: string): Mar
     : /chute|finaliza|remate|\bshots?\b/.test(t) ? 'shots'
     : /falta|\bfouls?\b/.test(t) ? 'fouls' : null;
   if (!stat || /ponto|points|handicap|\bah\b|exato|corrida|primeiro|ultimo|\bpar\b/.test(t)) return null;
-  const ov = new RegExp(`(?:over|mais de|acima de|\\bo)\\s*${NUM}`).exec(t);
-  const un = new RegExp(`(?:under|menos de|abaixo de|\\bu)\\s*${NUM}`).exec(t);
+  const ov = new RegExp(`(?:\\bover|mais de|acima de|\\bo)\\s*${NUM}`).exec(t);
+  const un = new RegExp(`(?:\\bunder|menos de|abaixo de|\\bu)\\s*${NUM}`).exec(t);
   const sign = ov || un ? null : /(?:^|\s)([+-])\s*(\d+(?:\.\d+)?)(?:\s|$)/.exec(t);
   if (!ov && !un && !sign) return null;
   const dir: 'over' | 'under' = ov ? 'over' : un ? 'under' : sign![1] === '+' ? 'over' : 'under';
