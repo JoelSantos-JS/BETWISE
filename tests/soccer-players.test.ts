@@ -35,7 +35,7 @@ test('reads football player markets in the usual bookmaker formats', () => {
   assert.equal(m('Vitória Real Madrid')?.kind, '1x2');
   assert.equal(m('Mais de 2,5 gols - Jogo ao vivo')?.kind, 'total');
   // Precisa da ordem dos gols: fica para conferir à mão.
-  assert.equal(m('Primeiro a marcar: Mbappé'), null);
+  assert.equal(m('Primeiro a marcar: Mbappé')?.kind, 'scorerOrder');
   assert.equal(m('Mbappé marcar no 1º tempo'), null);
 });
 
@@ -120,7 +120,7 @@ test('board shows football bets and says why others stay out', () => {
   const plan = boardPlan([
     b('a', { tipKickoff: '2026-12-14T17:00' }),
     b('b', {}),
-    b('c', { betType: 'Primeiro a marcar: Mbappé' }),
+    b('c', { betType: 'Hat-trick: Mbappé' }),
     b('d', { betType: 'Escanteios asiáticos estranhos' }),
     b('e', { event: 'Real Madrid' }),
     b('f', { tipKickoff: '2026-12-20T17:00' }),

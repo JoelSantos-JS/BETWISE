@@ -16,7 +16,13 @@ export type Market =
   /** Total de escanteios, cartões, faltas ou chutes do jogo (ou de um time), em 90 minutos. */
   | { kind: 'stat'; stat: StatKey; dir: 'over' | 'under'; line: number; team: TeamRef | null; period: Period }
   /** Aposta de jogador (gols, chutes, cartões...), contada na escalação da ESPN. */
-  | PlayerMarket;
+  | PlayerMarket
+  /** Corrida de escanteios: quem chega primeiro a N no período (pela ordem dos lances da ESPN). */
+  | { kind: 'race'; n: number; pick: TeamRef | 'none'; period: Period }
+  /** Time que marca primeiro ou por último (none = sem gols). */
+  | { kind: 'goalOrder'; which: 'first' | 'last'; pick: TeamRef | 'none'; period: Period }
+  /** Primeiro ou último marcador (gol contra não conta). */
+  | { kind: 'scorerOrder'; which: 'first' | 'last'; player: string; initial: string | null; period: 'ft' };
 
 export type StatKey = 'corners' | 'cards' | 'fouls' | 'shots' | 'shotsOnTarget';
 export const STAT_LABEL: Record<StatKey, { one: string; many: string }> = {
@@ -85,6 +91,9 @@ export function parseMarket(raw: string, event: string): ParsedMarket | null {
   const [team1, team2] = teams;
   let t = plain(raw);
   if (!t) return null;
+  // Corrida de escanteios e ordem dos gols antes do jogador: "Primeiro time a marcar Palmeiras" não é aposta de jogador.
+  const derived = parseDerived(t, team1, team2);
+  if (derived) return { market: derived, lay: /\blay\b|\(contra\)|\bcontra\b/.test(t) };
   const player = parsePlayerMarket(raw, event);
   if (player) return { market: player, lay: false };
   if (UNSUPPORTED.test(t)) return null;
@@ -176,7 +185,8 @@ const STAT_FILLER = new Set(['total', 'totais', 'de', 'do', 'da', 'dos', 'das', 
  * Só o total do jogo ou de um time, nos 90 minutos. Se sobrar qualquer palavra que não entendo (um jogador, por exemplo), devolve null.
  */
 function parseStat(t: string, period: Period, team1: string, team2: string): Market | null {
-  if (period !== 'ft') return null;
+  // Escanteios por tempo saem da ordem dos lances da ESPN; o resto só no jogo todo.
+  if (period !== 'ft' && !/escanteio|\bcantos?\b|corner/.test(t)) return null;
   const stat: StatKey | null = /escanteio|\bcantos?\b|corner/.test(t) ? 'corners'
     : /cart(ao|oes)|\bcards?\b|booking/.test(t) ? 'cards'
     : /(chutes?|finalizac(ao|oes)|remates?) (no|ao|a|em) (gol|alvo)|chutes? certos|shots? on (target|goal)/.test(t) ? 'shotsOnTarget'
@@ -203,4 +213,50 @@ function parseStat(t: string, period: Period, team1: string, team2: string): Mar
     && !teamWords.some(x => x === w || (Math.min(x.length, w.length) >= 4 && (x.startsWith(w) || w.startsWith(x)))));
   if (left.length) return null;
   return { kind: 'stat', stat, dir, line, team, period };
+}
+
+// ---- Mercados tirados dos lances do jogo ----
+
+const RACE = /(?:corrida|race)(?: (?:para|aos?|ate|a|to|de|dos?))?\s*(\d+)\s*(?:escanteios?|cantos?|corners?)|primeir[oa] (?:time |equipe )?a (?:fazer |chegar (?:a |aos? )?|atingir |ter |bater |completar )?(\d+)\s*(?:escanteios?|cantos?|corners?)|first to (\d+) corners?/;
+const FIRST = /(?:primeir[oa]|1o|1º) (?:time |equipe )?a marcar|marca(?:r)? primeiro|primeiro gol|first (?:team )?to score|to score first|first goal(?!scorer| ?scorer)|primeiro marcador|first (?:goal ?)?scorer/;
+const LAST = /ultim[oa] (?:time |equipe )?a marcar|marca(?:r)? por ultimo|ultimo gol|last (?:team )?to score|to score last|last goal(?!scorer| ?scorer)|ultimo marcador|last (?:goal ?)?scorer/;
+const DERIVED_NOISE = new Set(['time', 'equipe', 'jogador', 'player', 'marcador', 'marcar', 'gol', 'goal', 'goalscorer', 'scorer', 'mercado', 'aposta', 'simples',
+  'escanteio', 'escanteios', 'canto', 'cantos', 'corner', 'corners', 'jogo', 'partida', 'match', 'de', 'do', 'da', 'a', 'o', 'e', 'para', 'por', 'the', 'to', 'sim', 'yes',
+  'vencedor', 'resultado', 'normal', 'tempo', 'regulamentar', 'total', 'futebol']);
+
+function pickSide(rest: string, team1: string, team2: string): TeamRef | 'none' | null {
+  if (/\b(nenhum|nenhuma|neither|ninguem|sem gols?|no goals?|none)\b/.test(rest)) return 'none';
+  const s1 = nameScore(rest, team1), s2 = nameScore(rest, team2);
+  if (s1 >= 0.5 && s1 > s2) return 'team1';
+  if (s2 >= 0.5 && s2 > s1) return 'team2';
+  if (/\b(casa|mandante|home|time 1|equipe 1)\b/.test(rest) || /(^|\s)1(\s|$)/.test(rest)) return 'team1';
+  if (/\b(fora|visitante|away|time 2|equipe 2)\b/.test(rest) || /(^|\s)2(\s|$)/.test(rest)) return 'team2';
+  return null;
+}
+
+/** Corrida de escanteios, time que marca primeiro/último e primeiro/último marcador. null quando não é nenhum deles. */
+function parseDerived(t: string, team1: string, team2: string): Market | null {
+  const period = periodOf(t);
+  const clean = (s: string) => stripPeriod(s.replace(/\blay\b|\(contra\)|\bcontra\b|\bback\b|\(a favor\)/g, ' ')).replace(/[-–—:|/,]/g, ' ').replace(/\s+/g, ' ').trim();
+  const race = RACE.exec(t);
+  if (race) {
+    const n = Number(race[1] ?? race[2] ?? race[3]);
+    if (!Number.isInteger(n) || n < 1 || n > 20) return null;
+    const pick = pickSide(clean(t.replace(race[0], ' ')), team1, team2);
+    return pick ? { kind: 'race', n, pick, period } : null;
+  }
+  const order = FIRST.exec(t) ? 'first' : LAST.exec(t) ? 'last' : null;
+  if (!order) return null;
+  const hit = (order === 'first' ? FIRST : LAST).exec(t)!;
+  const rest = clean(t.replace(/\([^)]*\)/g, ' ').replace(hit[0], ' '));
+  const pick = pickSide(rest, team1, team2);
+  if (pick) return { kind: 'goalOrder', which: order, pick, period };
+  if (period !== 'ft') return null;
+  const teamWords = [...nameTokens(team1), ...nameTokens(team2)];
+  const words = rest.split(' ').filter(w => /[a-z]/.test(w) && !DERIVED_NOISE.has(w)
+    && !teamWords.some(x => x === w || (Math.min(x.length, w.length) >= 4 && (x.startsWith(w) || w.startsWith(x)))));
+  const initial = words.length > 1 && words[0].length === 1 ? words[0] : null;
+  const name = words.filter(w => w.length > 1);
+  if (!name.length || name.join('').length < 3 || name.length > 4) return null;
+  return { kind: 'scorerOrder', which: order, player: name.join(' '), initial, period: 'ft' };
 }

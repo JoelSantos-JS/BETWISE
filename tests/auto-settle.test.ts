@@ -33,9 +33,9 @@ test('reads common Portuguese markets', () => {
 });
 
 test('leaves unclear or non-goal markets for manual review', () => {
-  assert.equal(m('Mais de 4.5 escanteios 1º tempo'), null);
+  assert.equal(m('Mais de 4.5 escanteios 1º tempo')?.kind, 'stat');
   assert.equal(m('Handicap escanteios Flamengo -1.5'), null);
-  assert.equal(m('Gabigol primeiro a marcar'), null);
+  assert.equal(m('Gabigol primeiro a marcar')?.kind, 'scorerOrder');
   assert.equal(m('Handicap europeu Flamengo -1'), null);
   assert.equal(m('Vitória Flamengo', 'Flamengo e Palmeiras'), null);
 });

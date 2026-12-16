@@ -17,7 +17,7 @@ test('reads corners, cards, fouls and shots totals, and refuses what it cannot c
   assert.deepEqual(m('Escanteios +9.25'), { kind: 'stat', stat: 'corners', dir: 'over', line: 9.25, team: null, period: 'ft' });
   assert.deepEqual(m('Real Sociedad mais de 6.5 chutes'), { kind: 'stat', stat: 'shots', dir: 'over', line: 6.5, team: 'team1', period: 'ft' });
   assert.deepEqual(m('Getafe over 2.5 chutes no gol'), { kind: 'stat', stat: 'shotsOnTarget', dir: 'over', line: 2.5, team: 'team2', period: 'ft' });
-  assert.equal(m('Mais de 4.5 escanteios 1º tempo'), null);
+  assert.deepEqual(m('Mais de 4.5 escanteios 1º tempo'), { kind: 'stat', stat: 'corners', dir: 'over', line: 4.5, team: null, period: 'ht' });
   assert.equal(m('Oyarzabal mais de 1.5 chutes no gol')?.kind, 'player');
   assert.equal(m('Getafe +1.5 escanteios'), null);
   assert.equal(m('Pontos de cartão mais de 40.5'), null);

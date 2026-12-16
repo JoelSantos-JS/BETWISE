@@ -3,9 +3,9 @@
 import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 import type { Bet } from '../types';
 import { storedDate } from '../stored-date';
-import { planCheck, typedKickoff } from '../results/auto-check';
+import { planCheck, typedKickoff, withLineups } from '../results/auto-check';
 import { updateFor } from '../results/run-plan';
-import { espnDay } from '../results/espn-feed';
+import { espnDay, espnPlayers } from '../results/espn-feed';
 import { parseMarket } from '../results/market';
 import { sportKind } from '../results/settle';
 import { splitEvent } from '../results/market';
@@ -55,7 +55,9 @@ export async function dayDiag(db: Firestore, day: string, now: Date, full = fals
         const loaded = await Promise.all(days.map(dd => espnDay(dd, sport, league ? [league] : undefined).catch(() => null)));
         if (loaded.some(l => !l)) { steps.push(`${plan.action}:espn_falhou`); continue; }
         const w: WorkItem = { bet, days, provider: 'espn', league, sport };
-        const r = updateFor(w, loaded.flatMap(l => l!.fixtures), loaded.some(l => l!.partial), at);
+        const list = await withLineups(bet, loaded.flatMap(l => l!.fixtures), 'espn', (lg, e) => espnPlayers(lg, e, true));
+        if (!list) { steps.push(`${plan.action}:lances_falhou`); continue; }
+        const r = updateFor(w, list, loaded.some(l => l!.partial), at);
         if ('skip' in r) { steps.push(`${plan.action}:pulou_${r.skip}`); continue; }
         const c = r.write.autoCheck;
         if (c.state === 'waiting' || c.state === 'not_found') {
@@ -68,7 +70,7 @@ export async function dayDiag(db: Firestore, day: string, now: Date, full = fals
             steps.push(`naoachou:jogos=${all.length}:parcial=${loaded.some(l => l!.partial)}:time1=${best(teams[0]).toFixed(2)}:time2=${best(teams[1]).toFixed(2)}:par=${pair ? pair.s.toFixed(2) + '@' + pair.f.id.split(':').slice(0, 2).join(':') + '@' + pair.f.kickoff.slice(5, 16) : '-'}:dias=${days.join(',')}:registro=${bet.date.toISOString().slice(5, 16)}`);
           }
         }
-        steps.push(`${plan.action}:${c.state}${c.fixtureId ? ':' + c.fixtureId.split(':').slice(0, 2).join(':') : ''}${r.write.status && r.write.status !== 'pending' ? ':' + r.write.status : ''}${c.score ? ':' + c.score : ''}${c.state === 'manual' || c.state === 'not_found' ? ':' + (c.note ?? '').slice(0, 60).replace(/"[^"]*"/g, '"…"') : ''}`);
+        steps.push(`${plan.action}:${c.state}${c.fixtureId ? ':' + c.fixtureId.split(':').slice(0, 2).join(':') : ''}${r.write.status && r.write.status !== 'pending' ? ':' + r.write.status : ''}${c.score ? ':' + c.score : ''}${c.state === 'manual' || c.state === 'not_found' ? ':' + (c.note ?? '').replace(/"[^"]*"/g, '"…"').slice(0, 90) : ''}`);
         bet = { ...bet, ...r.write } as Bet;
       }
       row.simulado = steps;

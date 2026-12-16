@@ -1,6 +1,6 @@
-import { nameTokens, plain, splitEvent } from './market';
+import { nameTokens, plain, splitEvent, type TeamRef } from './market';
 import type { BetScore, SportKind, TeamStats } from './settle';
-import type { Lineups } from './player-market';
+import type { Lineups, Timeline } from './player-market';
 
 export type ProviderId = 'espn' | 'football-data' | 'api-football' | 'serpapi';
 /** Fontes com chave que trazem todos os jogos de um dia. */
@@ -113,7 +113,14 @@ export function betScore(f: Fixture, swapped: boolean): BetScore | null {
   if (!f.ft) return null;
   const pair = (g: { home: number; away: number }): [number, number] => swapped ? [g.away, g.home] : [g.home, g.away];
   const stats = f.stats ? (swapped ? { team1: f.stats.away, team2: f.stats.home } : { team1: f.stats.home, team2: f.stats.away }) : null;
-  return { ft: pair(f.ft), ht: f.ht ? pair(f.ht) : null, stats, extraTime: Boolean(f.extraTime), ...(f.players !== undefined ? { players: f.players } : {}) };
+  const tl = f.players?.timeline;
+  const side = (t: 'home' | 'away'): TeamRef => (t === 'home') !== swapped ? 'team1' : 'team2';
+  const timeline: Timeline<TeamRef> | null = tl ? {
+    corners: tl.corners.map(c => ({ ...c, team: side(c.team) })), goals: tl.goals.map(g => ({ ...g, team: side(g.team) })),
+    cornerTotals: tl.cornerTotals ? (swapped ? { team1: tl.cornerTotals.away, team2: tl.cornerTotals.home } : { team1: tl.cornerTotals.home, team2: tl.cornerTotals.away }) : null,
+  } : null;
+  return { ft: pair(f.ft), ht: f.ht ? pair(f.ht) : null, stats, extraTime: Boolean(f.extraTime), ...(f.players !== undefined ? { players: f.players } : {}),
+    ...(timeline ? { timeline } : {}) };
 }
 
 // ---- Normalização das fontes (servidor) ----
