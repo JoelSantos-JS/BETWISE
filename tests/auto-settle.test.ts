@@ -139,7 +139,9 @@ test('plans checks around the kickoff and settles once the game is over', async 
   const { planCheck, applyFixtures, autoCheckText } = await import('../src/lib/results/auto-check');
   const bet: Bet = { ...base, type: 'single', betType: 'Over 2.5', stake: 100, odds: 1.9,
     date: new Date('2026-12-13T12:00:00-03:00'), tipKickoff: '2026-12-13T16:00' };
-  assert.deepEqual(planCheck(bet, new Date('2026-12-13T13:00:00-03:00')), { action: 'lookup', days: ['2026-12-13'], provider: 'football-data' });
+  // Com horário informado, nada antes do início; no início, procura o jogo.
+  assert.deepEqual(planCheck(bet, new Date('2026-12-13T13:00:00-03:00')), { action: 'wait', at: new Date('2026-12-13T19:00:00Z') });
+  assert.deepEqual(planCheck(bet, new Date('2026-12-13T16:00:00-03:00')), { action: 'lookup', days: ['2026-12-13'], provider: 'football-data' });
   assert.deepEqual(planCheck({ ...bet, tipKickoff: null }, new Date('2026-12-13T13:00:00-03:00')),
     { action: 'lookup', days: ['2026-12-13', '2026-12-14'], provider: 'football-data' });
   const game: Fixture = { id: '9', provider: 'football-data', kickoff: '2026-12-13T19:00:00Z', competition: 'Brasileirão',
@@ -245,4 +247,24 @@ test('leaves bets older than a week to the user', async () => {
   const base = { id: 'o', type: 'single', sport: 'Futebol', event: 'Benfica x Braga', betType: 'Mais de 2,5 gols', stake: 10, odds: 2, status: 'pending' } as const;
   assert.equal(planCheck({ ...base, date: new Date('2024-08-10T12:00:00Z') } as never, now, { espn: true, daily: false, serp: false }).action, 'skip');
   assert.equal(planCheck({ ...base, date: new Date('2026-12-14T12:00:00Z') } as never, now, { espn: true, daily: false, serp: false }).action, 'lookup');
+});
+
+test('only checks between the kickoff and the likely end plus 3 hours', async () => {
+  const { applyFixtures, espnRetryDays, betTerms } = await import('../src/lib/results/auto-check');
+  const bet: Bet = { ...base, type: 'single', betType: 'Over 2.5', stake: 100, odds: 1.9,
+    date: new Date('2026-12-13T12:00:00-03:00'), tipKickoff: '2026-12-13T16:00' };
+  const game: Fixture = { id: '9', provider: 'espn', kickoff: '2026-12-13T19:00:00Z', competition: 'Brasileirão',
+    home: 'CR Flamengo', away: 'SE Palmeiras', homeNames: ['CR Flamengo'], awayNames: ['SE Palmeiras'], status: 'live', ft: null, ht: null };
+  // Jogo ainda rolando 1 h depois do fim provável: olha de novo em 5 min.
+  const live = applyFixtures(bet, [game], new Date('2026-12-13T18:55:00-03:00'), 'espn');
+  assert.equal(live.autoCheck.nextCheckAt, '2026-12-13T22:00:00.000Z');
+  // Passou do fim provável + 3 h sem placar final: de 3 em 3 horas.
+  const late = applyFixtures(bet, [game], new Date('2026-12-13T22:00:00-03:00'), 'espn');
+  assert.equal(late.autoCheck.nextCheckAt, '2026-12-14T04:00:00.000Z');
+  // ESPN não achou: procura de novo só dentro da janela do jogo.
+  const missed: Bet = { ...bet, autoCheck: { state: 'not_found', provider: 'espn', terms: betTerms(bet), nextCheckAt: null } };
+  const sources = { espn: true, daily: false, serp: false };
+  assert.equal(espnRetryDays(missed, new Date('2026-12-13T15:00:00-03:00'), sources), null);
+  assert.deepEqual(espnRetryDays(missed, new Date('2026-12-13T17:00:00-03:00'), sources), ['2026-12-13']);
+  assert.equal(espnRetryDays(missed, new Date('2026-12-13T22:00:00-03:00'), sources), null);
 });

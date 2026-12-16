@@ -135,7 +135,8 @@ async function checkUser(db: Firestore, uid: string, now: Date, report: CheckRep
     const start = new Date(p.gameDate).getTime();
     if (p.eventId && start > now.getTime()) soon(start);
     if (!p.eventId || !(start < now.getTime()) || now.getTime() - start > 10 * 24 * HOUR) continue;
-    soon(now.getTime()); // jogo começou e o prop está aberto: volta na próxima chamada
+    // Jogo rolando e o prop aberto: volta na próxima chamada, até 8 h do início; depois disso, de hora em hora.
+    if (now.getTime() - start < 8 * HOUR) soon(now.getTime());
     const b = await box(p.eventId);
     if (!b) continue;
     if (!p.hitAt && lineDecided(p, b)) { await d.ref.set({ hitAt: now.toISOString() }, { merge: true }); continue; }

@@ -35,6 +35,8 @@ const ESPN_RETRY_LIVE = 5 * MIN;
 /** Se a ESPN tinha o jogo e some dele por mais que isto depois do início, passa para a próxima fonte. */
 const ESPN_LOST_AFTER = 12 * HOUR;
 const RETRY_NOT_FOUND = 3 * HOUR;
+/** Folga depois do fim provável do jogo (atraso, prorrogação, pênaltis, chuva). Passou disso sem placar final: olha de 3 em 3 horas. */
+export const END_MARGIN = 3 * HOUR;
 const GIVE_UP_AFTER = 3 * 24 * HOUR;
 /** Fim provável do jogo depois do início: futebol 90 + intervalo + acréscimos; NBA ~2h30. */
 export const GAME_LENGTH: Record<SportKind, number> = { football: FIRST_CHECK_AFTER, basketball: 150 * MIN,
@@ -132,6 +134,8 @@ export function planCheck(bet: Bet, now: Date, sources: Sources = { daily: true,
   const made = new Date(bet.date);
   // Data de registro inválida e sem horário: não dá para saber o dia (e não pode derrubar a rodada das outras).
   if (!kickoff && !Number.isFinite(made.getTime())) return { action: 'skip' };
+  // Com horário informado, só procura o jogo quando ele começa.
+  if (kickoff && kickoff > now) return { action: 'wait', at: kickoff };
   const day = brDay(kickoff ?? made);
   // Sem horário informado, o jogo pode ser no dia do registro ou no seguinte.
   return { action: 'lookup', days: kickoff ? [day] : [day, shiftBrDay(day, 1)], provider: feed };
@@ -156,7 +160,9 @@ export function espnRetryDays(bet: Bet, now: Date, sources: Sources): string[] |
   const kickoff = typedKickoff(bet) ?? (check.kickoff ? new Date(check.kickoff) : null);
   if (!kickoff && !Number.isFinite(new Date(bet.date).getTime())) return null;
   const since = now.getTime() - (kickoff ?? new Date(bet.date)).getTime();
-  if (!(since < ESPN_RETRY_WINDOW) || (kickoff && kickoff.getTime() - now.getTime() > 36 * HOUR)) return null;
+  // Com horário: só entre o início e o fim provável mais a folga. Sem horário: até 48 h do registro.
+  if (kickoff && (since < 0 || since > GAME_LENGTH[sport] + END_MARGIN)) return null;
+  if (!(since < ESPN_RETRY_WINDOW)) return null;
   const day = brDay(kickoff ?? new Date(bet.date));
   return kickoff ? [day] : [day, shiftBrDay(day, 1)];
 }
@@ -241,7 +247,8 @@ export function applyFixtures(bet: Bet, fixtures: Fixture[], now: Date, provider
   }
   const due = new Date(new Date(f.kickoff).getTime() + (provider === 'espn' ? GAME_LENGTH[sport] - 15 * MIN : FIRST_CHECK_AFTER));
   if (f.status !== 'finished' || (!f.ft && !f.extraTime)) {
-    const at = due > now ? due : new Date(now.getTime() + (provider === 'espn' ? ESPN_RETRY_LIVE : RETRY_LIVE));
+    const over = now.getTime() > new Date(f.kickoff).getTime() + GAME_LENGTH[sport] + END_MARGIN;
+    const at = due > now ? due : new Date(now.getTime() + (over ? RETRY_NOT_FOUND : provider === 'espn' ? ESPN_RETRY_LIVE : RETRY_LIVE));
     return { ...withKickoff, autoCheck: { ...fixtureInfo, terms: betTerms({ ...bet, ...withKickoff }), state: 'scheduled', nextCheckAt: at.toISOString() } };
   }
   return finish(bet, f, match.swapped, fixtureInfo, withKickoff, now);
