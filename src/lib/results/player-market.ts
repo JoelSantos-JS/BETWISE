@@ -109,9 +109,9 @@ const STATS: [SoccerStat, RegExp][] = [
 
 const NUM = '(\\d+(?:\\.\\d+)?)';
 function sideOf(t: string): { dir: 'over' | 'under'; line: number } | null {
-  let m = new RegExp(`(?:mais de|mais|acima de|acima|over|\\bo|maior que|\\+ de)\\s*[:\\-]?\\s*${NUM}`).exec(t);
+  let m = new RegExp(`(?:mais de|mais|acima de|acima|over|\\bo(?=\\s*\\d+\\.\\d)|maior que|\\+ de)\\s*[:\\-]?\\s*${NUM}`).exec(t);
   if (m) return { dir: 'over', line: Number(m[1]) };
-  m = new RegExp(`(?:menos de|menos|abaixo de|abaixo|under|\\bu|menor que)\\s*[:\\-]?\\s*${NUM}`).exec(t);
+  m = new RegExp(`(?:menos de|menos|abaixo de|abaixo|under|\\bu(?=\\s*\\d+\\.\\d)|menor que)\\s*[:\\-]?\\s*${NUM}`).exec(t);
   if (m) return { dir: 'under', line: Number(m[1]) };
   m = new RegExp(`(?:^|\\s)${NUM}\\s*\\+(?!\\s*\\d)`).exec(t) ?? new RegExp(`\\b(?:pelo menos|no minimo|at least)\\s*${NUM}`).exec(t) ?? new RegExp(`${NUM}\\s*(?:ou mais|or more)\\b`).exec(t);
   if (m && Number.isInteger(Number(m[1]))) return { dir: 'over', line: Number(m[1]) - 0.5 };
