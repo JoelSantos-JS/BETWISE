@@ -142,6 +142,9 @@ test('finds the game by a club abbreviation or nickname, checked against the oth
   assert.equal(matchFixture('RMA x Atleti', list, near)?.fixture.id, '3');
   // A sigla sozinha não basta: o outro time tem que bater.
   assert.equal(matchFixture('PSG x Lyon', list, near), null);
+  const more = [...list, fx('4', 'Málaga', 'CE Europa', '2026-12-15T20:00:00Z')];
+  assert.equal(matchFixture('MAL x CE Europa', more, near)?.fixture.id, '4');
+  assert.equal(matchFixture('XYZ x CE Europa', more, near), null);
 });
 
 test('normalizes provider payloads and keeps 90 minutes', () => {
