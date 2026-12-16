@@ -13,6 +13,15 @@ export async function GET(req: NextRequest) {
   if (req.headers.get('authorization') !== `Bearer ${secret}`) return Response.json({ error: 'Não autorizado.' }, { status: 401 });
   const db = adminDb();
   if (!db) return Response.json({ error: 'FIREBASE_SERVICE_ACCOUNT não configurado.' }, { status: 503 });
+  if (req.nextUrl.searchParams.get('probe') === '1') {
+    // Uma leitura só, com prazo curto: mostra o código do erro do Firestore (ex.: cota diária esgotada).
+    const t0 = Date.now();
+    const result = await Promise.race([
+      db.collection('users').limit(1).get().then(s => ({ ok: true, docs: s.size })),
+      new Promise(r => setTimeout(() => r({ ok: false, error: 'demorou mais de 20 s' }), 20_000)),
+    ]).catch((e: { code?: unknown; message?: unknown }) => ({ ok: false, code: e?.code ?? null, error: String(e?.message ?? e).slice(0, 200) }));
+    return Response.json({ ...(result as object), ms: Date.now() - t0 });
+  }
   if (req.nextUrl.searchParams.get('diag') === '1') return Response.json(await pendingDiag(db, new Date()));
   const started = Date.now();
   const report = await checkAll(db, new Date(), started + 45_000);
