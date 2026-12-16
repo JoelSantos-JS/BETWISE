@@ -358,8 +358,17 @@ const US_PERIODS: Record<Exclude<SportKind, 'football'>, { regular: number; labe
  */
 /** Copas nacionais de jogo único (as semifinais de ida e volta vêm com a marca de ida/volta da ESPN). */
 const SINGLE_GAME_CUPS = new Set(['esp.copa_del_rey', 'ita.coppa_italia', 'eng.fa', 'eng.league_cup', 'ger.dfb_pokal', 'fra.coupe_de_france']);
+/** Mata-mata de ida e volta em que a ESPN não marca ida e volta: no tempo normal não dá para saber quem passou. */
+const TWO_LEGS_UNMARKED = new Set(['bra.copa_do_brazil']);
+/** Fase de mata-mata pelo nome da fase na ESPN ("second-round", "final", "round-of-16"). Liga e grupos não. */
+const KNOCKOUT_ROUND = /round|final|play-?off|knockout|eighth|quarter|semi|qualif|prelim|last-\d|repechage/;
+const NOT_KNOCKOUT = /^\d{4}|group|league|regular|matchday|apertura|clausura|torneo/;
 
-function espnKnockout(c: any, home: any, away: any, typeName: string, score: { home: number; away: number } | null, league: string): Fixture['knockout'] {
+/**
+ * Quem passou de fase num mata-mata. A marca "advance" da ESPN vem até em jogo de liga (é só o vencedor),
+ * então ela só conta quando o jogo é de mata-mata: marca de ida e volta, prorrogação ou pênaltis, ou a fase do jogo.
+ */
+function espnKnockout(c: any, home: any, away: any, typeName: string, score: { home: number; away: number } | null, league: string, round: string): Fixture['knockout'] {
   const legNo = espnInt(c?.leg?.value);
   const leg = legNo === 1 || legNo === 2 ? legNo : null;
   const series = c?.series && typeof c.series === 'object' ? c.series : null;
@@ -367,23 +376,26 @@ function espnKnockout(c: any, home: any, away: any, typeName: string, score: { h
   const tid = (t: any) => String(t?.team?.id ?? t?.id ?? '');
   const by = (a: number | null, b: number | null): 'home' | 'away' | null => a === null || b === null || a === b ? null : a > b ? 'home' : 'away';
   const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : espnInt(v);
-  const flag = home?.advance === true ? 'home' : away?.advance === true ? 'away' : null;
-  if (flag) return { leg, advanced: flag };
   const shootout = by(num(home?.shootoutScore), num(away?.shootoutScore));
-  if (twoLegs) {
-    if (leg === 1 || (series && series.completed !== true)) return { leg: leg ?? 1, advanced: null };
+  const seriesWinner = () => {
     const w = (Array.isArray(series?.competitors) ? series.competitors : []).find((x: any) => x?.winner === true);
     const wid = w ? String(w.id ?? '') : '';
-    const fromSeries = wid && wid === tid(home) ? 'home' : wid && wid === tid(away) ? 'away' : null;
-    return { leg: 2, advanced: fromSeries ?? by(num(home?.aggregateScore), num(away?.aggregateScore)) ?? shootout };
+    return wid && wid === tid(home) ? 'home' : wid && wid === tid(away) ? 'away' : null;
+  };
+  if (twoLegs) {
+    if (leg === 1 || (series && series.completed !== true)) return { leg: leg ?? 1, advanced: null };
+    return { leg: 2, advanced: seriesWinner() ?? by(num(home?.aggregateScore), num(away?.aggregateScore)) ?? shootout };
   }
-  // Série de melhor de 3 (MLS) e afins: só com a marca de quem avançou.
-  if (series) return null;
+  // Série de melhor de 3 (MLS) e afins: só quando a série acabou.
+  if (series) return series.completed === true && seriesWinner() ? { leg: null, advanced: seriesWinner() } : null;
   const decided = /AET|PEN|EXTRA|SHOOTOUT/.test(typeName);
+  const flag = home?.advance === true ? 'home' : away?.advance === true ? 'away' : null;
   const winner = home?.winner === true ? 'home' : away?.winner === true ? 'away' : null;
-  // Vitória no tempo normal só vale como classificação numa copa de jogo único: em liga e em fase de grupos não é mata-mata.
-  if (!decided) return SINGLE_GAME_CUPS.has(league) && score && score.home !== score.away ? { leg: null, advanced: by(score.home, score.away) } : null;
-  return { leg: null, advanced: shootout ?? winner ?? (score ? by(score.home, score.away) : null) };
+  if (decided) return { leg: null, advanced: shootout ?? flag ?? winner ?? (score ? by(score.home, score.away) : null) };
+  const r = round.toLowerCase();
+  const knockout = r ? KNOCKOUT_ROUND.test(r) && !NOT_KNOCKOUT.test(r) : SINGLE_GAME_CUPS.has(league);
+  if (!knockout || TWO_LEGS_UNMARKED.has(league) || !score || score.home === score.away) return null;
+  return { leg: null, advanced: by(score.home, score.away) };
 }
 
 export function fromEspnEvent(ev: any, sport: SportKind, league: string, leagueName = ''): Fixture | null {
@@ -433,7 +445,7 @@ export function fromEspnEvent(ev: any, sport: SportKind, league: string, leagueN
       shotsOnTarget: espnStat(side, 'shotsOnTarget'), cards: cardsOf(side, false), red: cardsOf(side, true),
     });
     stats = { home: teamStats(home), away: teamStats(away) };
-    if (status === 'finished') knockout = espnKnockout(c, home, away, typeName, score, league);
+    if (status === 'finished') knockout = espnKnockout(c, home, away, typeName, score, league, String(ev.season?.slug ?? ''));
     clock = /HALFTIME/.test(typeName) ? 'Intervalo' : status === 'live' ? `${period === 1 ? '1ºT' : period === 2 ? '2ºT' : 'Prorr.'} ${clockText}`.trim() : null;
   }
   return {
