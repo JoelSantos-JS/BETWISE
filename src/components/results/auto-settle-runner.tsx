@@ -16,6 +16,7 @@ import { publishLive, type LiveEntry } from '@/lib/results/live-store';
 import { sportKind, type SportKind } from '@/lib/results/settle';
 import { BET_SAVED_EVENT, BETS_CHANGED_EVENT, RESULTS_SETTINGS_EVENT, readResultsSettings, withoutUndefined, type ResultsSettings } from '@/lib/results/settings';
 import { storedDate } from '@/lib/stored-date';
+import { wakeServer } from '@/lib/results/wake';
 
 const MIN = 60_000;
 const MAX_SLEEP = 15 * MIN;
@@ -46,7 +47,7 @@ export function AutoSettleRunner() {
     // Último erro da rodada de conferência (aparece no painel; some quando uma rodada passa inteira).
     let runError: string | null = null;
     let serpWarned = false;
-    let liveTimer: number | undefined, pending: Bet[] = [];
+    let liveTimer: number | undefined, pending: Bet[] = [], pendingReady = false;
     let liveSettings: ResultsSettings | null = null;
     let lastLive = new Map<string, LiveEntry>();
     let liveBusy = false, liveAgain = false, lastForced = 0;
@@ -189,13 +190,16 @@ export function AutoSettleRunner() {
         liveSettings = settings;
         if (flipped) void live();
         if (!settings.enabled || !(locked = takeLock())) return;
-        const snap = await getDocs(query(collection(db, 'users', uid, 'bets'), where('status', '==', 'pending')));
+        // A lista de pendentes já vem do onSnapshot (sem ler tudo de novo a cada rodada); só lê se ainda não chegou.
+        const rows = pendingReady ? pending.map(b => ({ id: b.id, event: b.event, bet: () => b }))
+          : (await getDocs(query(collection(db, 'users', uid, 'bets'), where('status', '==', 'pending')))).docs
+            .map(row => ({ id: row.id, event: row.data()?.event, bet: () => asBet(row.id, row.data()) }));
         const now = new Date();
         // Fonte 1 (do dia) roda com a chave dela, ou com a do servidor se não houver SerpApi.
         const sources: Sources = { espn: settings.espn, daily: Boolean(settings.token) || (!settings.serpToken && !settings.espn),
           serp: Boolean(settings.serpToken), dailyProvider: settings.provider };
         // Uma aposta com dado estranho não pode parar a conferência das outras.
-        const plan = planRun(snap.docs.map(row => ({ id: row.id, event: row.data()?.event, bet: () => asBet(row.id, row.data()) })), now, sources);
+        const plan = planRun(rows, now, sources);
         const { work, serpWork } = plan;
         if (plan.wakeAt != null) sleep = Math.min(sleep, plan.wakeAt - now.getTime());
         const errors: string[] = plan.failed.map(f => f.event);
@@ -233,7 +237,7 @@ export function AutoSettleRunner() {
           const current = fresh.exists() ? asBet(fresh.id, fresh.data()) : null;
           if (!current || current.status !== 'pending' || betTerms(current) !== betTerms(bet)) continue;
           await setDoc(ref, withoutUndefined(markPush(current.autoCheck, update)), { merge: true });
-          changed = true;
+          if (update.status && update.status !== 'pending') { changed = true; wakeServer(uid); }
           const next = update.autoCheck.nextCheckAt;
           if (next) sleep = Math.min(sleep, new Date(next).getTime() - Date.now());
           // O aviso de green ou red aparece pelo SettledBanners, que lê o que foi gravado.
@@ -275,7 +279,7 @@ export function AutoSettleRunner() {
           const current = fresh.exists() ? asBet(fresh.id, fresh.data()) : null;
           if (!current || current.status !== 'pending' || betTerms(current) !== betTerms(claimed)) continue;
           await setDoc(ref, withoutUndefined(markPush(current.autoCheck, update)), { merge: true });
-          changed = true;
+          if (update.status && update.status !== 'pending') { changed = true; wakeServer(uid); }
           const next = update.autoCheck.nextCheckAt;
           if (next) sleep = Math.min(sleep, new Date(next).getTime() - Date.now());
           } catch (e) {
@@ -301,7 +305,7 @@ export function AutoSettleRunner() {
     };
 
     const wake = () => { if (document.visibilityState === 'visible') { void run(); void live(); } };
-    const rerun = () => { days.clear(); void run(); };
+    const rerun = () => { days.clear(); wakeServer(uid); void run(); };
     document.addEventListener('visibilitychange', wake);
     window.addEventListener(RESULTS_SETTINGS_EVENT, rerun);
     window.addEventListener(BET_SAVED_EVENT, rerun);
@@ -309,6 +313,7 @@ export function AutoSettleRunner() {
     // Lista das pendentes sempre atual para o painel ao vivo (só lê o que muda).
     const stopPending = onSnapshot(query(collection(db, 'users', uid, 'bets'), where('status', '==', 'pending')), snap => {
       pending = snap.docs.map(d => asBet(d.id, d.data()));
+      pendingReady = true;
       if (liveSettings) void live();
     }, () => undefined);
     return () => {

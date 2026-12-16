@@ -19,6 +19,7 @@ import { PropCard, type PropRow } from './prop-card';
 import { PropForm, type NewProp } from './prop-form';
 import { PropsStrip } from './props-strip';
 import { visibleProps } from '@/lib/props/visible';
+import { wakeServer } from '@/lib/results/wake';
 import { storedDate } from '@/lib/stored-date';
 
 const MIN = 60_000;
@@ -145,7 +146,7 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
           t.set(betRef, withoutUndefined({ ...propBetUpdate(bet, r, result), pushPending: false }), { merge: true });
         }
         return true;
-      }).then(ok => { if (ok && r.betId) window.dispatchEvent(new Event(BETS_CHANGED_EVENT)); })
+      }).then(ok => { if (ok) wakeServer(uid); if (ok && r.betId) window.dispatchEvent(new Event(BETS_CHANGED_EVENT)); })
         .catch(() => settling.current.delete(r.id));
     }
   }, [tracked, boxes, uid]);
@@ -176,6 +177,7 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
       }
       batch.set(propRef, withoutUndefined({ ...prop, day: brDay(new Date(prop.gameDate)), betId, bookmaker: bookmaker?.name ?? null, stake: betId ? stake : null, result: null, createdAt: new Date().toISOString() }));
       await batch.commit();
+      wakeServer(uid);
       if (betId) window.dispatchEvent(new Event(BETS_CHANGED_EVENT));
       setFeedback(betId ? 'Prop no painel e aposta registrada como pendente.' : 'Prop no painel.');
       setAdding(false);
