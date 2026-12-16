@@ -26,7 +26,7 @@ async function run(sport: SportKind, name: string, list: string[], max: number) 
       const check = (bt: string, want: string) => {
         const got = res(settleFromScore(bet(name, ev, bt), s));
         const ok = got.endsWith('/' + want) || (want.startsWith('fica') && got.startsWith('fica'));
-        if (!ok) bad++;
+        if (!ok) { bad++; console.log(`ERR ${name} ${ev} ${f.ft!.home}x${f.ft!.away} ht=${f.ht ? f.ht.home + 'x' + f.ht.away : '-'} q=${f.quarters ? JSON.stringify(f.quarters) : '-'} prorr=${f.extraTime} st=${JSON.stringify(f.stats ?? null)} "${bt}" -> ${got} (esperado ${want})`); }
         lines.push(`  ${ok ? 'ok ' : 'ERR'} "${bt}" -> ${got} (esperado ${want})`);
       };
       const nick = f.home.split(' ').pop()!;

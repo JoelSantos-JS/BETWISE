@@ -94,3 +94,8 @@ test('quartos da ESPN vão para o placar da aposta, sem a prorrogação', () => 
   assert.deepEqual(betScore(f, true)!.quarters?.[0], [25, 30]);
   assert.equal(f.extraTime, true);
 });
+
+test('nome de time com "under"/"over" dentro não atrapalha', () => {
+  assert.equal(parseMarket('Handicap escanteios Sunderland +1.5', 'Crystal Palace vs Sunderland')?.market.kind, 'statAh');
+  assert.equal(parseMarket('Handicap Hannover -1', 'Hannover 96 vs Hertha Berlin')?.market.kind, 'ah');
+});
