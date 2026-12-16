@@ -3,7 +3,8 @@ import test from 'node:test';
 import { fromGamelog, fromSearch, fromSummary, nextGame, rosterStatus, gamelogSeason } from '../src/lib/props/espn-nba';
 import { projectProp, propProgress, settleProp, gameElapsed, propText, lineDecided, atBreak, type GameLine, type PlayerProp, type BoxScore } from '../src/lib/props/model';
 import { propBetUpdate } from '../src/lib/props/settle-bet';
-import { betNotice, propNotice } from '../src/lib/props/notice';
+import { betNotice, propNotice, settledCard } from '../src/lib/props/notice';
+import { visibleProps } from '../src/lib/props/visible';
 import { markPush, planCheck, betTerms } from '../src/lib/results/auto-check';
 import type { Bet } from '../src/lib/types';
 
@@ -156,11 +157,21 @@ test('settles the linked bet and writes the phone notices', () => {
   assert.equal(propBetUpdate(bet, prop, { state: 'manual', value: null, outcome: null, note: 'Não jogou', settledAt: '' }).status, undefined);
 
   const n = betNotice({ ...bet, ...won } as Bet)!;
-  assert.equal(n.title, 'Green ✅ · Indiana Pacers x Detroit Pistons');
-  assert.ok(n.body.includes('9 assistências') && n.body.includes('+R$'));
+  assert.equal(n.title, 'Deu green! +R$\u00a010,00');
+  assert.equal(n.body, 'Tyrese Haliburton · Mais de 2,5 assistências · Indiana Pacers x Detroit Pistons · 9 assistências · conferido pelo robô');
+  const card = settledCard({ ...bet, ...won } as Bet)!;
+  assert.equal(card.tone, 'green');
+  assert.equal(card.amount, '+R$\u00a010,00');
+  assert.equal(card.market, 'Tyrese Haliburton · Mais de 2,5 assistências');
+  assert.equal(card.event, 'Indiana Pacers x Detroit Pistons');
+  const lostBet = { ...bet, ...propBetUpdate(bet, prop, { state: 'settled', value: 1, outcome: 'loss', settledAt: now.toISOString() }) } as Bet;
+  assert.equal(settledCard(lostBet)!.amount, '−R$\u00a020,00');
+  assert.equal(betNotice(lostBet)!.title, 'Deu red! −R$\u00a020,00');
+  assert.equal(settledCard({ ...bet, ...voided } as Bet), null); // sem settledAt: não foi o robô agora
+  assert.equal(settledCard(bet), null);
   assert.equal(betNotice(bet), null);
   const pn = propNotice({ ...prop, id: 't1' }, { state: 'settled', value: 1, outcome: 'loss', settledAt: '' });
-  assert.equal(pn.title, 'Red ❌ · Tyrese Haliburton');
+  assert.equal(pn.title, 'Deu red! · Tyrese Haliburton');
   assert.equal(pn.body, 'Mais de 2,5 assistências · fez 1 assistência · IND x DET');
   assert.equal(pn.tag, 'prop-t1');
 });
@@ -171,4 +182,18 @@ test('marks a check that reached its end for the phone notice, once', () => {
   assert.equal(markPush({ state: 'scheduled', terms: 'x' }, { autoCheck: { state: 'manual', terms: 'x' } }).pushPending, true);
   assert.equal(markPush({ state: 'manual', terms: 'x' }, { autoCheck: { state: 'manual', terms: 'x' } }).pushPending, undefined);
   assert.equal(markPush(null, { autoCheck: { state: 'scheduled', terms: 'x' } }).pushPending, undefined);
+});
+
+test('today shows only open or manual props, not settled or stale ones', () => {
+  const now = new Date('2026-12-15T20:00:00Z').getTime();
+  const at = (h: number) => new Date(now - h * 3600_000).toISOString();
+  const rows = [
+    { id: 'live', day: '2026-12-15', gameDate: at(1), result: null },
+    { id: 'later', day: '2026-12-15', gameDate: at(-3), result: null },
+    { id: 'green', day: '2026-12-15', gameDate: at(3), result: { state: 'settled', value: 9, outcome: 'win', settledAt: '' } },
+    { id: 'manual', day: '2026-12-15', gameDate: at(4), result: { state: 'manual', value: null, outcome: null, settledAt: '' } },
+    { id: 'old-open', day: '2026-12-13', gameDate: at(40), result: null },
+  ] as const;
+  assert.deepEqual(visibleProps([...rows], '2026-12-15', '2026-12-15', now).map(r => r.id), ['live', 'later', 'manual']);
+  assert.equal(visibleProps([...rows], '2026-12-13', '2026-12-15', now).length, 5);
 });

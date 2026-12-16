@@ -26,7 +26,7 @@ export function planRun(rows: { id: string; bet: () => Bet; event?: string }[], 
       // A ESPN não tinha achado antes: procura de novo pelo nome (só grava se achar).
       const espnPlanned = (plan.action === 'lookup' || plan.action === 'result') && plan.provider === 'espn';
       const retryDays = espnPlanned ? null : espnRetryDays(bet, now, sources);
-      if (retryDays) { work.push({ bet, days: retryDays, provider: 'espn', sport, retry: true }); wake(now.getTime() + 5 * 60_000); }
+      if (retryDays) { work.push({ bet, days: retryDays, provider: 'espn', sport, retry: true }); wake(now.getTime() + 15 * 60_000); }
     } catch {
       failed.push({ id: row.id, event: row.event || row.id });
     }

@@ -1,4 +1,4 @@
-name: Diag cron uma vez
+name: Diag portão
 on:
   push:
     branches: [diag/servidor]
@@ -6,19 +6,8 @@ jobs:
   uma:
     runs-on: ubuntu-latest
     steps:
-      - env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: |
-          [ -n "$CRON_SECRET" ] && echo "CRON_SECRET presente no GitHub" || echo "SEM CRON_SECRET"
-          curl -sS --max-time 70 -w '\nstatus=%{http_code}\n' -H "Authorization: Bearer $CRON_SECRET" https://betwise-pearl.vercel.app/api/cron/resultados?probe=1
-# 15:58
-# 16:02
-# 16:06
-# 16:10
-# 16:14
-# 16:16
-# 16:49
-# 16:53
-# 06:18
-# 06:20
-# 06:24
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npx tsx scripts/diag/gate.ts

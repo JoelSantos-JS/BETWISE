@@ -5,6 +5,7 @@ import type { Account, Bet, Bookmaker, FreeSpin } from '@/lib/types';
 import { useAuth } from './auth-context';
 import { db } from '@/lib/firebase';
 import { collection, getDocs, doc, setDoc, deleteDoc, addDoc, Timestamp } from 'firebase/firestore';
+import { markAllRowsDirty } from '@/lib/all-rows-cache';
 
 interface BetContextType {
   bets: Bet[];
@@ -168,6 +169,7 @@ export function BetProvider({ children, loadHistory = true }: BetProviderProps) 
       });
       
       await setDoc(betDocRef, updateData, { merge: true });
+      markAllRowsDirty(user.uid);
       
       setBets(prev => prev.map(bet => 
         bet.id === id ? { ...bet, ...betData } : bet
@@ -184,6 +186,7 @@ export function BetProvider({ children, loadHistory = true }: BetProviderProps) 
     try {
       const betDocRef = doc(db, 'users', user.uid, 'bets', id);
       await deleteDoc(betDocRef);
+      markAllRowsDirty(user.uid);
       
       setBets(prev => prev.filter(bet => bet.id !== id));
     } catch (error) {
@@ -270,6 +273,7 @@ export function BetProvider({ children, loadHistory = true }: BetProviderProps) 
       };
 
       await setDoc(freeSpinDocRef, updateData, { merge: true });
+      markAllRowsDirty(user.uid);
 
       setFreeSpins(prev => prev.map(fs =>
         fs.id === id ? { ...fs, ...freeSpinData } : fs
@@ -286,6 +290,7 @@ export function BetProvider({ children, loadHistory = true }: BetProviderProps) 
     try {
       const freeSpinDocRef = doc(db, 'users', user.uid, 'freeSpins', id);
       await deleteDoc(freeSpinDocRef);
+      markAllRowsDirty(user.uid);
 
       setFreeSpins(prev => prev.filter(fs => fs.id !== id));
     } catch (error) {

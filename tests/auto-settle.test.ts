@@ -227,3 +227,22 @@ test('NBA nicknames find the game (Wolves, Mavs) and Wolves still finds Wolverha
     homeNames: ['Wolverhampton Wanderers', 'Wolves'], awayNames: ['Arsenal'], status: 'scheduled', ft: null, ht: null };
   assert.equal(matchFixture('Wolves x Arsenal', [epl])?.fixture.id, '9');
 });
+
+test('reads the stored date of old imported bets', async () => {
+  const { storedDate } = await import('../src/lib/stored-date');
+  assert.equal(storedDate({ seconds: 1765800000, nanoseconds: 0 }).toISOString(), new Date(1765800000 * 1000).toISOString());
+  assert.equal(storedDate({ _seconds: 1765800000 }).getTime(), 1765800000 * 1000);
+  assert.equal(storedDate({ toDate: () => new Date('2026-12-15T10:00:00Z') }).toISOString(), '2026-12-15T10:00:00.000Z');
+  assert.equal(storedDate('15/12/2026').getDate(), 15);
+  assert.equal(storedDate('2026-12-15').getMonth(), 11);
+  assert.ok(Number.isNaN(storedDate({}).getTime()));
+  assert.ok(Number.isNaN(storedDate(undefined).getTime()));
+});
+
+test('leaves bets older than a week to the user', async () => {
+  const { planCheck } = await import('../src/lib/results/auto-check');
+  const now = new Date('2026-12-15T16:00:00Z');
+  const base = { id: 'o', type: 'single', sport: 'Futebol', event: 'Benfica x Braga', betType: 'Mais de 2,5 gols', stake: 10, odds: 2, status: 'pending' } as const;
+  assert.equal(planCheck({ ...base, date: new Date('2024-08-10T12:00:00Z') } as never, now, { espn: true, daily: false, serp: false }).action, 'skip');
+  assert.equal(planCheck({ ...base, date: new Date('2026-12-14T12:00:00Z') } as never, now, { espn: true, daily: false, serp: false }).action, 'lookup');
+});

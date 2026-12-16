@@ -18,6 +18,9 @@ import { linkBet, loadBox } from './data';
 import { PropCard, type PropRow } from './prop-card';
 import { PropForm, type NewProp } from './prop-form';
 import { PropsStrip } from './props-strip';
+import { visibleProps } from '@/lib/props/visible';
+import { wakeServer } from '@/lib/results/wake';
+import { storedDate } from '@/lib/stored-date';
 
 const MIN = 60_000;
 const PICKS: PropMarket[] = ['points', 'rebounds', 'assists', 'threes', 'pr', 'pa', 'ra', 'pra', 'steals', 'blocks', 'dd', 'td'];
@@ -57,7 +60,7 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
   useEffect(() => {
     let alive = true;
     getDocs(query(collection(db, 'users', uid, 'bets'), where('status', '==', 'pending')))
-      .then(s => { if (alive) setPending(s.docs.map(d => ({ ...d.data(), id: d.id, date: d.data().date?.toDate?.() ?? new Date(d.data().date) }) as Bet)); })
+      .then(s => { if (alive) setPending(s.docs.map(d => ({ ...d.data(), id: d.id, date: storedDate(d.data().date) }) as Bet)); })
       .catch(() => { /* sem lista, nada a ligar */ });
     return () => { alive = false; };
   }, [uid, pendingRound]);
@@ -74,7 +77,7 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
         await runTransaction(db, async t => {
           const fresh = await t.get(betRef);
           if (!fresh.exists()) return;
-          const cur = { ...fresh.data(), id: fresh.id, date: fresh.data().date?.toDate?.() ?? new Date() } as Bet;
+          const cur = { ...fresh.data(), id: fresh.id, date: storedDate(fresh.data().date) } as Bet;
           if (propCandidate(cur)?.terms !== c!.terms) return;
           if (r.ok) { const made = trackerForBet(r.prop, cur, trackerRef.id); t.set(trackerRef, withoutUndefined(made.tracker)); t.set(betRef, withoutUndefined(made.bet), { merge: true }); }
           else t.set(betRef, { propLink: { reason: r.reason, note: r.note, terms: c!.terms, at: new Date().toISOString() } }, { merge: true });
@@ -95,12 +98,14 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
     return [];
   }), [pending]);
 
-  const shown = useMemo(() => [...new Map([...(rows ?? []), ...openRows].map(r => [r.id, r])).values()]
+  // Tudo o que ainda pode precisar do box score: abertos de qualquer dia e os do dia escolhido.
+  const tracked = useMemo(() => [...new Map([...(rows ?? []), ...openRows].map(r => [r.id, r])).values()]
     .filter(r => r.day === day || (day === today && !r.result))
     .sort((a, b) => Number(!!a.result) - Number(!!b.result) || a.gameDate.localeCompare(b.gameDate)), [rows, openRows, day, today]);
+  const shown = useMemo(() => visibleProps(tracked, day, today, now.getTime()), [tracked, day, today, now]);
 
   // Box score dos jogos em andamento ou perto de começar. Repete a cada 45 s enquanto houver jogo.
-  const watched = useMemo(() => [...new Set(shown.filter(r => !r.result && new Date(r.gameDate).getTime() - now.getTime() < 30 * MIN).map(r => r.eventId))], [shown, now]);
+  const watched = useMemo(() => [...new Set(tracked.filter(r => !r.result && new Date(r.gameDate).getTime() - now.getTime() < 30 * MIN).map(r => r.eventId))], [tracked, now]);
   const watchKey = watched.join(',');
   useEffect(() => {
     if (!watched.length) return;
@@ -117,7 +122,7 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
 
   // Jogo acabou: grava o resultado do prop e da aposta ligada. O aviso no celular sai pelo servidor.
   useEffect(() => {
-    for (const r of shown) {
+    for (const r of tracked) {
       const box = boxes[r.eventId];
       if (r.result || !box || settling.current.has(r.id)) continue;
       // Linha já decidida ao vivo: marca a hora e fecha no intervalo do quarto ou na próxima leitura, 3 min depois.
@@ -137,14 +142,14 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
         const betSnap = betRef ? await t.get(betRef) : null;
         t.set(ref, { result, pushPending: true }, { merge: true });
         if (betRef && betSnap?.exists() && betSnap.data().status === 'pending') {
-          const bet = { ...betSnap.data(), id: betSnap.id, date: betSnap.data().date?.toDate?.() ?? new Date() } as Bet;
+          const bet = { ...betSnap.data(), id: betSnap.id, date: storedDate(betSnap.data().date) } as Bet;
           t.set(betRef, withoutUndefined({ ...propBetUpdate(bet, r, result), pushPending: false }), { merge: true });
         }
         return true;
-      }).then(ok => { if (ok && r.betId) window.dispatchEvent(new Event(BETS_CHANGED_EVENT)); })
+      }).then(ok => { if (ok) wakeServer(uid); if (ok && r.betId) window.dispatchEvent(new Event(BETS_CHANGED_EVENT)); })
         .catch(() => settling.current.delete(r.id));
     }
-  }, [shown, boxes, uid]);
+  }, [tracked, boxes, uid]);
 
   // Mercado que faltava no texto: grava na aposta (o texto fica como está) e ela entra no painel.
   async function pickMarket(b: Bet, market: PropMarket) {
@@ -172,6 +177,7 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
       }
       batch.set(propRef, withoutUndefined({ ...prop, day: brDay(new Date(prop.gameDate)), betId, bookmaker: bookmaker?.name ?? null, stake: betId ? stake : null, result: null, createdAt: new Date().toISOString() }));
       await batch.commit();
+      wakeServer(uid);
       if (betId) window.dispatchEvent(new Event(BETS_CHANGED_EVENT));
       setFeedback(betId ? 'Prop no painel e aposta registrada como pendente.' : 'Prop no painel.');
       setAdding(false);
