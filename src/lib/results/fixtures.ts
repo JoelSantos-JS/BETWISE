@@ -362,7 +362,7 @@ const SINGLE_GAME_CUPS = new Set(['esp.copa_del_rey', 'ita.coppa_italia', 'eng.f
 const TWO_LEGS_UNMARKED = new Set(['bra.copa_do_brazil']);
 /** Fase de mata-mata pelo nome da fase na ESPN ("second-round", "final", "round-of-16"). Liga e grupos não. */
 const KNOCKOUT_ROUND = /round|final|play-?off|knockout|eighth|quarter|semi|qualif|prelim|last-\d|repechage/;
-const NOT_KNOCKOUT = /^\d{4}|group|league|regular|matchday|apertura|clausura|torneo/;
+const NOT_KNOCKOUT = /^\d{4}|group|league-(stage|phase)|regular|matchday|^(first|second|third|preliminary|final)-(stage|phase)$/;
 
 /**
  * Quem passou de fase num mata-mata. A marca "advance" da ESPN vem até em jogo de liga (é só o vencedor),

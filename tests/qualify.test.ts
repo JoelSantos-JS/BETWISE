@@ -103,6 +103,10 @@ test('vitória no tempo normal só conta como classificação em copa de jogo ú
   assert.equal(win('all', '2026-27-english-premier-league'), null);
   assert.equal(win('uefa.champions', 'league-phase'), null);
   assert.equal(win('all'), null);
+  assert.deepEqual(win('all', 'apertura---finals'), { leg: null, advanced: 'home' });
+  assert.deepEqual(win('all', 'playoff-phase---second-round'), { leg: null, advanced: 'home' });
+  assert.equal(win('all', 'final-stage'), null);
+  assert.equal(win('all', '2026-womens-international-friendly'), null);
   // Copa do Brasil: a ESPN não marca ida e volta, então só fecha com prorrogação ou pênaltis.
   assert.equal(win('bra.copa_do_brazil', 'final'), null);
   // Sem a marca, a aposta espera a ESPN marcar, e depois de 2 dias fica para o usuário.
