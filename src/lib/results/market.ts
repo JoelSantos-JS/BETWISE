@@ -5,11 +5,15 @@
 import { parsePlayerMarket, type PlayerMarket } from './player-market';
 
 export type TeamRef = 'team1' | 'team2';
-export type Period = 'ft' | 'ht' | '2h';
+export type Period = 'ft' | 'ht' | '2h' | 'q1' | 'q2' | 'q3' | 'q4';
 export type Market =
   | { kind: '1x2'; pick: TeamRef | 'draw'; period: Period }
   | { kind: 'dc'; picks: (TeamRef | 'draw')[]; period: Period }
   | { kind: 'ah'; pick: TeamRef; line: number; period: Period }
+  /** Handicap europeu (3 vias): line soma no placar do time 1; o resultado ajustado decide (vitória, empate ou derrota). */
+  | { kind: 'eh'; pick: TeamRef | 'draw'; line: number; period: Period }
+  /** Handicap de escanteios/cartões/chutes no jogo todo (linha asiática). */
+  | { kind: 'statAh'; stat: StatKey; pick: TeamRef; line: number; period: 'ft' }
   | { kind: 'total'; dir: 'over' | 'under'; line: number; team: TeamRef | null; period: Period }
   | { kind: 'btts'; yes: boolean; period: Period }
   | { kind: 'score'; team1: number; team2: number; period: Period }
@@ -52,16 +56,21 @@ export function splitEvent(event: string): [string, string] | null {
 }
 
 const STAT_WORDS = /escanteio|\bcantos?\b|corner|cart(ao|oes)|\bcards?\b|booking|chute|finaliza|remate|\bshots?\b|falta|\bfouls?\b/;
-const UNSUPPORTED = /impediment|posse|jogador|artilheiro|anytime|marcar a qualquer|primeiro a marcar|ultimo a marcar|first goalscorer|player|assist|defesa|tiro de meta|lateral|penalt|expuls|minuto|intervalo\/final|ht\/ft|intervalo-final|metodo|qualifica|classifica|campeao|vencedor da (liga|copa|competicao)|to qualify|odd(s)? par|impar|range|faixa|multipl|combinad|criar aposta|bet builder|quarto|quarter|\bq[1-4]\b|rebote|rebound|triplo|tres pontos|3 pontos|corrida|race to|double double|duplo duplo/;
+const UNSUPPORTED = /impediment|posse|jogador|artilheiro|anytime|marcar a qualquer|primeiro a marcar|ultimo a marcar|first goalscorer|player|assist|defesa|tiro de meta|lateral|penalt|expuls|minuto|intervalo\/final|ht\/ft|intervalo-final|metodo|qualifica|classifica|campeao|vencedor da (liga|copa|competicao)|to qualify|odd(s)? par|impar|range|faixa|multipl|combinad|criar aposta|bet builder|rebote|rebound|triplo|tres pontos|3 pontos|corrida|race to|double double|duplo duplo/;
+
+const QUARTER = /(?:^|\b)(?:([1-4])(?:º|o|st|nd|rd|th)? ?(?:quarto|quarter|q)|q([1-4])|(primeiro|segundo|terceiro|quarto) quarto)(?=\b|$)/;
+const ORDINAL: Record<string, string> = { primeiro: '1', segundo: '2', terceiro: '3', quarto: '4' };
 
 function periodOf(t: string): Period {
+  const q = QUARTER.exec(t);
+  if (q) return `q${q[1] ?? q[2] ?? ORDINAL[q[3]]}` as Period;
   if (/(^|\b)(2t|2o tempo|2º tempo|segundo tempo|2nd half|second half|2h)(\b|$)/.test(t)) return '2h';
   if (/(^|\b)(1t|ht|1o tempo|1º tempo|primeiro tempo|1st half|first half|1h|intervalo)(\b|$)/.test(t)) return 'ht';
   return 'ft';
 }
 
 function stripPeriod(t: string) {
-  return t.replace(/\b(1t|2t|ht|1h|2h|1o tempo|2o tempo|1º tempo|2º tempo|primeiro tempo|segundo tempo|1st half|2nd half|first half|second half|intervalo|tempo regulamentar|90 ?min(utos)?|ft|incl(ui|uindo)? (a )?prorrogacao|com prorrogacao|incl(uding)? ot|prorrogacao)\b/g, ' ');
+  return t.replace(new RegExp(QUARTER.source, 'g'), ' ').replace(/\b(1t|2t|ht|1h|2h|1o tempo|2o tempo|1º tempo|2º tempo|primeiro tempo|segundo tempo|1st half|2nd half|first half|second half|intervalo|tempo regulamentar|90 ?min(utos)?|ft|incl(ui|uindo)? (a )?prorrogacao|com prorrogacao|incl(uding)? ot|prorrogacao)\b/g, ' ');
 }
 
 /** Quão parecido um trecho do mercado é com o nome do time (0..1). */
@@ -78,12 +87,68 @@ function sideFromText(t: string, team1: string, team2: string): TeamRef | 'draw'
   const s1 = nameScore(t, team1), s2 = nameScore(t, team2);
   if (s1 >= 0.5 && s1 > s2) return 'team1';
   if (s2 >= 0.5 && s2 > s1) return 'team2';
+  // Só o apelido ("Chiefs" de "Kansas City Chiefs"): vale quando bate com um time e não com o outro.
+  if (s1 > 0 && s2 === 0 && strongHit(t, team1)) return 'team1';
+  if (s2 > 0 && s1 === 0 && strongHit(t, team2)) return 'team2';
   if (/\b(casa|mandante|home|time 1|equipe 1)\b/.test(t) || /(^|[^\d.+-])1($|[^\d.x])/.test(t)) return 'team1';
   if (/\b(fora|visitante|away|time 2|equipe 2)\b/.test(t) || /(^|[^\d.+-])2($|[^\d.x])/.test(t)) return 'team2';
   return null;
 }
 
 const NUM = '([+-]?\\d+(?:\\.\\d+)?)';
+
+/** Uma palavra inteira do nome (4+ letras) aparece no texto. */
+function strongHit(t: string, team: string) {
+  const words = new Set(nameTokens(t));
+  return nameTokens(team).some(w => w.length >= 4 && words.has(w));
+}
+
+const HCP = /handicap|\bhcp\b|\bhdp\b|\bah\b|\bha\b|\beh\b|asiatico|asian|europeu|european|spread|run ?line|puck ?line|linha de pontos/;
+const HCP_WORDS = /handicap|\bhcp\b|\bhdp\b|\bah\b|\bha\b|\beh\b|asiatico|asian|europeu|european|3 ?vias|3-way|spread|run ?line|puck ?line|linha de pontos|ponto|pontos|resultado/g;
+
+/** Linha dividida "-0.5/-1" = -0.75. Devolve null quando não dá para saber o sinal ("0/0.5"). */
+function joinSplitLine(t: string): string | null {
+  const m = /([+-]?\d+(?:\.\d+)?)\s*\/\s*([+-]?\d+(?:\.\d+)?)/.exec(t);
+  if (!m) return t;
+  const a = Number(m[1]);
+  let b = Number(m[2]);
+  if (!/^[+-]/.test(m[2])) {
+    if (a === 0) return null;
+    b = Math.sign(a) * Math.abs(b);
+  }
+  if (Math.abs(a - b) !== 0.5) return null;
+  const v = (a + b) / 2;
+  return t.replace(m[0], ` ${v > 0 ? '+' : ''}${v} `);
+}
+
+/** Handicap europeu: "Handicap europeu Flamengo -1", "Empate (Flamengo -1)", "Palmeiras +1 (3 vias)", "Handicap 0:1 Flamengo". */
+function parseEuro(t: string, period: Period, team1: string, team2: string): Market | null {
+  let rest = t.replace(HCP_WORDS, ' ');
+  let line: number | null = null;
+  let onTeam1 = false;
+  const colon = /(?:^|[\s(])(\d)\s*:\s*(\d)(?=[\s)]|$)/.exec(rest);
+  if (colon) { line = Number(colon[1]) - Number(colon[2]); onTeam1 = true; rest = rest.replace(colon[0], ' '); }
+  else {
+    const m = new RegExp(`(?:^|[\\s(])${NUM}(?=[\\s)]|$)`).exec(rest);
+    if (!m) return null;
+    line = Number(m[1]);
+    rest = rest.replace(m[0], ' ');
+  }
+  if ((line * 2) % 1 !== 0 || Math.abs(line) > 10) return null;
+  rest = rest.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+  const draw = /\b(empate|draw)\b/.test(rest) || /^x$/.test(rest);
+  const named = sideFromText(rest.replace(/\b(empate|draw)\b/g, ' '), team1, team2);
+  const team = named === 'draw' ? null : named;
+  if (draw) {
+    // Na linha do empate, o handicap é do time citado; sem time, do mandante.
+    if (!Number.isInteger(line)) return null;
+    return { kind: 'eh', pick: 'draw', line: onTeam1 || team !== 'team2' ? line : -line, period };
+  }
+  if (!team) return null;
+  // Linha quebrada (-1.5) não tem empate: é igual ao asiático.
+  if (!Number.isInteger(line)) return onTeam1 ? null : { kind: 'ah', pick: team, line, period };
+  return { kind: 'eh', pick: team, line: onTeam1 || team === 'team1' ? line : -line, period };
+}
 
 export function parseMarket(raw: string, event: string): ParsedMarket | null {
   const teams = splitEvent(event);
@@ -103,9 +168,15 @@ export function parseMarket(raw: string, event: string): ParsedMarket | null {
   t = t.replace(/\blay\b|\(contra\)|\bcontra\b|\bback\b|\(a favor\)/g, ' ').replace(/\s+/g, ' ').trim();
   const period = periodOf(t);
   t = stripPeriod(t).replace(/\s+/g, ' ').trim();
-  const out = (market: Market): ParsedMarket => ({ market, lay });
+  // Por quarto (basquete/NFL) só o placar daquele quarto: vencedor, handicap e total.
+  const out = (market: Market): ParsedMarket | null =>
+    period.startsWith('q') && !['1x2', 'dc', 'ah', 'eh', 'total'].includes(market.kind) ? null : { market, lay };
 
   if (STAT_WORDS.test(t)) {
+    if (HCP.test(t)) {
+      const sh = parseStatHandicap(t, period, team1, team2);
+      return sh ? out(sh) : null;
+    }
     const stat = parseStat(t, period, team1, team2);
     return stat ? out(stat) : null;
   }
@@ -137,13 +208,17 @@ export function parseMarket(raw: string, event: string): ParsedMarket | null {
   const overRe = new RegExp(`(?:over|mais de|acima de|\\bo)\\s*${NUM}`);
   const underRe = new RegExp(`(?:under|menos de|abaixo de|\\bu)\\s*${NUM}`);
   const golsRe = new RegExp(`(\\+|-)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:gols?|pontos?|pts)`);
-  const ov = overRe.exec(t), un = underRe.exec(t), gs = golsRe.exec(t);
+  // "Handicap Lakers -5.5 pontos" é handicap, não total.
+  let gs = HCP.test(t) ? null : golsRe.exec(t);
+  // "Lakers -5.5 pontos": linha pequena com sinal e time é handicap (total de pontos de um time passa de 15).
+  if (gs && /pontos?|pts/.test(gs[0]) && Number(gs[2]) < 15 && sideFromText(t.replace(gs[0], ' '), team1, team2) && !/total/.test(t)) gs = null;
+  const ov = overRe.exec(t), un = underRe.exec(t);
   if (ov || un || gs) {
     const dir: 'over' | 'under' = ov ? 'over' : un ? 'under' : gs![1] === '+' ? 'over' : 'under';
     const line = Math.abs(Number(ov?.[1] ?? un?.[1] ?? gs![2]));
     if (!Number.isFinite(line) || line * 4 % 1 !== 0) return null;
     const s1 = nameScore(t, team1), s2 = nameScore(t, team2);
-    const team = s1 >= 0.5 && s1 > s2 ? 'team1' : s2 >= 0.5 && s2 > s1 ? 'team2' : null;
+    const team = s1 >= 0.5 && s1 > s2 ? 'team1' : s2 >= 0.5 && s2 > s1 ? 'team2' : teamNumber(t.replace((ov ?? un ?? gs)![0], ' '));
     return out({ kind: 'total', dir, line, team, period });
   }
 
@@ -155,8 +230,18 @@ export function parseMarket(raw: string, event: string): ParsedMarket | null {
 
   // Handicap asiático: "AH -0.25 Time A", "Time A (+1.5)", "Handicap Asiático Time B -1"
   const ahRe = new RegExp(`(?:^|[\\s(])${NUM}(?:[\\s)]|$)`);
-  const isEuro = /europeu|european|3 ?vias|3-way/.test(t);
-  if (!isEuro && (/handicap|\bah\b|\bha\b|\bhdp\b|asiatico|asian/.test(t) || /[+-]\s*\d/.test(t))) {
+  // Europeu: dito no texto, ou empate com handicap (no asiático não existe empate).
+  const isEuro = /europeu|european|3 ?vias|3-way|\beh\b/.test(t)
+    || (/\b(empate|draw)\b/.test(t) && (HCP.test(t) || /[+-]\s*\d/.test(t)))
+    || (HCP.test(t) && /(?:^|[\s(])\d\s*:\s*\d(?=[\s)]|$)/.test(t));
+  if (isEuro) {
+    const eh = parseEuro(t, period, team1, team2);
+    return eh ? out(eh) : null;
+  }
+  const split = /\d\s*\/\s*[+-]?\d/.test(t) ? joinSplitLine(t) : t;
+  if (split === null) return null;
+  t = split.replace(/\s+/g, ' ').trim();
+  if ((/handicap|\bah\b|\bha\b|\bhdp\b|asiatico|asian/.test(t) || /[+-]\s*\d/.test(t))) {
     const m = ahRe.exec(t.replace(/handicap|asiatico|asian|\bah\b|\bha\b|\bhdp\b/g, ' '));
     if (!m) return null;
     const line = Number(m[1]);
@@ -164,7 +249,6 @@ export function parseMarket(raw: string, event: string): ParsedMarket | null {
     const side = sideFromText(t.replace(m[0], ' ').replace(/handicap|asiatico|asian|\bah\b|\bha\b|\bhdp\b/g, ' '), team1, team2);
     return side && side !== 'draw' ? out({ kind: 'ah', pick: side, line, period }) : null;
   }
-  if (isEuro) return null;
 
   // Resultado final: "Vitória Time A", "Empate", "1", "X", "2", "Time A"
   const cleaned = t.replace(/vitoria( do| da| de)?|vence(dor)?|ganha|resultado( final)?|match odds|1x2|moneyline|ml|para vencer|to win/g, ' ').replace(/\s+/g, ' ').trim();
@@ -186,6 +270,34 @@ const STAT_FILLER = new Set(['total', 'totais', 'de', 'do', 'da', 'dos', 'das', 
  * Totais de estatística: "Mais de 9.5 escanteios", "Flamengo over 4.5 cartões", "Escanteios +9.5", "Under 23.5 faltas".
  * Só o total do jogo ou de um time, nos 90 minutos. Se sobrar qualquer palavra que não entendo (um jogador, por exemplo), devolve null.
  */
+// "Total Chutes 2", "Escanteios 1", "Gols 2", "time 2": o número logo depois do mercado é o time (1 = casa, 2 = fora).
+const TEAM_NUMBER = /\b(?:time|equipe|team)\s*([12])(?![\d.])|\b(?:escanteios?|cantos?|corners?|cart(?:ao|oes)|cards?|chutes?(?: (?:no|ao|a|em) (?:gol|alvo))?|chutes? certos|finalizac(?:ao|oes)|remates?|shots?(?: on (?:target|goal))?|faltas?|fouls?|gols?|goals?)\s+([12])(?![\d.x])/;
+function teamNumber(rest: string): TeamRef | null {
+  const m = TEAM_NUMBER.exec(rest);
+  const n = m?.[1] ?? m?.[2];
+  return n === '1' ? 'team1' : n === '2' ? 'team2' : null;
+}
+
+/** "Handicap de escanteios Flamengo -2.5", "Cartões handicap Palmeiras +1": jogo todo, linha asiática. */
+function parseStatHandicap(t: string, period: Period, team1: string, team2: string): Market | null {
+  if (period !== 'ft') return null;
+  const stat: StatKey | null = /escanteio|\bcantos?\b|corner/.test(t) ? 'corners'
+    : /cart(ao|oes)|\bcards?\b|booking/.test(t) ? 'cards'
+    : /(chutes?|finalizac(ao|oes)|remates?) (no|ao|a|em) (gol|alvo)|chutes? certos|shots? on (target|goal)/.test(t) ? 'shotsOnTarget'
+    : /chute|finaliza|remate|\bshots?\b/.test(t) ? 'shots'
+    : /falta|\bfouls?\b/.test(t) ? 'fouls' : null;
+  if (!stat || /europeu|european|3 ?vias|3-way|empate|draw|corrida|race|over|under|mais de|menos de/.test(t)) return null;
+  const joined = joinSplitLine(t);
+  if (joined === null) return null;
+  const rest = joined.replace(HCP_WORDS, ' ').replace(/escanteios?|cantos?|corners?|cart(ao|oes)|cards?|bookings?|chutes?|finalizac(ao|oes)|remates?|shots?|faltas?|fouls?|no gol|ao gol|on target/g, ' ');
+  const m = new RegExp(`(?:^|[\\s(])${NUM}(?=[\\s)]|$)`).exec(rest);
+  if (!m) return null;
+  const line = Number(m[1]);
+  if (!Number.isFinite(line) || (line * 4) % 1 !== 0 || Math.abs(line) > 30) return null;
+  const side = sideFromText(rest.replace(m[0], ' '), team1, team2);
+  return side && side !== 'draw' ? { kind: 'statAh', stat, pick: side, line, period: 'ft' } : null;
+}
+
 function parseStat(t: string, period: Period, team1: string, team2: string): Market | null {
   // Escanteios por tempo saem da ordem dos lances da ESPN; o resto só no jogo todo.
   if (period !== 'ft' && !/escanteio|\bcantos?\b|corner/.test(t)) return null;
@@ -207,6 +319,7 @@ function parseStat(t: string, period: Period, team1: string, team2: string): Mar
   let team: TeamRef | null = s1 >= 0.5 && s1 > s2 ? 'team1' : s2 >= 0.5 && s2 > s1 ? 'team2' : null;
   if (!team && /\b(casa|mandante|home)\b/.test(rest)) team = 'team1';
   if (!team && /\b(fora|visitante|away)\b/.test(rest)) team = 'team2';
+  if (!team) team = teamNumber(rest);
   // "+9.5" de um time pode ser handicap: só aceito o sinal no total do jogo.
   if (sign && team) return null;
   rest = rest.replace(/escanteios?|cantos?|corners?|cart(ao|oes)|cards?|bookings?|chutes?|finalizac(ao|oes)|remates?|shots?|faltas?|fouls?|cometidas?/g, ' ');

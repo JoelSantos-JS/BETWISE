@@ -11,7 +11,9 @@ export type BetScore = { ft: [number, number]; ht: [number, number] | null; stat
   /** Escalação com a estatística de cada jogador (ESPN), para as apostas de jogador. */
   players?: Lineups | null;
   /** Lances em ordem (escanteios e gols) do ponto de vista da aposta. */
-  timeline?: Timeline<TeamRef> | null };
+  timeline?: Timeline<TeamRef> | null;
+  /** Placar de cada um dos 4 quartos (basquete/NFL), sem a prorrogação. */
+  quarters?: [number, number][] | null };
 /** Estatísticas de um time no jogo. cards = amarelos; red = vermelhos. */
 export type TeamStats = Partial<Record<StatKey | 'red', number | null>>;
 
@@ -31,6 +33,7 @@ const full = (win: boolean): Outcome => ({ win: win ? 1 : 0, push: 0, lose: win 
 
 function goalsFor(score: BetScore, period: Period): [number, number] | null {
   if (period === 'ft') return score.ft;
+  if (period.startsWith('q')) return score.quarters?.[Number(period[1]) - 1] ?? null;
   if (!score.ht) return null;
   if (period === 'ht') return score.ht;
   return [score.ft[0] - score.ht[0], score.ft[1] - score.ht[1]];
@@ -94,6 +97,12 @@ function scorerOutcome(market: Extract<Market, { kind: 'scorerOrder' }>, score: 
 export function marketOutcome(market: Market, score: BetScore): Outcome | null {
   if (market.kind === 'race' || (market.kind === 'stat' && market.stat === 'corners' && market.period !== 'ft')) return cornerOutcome(market, score);
   if (market.kind === 'scorerOrder') return scorerOutcome(market, score);
+  if (market.kind === 'statAh') {
+    const x = score.stats?.team1[market.stat] ?? null, y = score.stats?.team2[market.stat] ?? null;
+    if (x === null || y === null) return null;
+    const [me, them] = market.pick === 'team1' ? [x, y] : [y, x];
+    return asian(l => me - them + l, market.line);
+  }
   if (market.kind === 'stat') {
     const count = score.stats ? statCount(market, score.stats) : null;
     return count === null ? null : asian(l => market.dir === 'over' ? count - l : l - count, market.line);
@@ -108,6 +117,10 @@ export function marketOutcome(market: Market, score: BetScore): Outcome | null {
     case 'btts': return full((a > 0 && b > 0) === market.yes);
     case 'score': return full(a === market.team1 && b === market.team2);
     case 'ah': { const [x, y] = mine(market.pick); return asian(l => x - y + l, market.line); }
+    case 'eh': {
+      const d = a + market.line - b;
+      return full(market.pick === 'draw' ? d === 0 : market.pick === 'team1' ? d > 0 : d < 0);
+    }
     case 'player': {
       const r = settlePlayer(market, score.players, Boolean(score.extraTime));
       return r.ok ? { win: r.outcome === 'win' ? 1 : 0, push: r.outcome === 'push' ? 1 : 0, lose: r.outcome === 'loss' ? 1 : 0 } : null;
@@ -193,17 +206,22 @@ export function settleFromScore(bet: Bet, score: BetScore): Settlement {
     const parsed = parseMarket(leg.betType ?? '', bet.event);
     if (!parsed) return { ok: false, reason: `Não sei conferir o mercado "${leg.betType || '—'}".` };
     // Nos esportes americanos o placar da fonte já inclui a prorrogação.
-    if (usSport && (/tempo regulamentar|regular time|regulation|3 ?vias|3-way|sem prorroga|60 min/.test(plain(leg.betType ?? ''))
-      || (parsed.market.kind === '1x2' && parsed.market.pick === 'draw')))
+    // Num quarto o empate existe (e o placar do quarto não tem prorrogação); no jogo e no 2º tempo, não.
+    const quarter = parsed.market.period.startsWith('q');
+    if (usSport && (/tempo regulamentar|regular time|regulation|3 ?vias|3-way|europeu|european|sem prorroga|60 min/.test(plain(leg.betType ?? ''))
+      || (!quarter && (parsed.market.kind === 'eh' || (parsed.market.kind === '1x2' && parsed.market.pick === 'draw')))))
       return { ok: false, reason: `Mercado de tempo normal no ${SPORT_NAME[kind!]} ("${leg.betType}"): o placar da fonte inclui a prorrogação.` };
-    // Empate na NFL (raro): cada casa tem a sua regra para o vencedor.
-    if (usSport && parsed.market.kind === '1x2' && score.ft[0] === score.ft[1])
-      return { ok: false, reason: 'O jogo terminou empatado: confira a regra da casa para o vencedor.' };
+    // Empate na NFL (raro) ou num quarto: cada casa tem a sua regra para o vencedor de 2 vias.
+    const periodScore = parsed.market.kind === '1x2' && parsed.market.pick !== 'draw' ? goalsFor(score, parsed.market.period) : null;
+    if (usSport && periodScore && periodScore[0] === periodScore[1])
+      return { ok: false, reason: quarter ? 'O quarto terminou empatado: confira a regra da casa para o vencedor.' : 'O jogo terminou empatado: confira a regra da casa para o vencedor.' };
     if (parsed.lay !== Boolean(leg.lay)) return { ok: false, reason: `O mercado "${leg.betType}" fala em Lay, mas a perna não está configurada como Lay.` };
     const mk = parsed.market;
-    if (mk.kind === 'stat' && mk.period === 'ft') {
+    if ((mk.kind === 'stat' || mk.kind === 'statAh') && mk.period === 'ft') {
       const what = STAT_LABEL[mk.stat].many;
-      if (!score.stats || statCount(mk, score.stats) === null) return { ok: false, reason: `A fonte não trouxe os ${what} deste jogo.` };
+      const missing = mk.kind === 'stat' ? !score.stats || statCount(mk, score.stats) === null
+        : (score.stats?.team1[mk.stat] ?? null) === null || (score.stats?.team2[mk.stat] ?? null) === null;
+      if (!score.stats || missing) return { ok: false, reason: `A fonte não trouxe os ${what} deste jogo.` };
       if (score.extraTime) return { ok: false, reason: `Teve prorrogação, e a fonte soma os ${what} dela junto.` };
       if (mk.stat === 'cards' && ((score.stats.team1.red ?? 0) + (score.stats.team2.red ?? 0)) > 0)
         return { ok: false, reason: 'Teve cartão vermelho: confira como a casa conta os cartões.' };
@@ -217,6 +235,7 @@ export function settleFromScore(bet: Bet, score: BetScore): Settlement {
       : mk.kind === 'stat' ? 'A ESPN não trouxe os escanteios de cada tempo deste jogo.'
       : mk.kind === 'goalOrder' ? 'A ESPN não trouxe a ordem dos gols deste jogo.'
       : mk.kind === 'scorerOrder' ? `Não consegui ver na ESPN quem marcou cada gol, ou não achei "${mk.player}" na escalação.`
+      : mk.period.startsWith('q') ? 'A fonte não trouxe o placar de cada quarto deste jogo.'
       : 'A fonte não trouxe o placar do 1º tempo.' };
     // P.A.: a casa pode ter pago antes do fim. Só o placar final não mostra isso.
     if (leg.hasPa && !leg.lay && o.lose > 0) return { ok: false, reason: 'Perna com P.A. que perdeu no placar final: confira se o pagamento antecipado bateu.' };

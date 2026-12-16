@@ -66,7 +66,9 @@ test('settles basketball markets and leaves regulation-time ones to the user', (
   assert.equal((settleFromScore(nba, s) as any).status, 'won');
   assert.equal((settleFromScore({ ...nba, betType: 'Celtics +4.5' }, s) as any).status, 'lost');
   assert.equal((settleFromScore({ ...nba, betType: 'Lakers' }, s) as any).status, 'won');
-  assert.equal(parseMarket('Lakers mais de 30.5 pontos no 1º quarto', nba.event), null);
+  assert.deepEqual(parseMarket('Lakers mais de 30.5 pontos no 1º quarto', nba.event)?.market, { kind: 'total', dir: 'over', line: 30.5, team: 'team1', period: 'q1' });
+  // Sem o placar de cada quarto, não fecha sozinho.
+  assert.equal(settleFromScore({ ...nba, betType: 'Lakers mais de 30.5 pontos no 1º quarto' }, s).ok, false);
   assert.equal(settleFromScore({ ...nba, betType: 'Lakers tempo regulamentar' }, s).ok, false);
   assert.equal(settleFromScore({ ...nba, betType: 'Empate' }, s).ok, false);
 });

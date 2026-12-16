@@ -7,4 +7,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          curl -sS --max-time 30 "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.league_cup/scoreboard?dates=20261216" | jq -c '.events[] | {name, st: .status.type.name, clock: .status.displayClock, t: (.competitions[0].competitors | map({ha: .homeAway, n: .team.shortDisplayName, g: .score, shots: ((.statistics // []) | map(select(.name=="totalShots" or .name=="shotsOnTarget")) | map({(.name): .displayValue}) | add)}))}' || true
+          curl -sS --max-time 30 "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.league_cup/scoreboard?dates=20261216" | jq -c '.events[] | {name, st: .status.type.name, t: (.competitors // .competitions[0].competitors | map({ha: .homeAway, n: .team.shortDisplayName, g: .score, shots: ((.statistics // []) | map(select(.name=="totalShots")) | map(.displayValue) | first)}))}' || true
+      - uses: actions/checkout@v4
+        with: { ref: diag/servidor }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts --no-audit --no-fund && npx tsx scripts/diag/handicap.ts

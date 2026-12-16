@@ -21,6 +21,8 @@ export type Fixture = {
   clock?: string | null;
   /** O jogo teve prorrogação (estatísticas da fonte incluem ela). */
   extraTime?: boolean;
+  /** Placar de cada um dos 4 quartos (basquete/NFL, ESPN), sem a prorrogação. */
+  quarters?: { home: number; away: number }[] | null;
   logos?: { home: string | null; away: string | null } | null;
   /** Placar parcial enquanto o jogo está rolando. */
   live?: { home: number; away: number } | null;
@@ -160,6 +162,7 @@ export function betScore(f: Fixture, swapped: boolean): BetScore | null {
     cornerTotals: tl.cornerTotals ? (swapped ? { team1: tl.cornerTotals.away, team2: tl.cornerTotals.home } : { team1: tl.cornerTotals.home, team2: tl.cornerTotals.away }) : null,
   } : null;
   return { ft: pair(f.ft), ht: f.ht ? pair(f.ht) : null, stats, extraTime: Boolean(f.extraTime), ...(f.players !== undefined ? { players: f.players } : {}),
+    ...(f.quarters ? { quarters: f.quarters.map(pair) } : {}),
     ...(timeline ? { timeline } : {}) };
 }
 
@@ -356,6 +359,7 @@ export function fromEspnEvent(ev: any, sport: SportKind, league: string, leagueN
   const sh = espnInt(home.score), sa = espnInt(away.score);
   const score = sh !== null && sa !== null ? { home: sh, away: sa } : null;
   let ft: Fixture['ft'] = null, ht: Fixture['ht'] = null, stats: Fixture['stats'] = null, extraTime = false, clock: string | null = null;
+  let quarters: Fixture['quarters'] = null;
   const clockText = String(st.displayClock ?? '');
   if (sport !== 'football') {
     const us = US_PERIODS[sport];
@@ -364,6 +368,10 @@ export function fromEspnEvent(ev: any, sport: SportKind, league: string, leagueN
     const q = (t: any, i: number) => Array.isArray(t.linescores) ? espnInt(t.linescores[i]?.value) : null;
     const h = [q(home, 0), q(home, 1), q(away, 0), q(away, 1)];
     if (us.halves && h.every(x => x !== null)) ht = { home: h[0]! + h[1]!, away: h[2]! + h[3]! };
+    if (us.regular === 4) {
+      const qs = [0, 1, 2, 3].map(i => ({ home: q(home, i), away: q(away, i) }));
+      if (qs.every(x => x.home !== null && x.away !== null)) quarters = qs as { home: number; away: number }[];
+    }
     const shown = sport === 'baseball' ? String(type.shortDetail ?? '') || us.label(period) : `${period > us.regular ? 'Prorr.' : us.label(period)} ${clockText}`.trim();
     clock = /HALFTIME/.test(typeName) ? 'Intervalo' : status === 'live' ? shown : null;
   } else {
@@ -393,7 +401,7 @@ export function fromEspnEvent(ev: any, sport: SportKind, league: string, leagueN
     homeNames: names(home.team.displayName, home.team.shortDisplayName, home.team.name, home.team.location, home.team.abbreviation),
     awayNames: names(away.team.displayName, away.team.shortDisplayName, away.team.name, away.team.location, away.team.abbreviation),
     status, ft: status === 'finished' ? ft : null, ht: status === 'finished' ? ht : null,
-    live: status === 'live' ? score : null, stats, clock, extraTime,
+    live: status === 'live' ? score : null, stats, clock, extraTime, ...(status === 'finished' && quarters ? { quarters } : {}),
     logos: { home: typeof home.team.logo === 'string' ? home.team.logo : null, away: typeof away.team.logo === 'string' ? away.team.logo : null },
   };
 }

@@ -34,9 +34,9 @@ test('reads common Portuguese markets', () => {
 
 test('leaves unclear or non-goal markets for manual review', () => {
   assert.equal(m('Mais de 4.5 escanteios 1º tempo')?.kind, 'stat');
-  assert.equal(m('Handicap escanteios Flamengo -1.5'), null);
+  assert.equal(m('Handicap escanteios Flamengo -1.5')?.kind, 'statAh');
   assert.equal(m('Gabigol primeiro a marcar')?.kind, 'scorerOrder');
-  assert.equal(m('Handicap europeu Flamengo -1'), null);
+  assert.equal(m('Handicap europeu Flamengo -1')?.kind, 'eh');
   assert.equal(m('Vitória Flamengo', 'Flamengo e Palmeiras'), null);
 });
 
@@ -300,4 +300,35 @@ test('an ESPN abbreviation never matches the initials of a long team name in the
   const list = [fx('1', 'Bradford City', 'Manchester City', '2026-12-13T19:00:00Z', { homeNames: ['Bradford City', 'BRA'], awayNames: ['Manchester City', 'MCI'] })];
   assert.equal(matchFixture('Blue Rose Athletic x Manchester City', list), null);
   assert.equal(matchFixture('BRA x MCI', list)?.fixture.id, '1');
+});
+
+test('ESPN "todos": jogo fora da lista de ligas entra, e o repetido fica com a liga', async () => {
+  const { espnDay } = await import('../src/lib/results/espn-feed');
+  const real = globalThis.fetch;
+  const ev = (id: string, home: string, away: string) => ({ id, date: '2026-12-16T16:00Z', competitions: [{ status: { type: { state: 'post', name: 'STATUS_FULL_TIME', completed: true } }, competitors: [
+    { homeAway: 'home', score: '2', team: { displayName: home } }, { homeAway: 'away', score: '0', team: { displayName: away } }] }] });
+  globalThis.fetch = (async (url: string) => {
+    const u = String(url);
+    const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (u.includes('/soccer/all/')) return json({ events: [ev('900', 'Paris Saint-Germain', 'Mamelodi Sundowns'), ev('901', 'Crystal Palace', 'Sunderland')] });
+    if (u.includes('/soccer/eng.league_cup/')) return json({ leagues: [{ name: 'Copa da Liga' }], events: [ev('901', 'Crystal Palace', 'Sunderland')] });
+    return json({ events: [] });
+  }) as typeof fetch;
+  try {
+    const day = await espnDay('2026-12-16', 'football');
+    const ids = day!.fixtures.map(f => f.id).sort();
+    assert.deepEqual(ids, ['espn:all:900', 'espn:eng.league_cup:901']);
+    const hit = matchFixture('PSG x Mamelodi Sundowns', day!.fixtures);
+    assert.equal(hit?.fixture.id, 'espn:all:900');
+  } finally { globalThis.fetch = real; }
+});
+
+test('"Total Chutes 2" conta só os chutes do time 2', () => {
+  const stats = { team1: { shots: 14 }, team2: { shots: 6 } } as never;
+  const bet = (betType: string): Bet => ({ id: 'c', type: 'single', sport: 'Futebol', event: 'Liverpool x Bournemouth', date: new Date(), status: 'pending', betType, stake: 10, odds: 2 } as Bet);
+  const sc = { ft: [2, 0], ht: [1, 0], stats } as BetScore;
+  assert.equal(settleFromScore(bet('Mais de 9,5 (Total Chutes 2)'), sc).ok && (settleFromScore(bet('Mais de 9,5 (Total Chutes 2)'), sc) as { status: string }).status, 'lost');
+  assert.equal((settleFromScore(bet('Mais de 9,5 (Total Chutes 1)'), sc) as { status: string }).status, 'won');
+  assert.equal((settleFromScore(bet('Mais de 9,5 (Total Chutes)'), sc) as { status: string }).status, 'won');
+  assert.equal(parseMarket('Mais de 2,5 gols', 'Liverpool x Bournemouth')?.market.kind === 'total' && (parseMarket('Mais de 2,5 gols', 'Liverpool x Bournemouth')!.market as { team: unknown }).team, null);
 });
