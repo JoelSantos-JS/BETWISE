@@ -10,7 +10,7 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           [ -n "$CRON_SECRET" ] && echo "CRON_SECRET presente no GitHub" || echo "SEM CRON_SECRET"
-          curl -sS --max-time 70 -w '\nstatus=%{http_code}\n' -H "Authorization: Bearer $CRON_SECRET" https://betwise-pearl.vercel.app/api/cron/resultados
+          curl -sS --max-time 70 -w '\nstatus=%{http_code}\n' -H "Authorization: Bearer $CRON_SECRET" https://betwise-pearl.vercel.app/api/cron/resultados?probe=1
 # 15:58
 # 16:02
 # 16:06
@@ -21,3 +21,4 @@ jobs:
 # 16:53
 # 06:18
 # 06:20
+# 06:24
