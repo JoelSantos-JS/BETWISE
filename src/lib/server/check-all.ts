@@ -24,7 +24,7 @@ const MIN = 60_000, HOUR = 60 * MIN;
 const PUSH_MAX_AGE = 6 * HOUR;
 const FINAL: AutoCheck['state'][] = ['settled', 'manual', 'postponed'];
 
-export type CheckReport = { users: number; settled: number; notified: number; errors: number; stoppedEarly: boolean; checked?: number; pending?: number;
+export type CheckReport = { users: number; settled: number; notified: number; errors: number; stoppedEarly: boolean; checked?: number; pending?: number; errorCodes?: string[];
   /** Pendentes por situação da conferência (só contagem), para ver no log do GitHub o que ficou parado. */
   states?: Record<string, number> };
 
@@ -53,7 +53,12 @@ export async function checkAll(db: Firestore, now: Date, deadline: number): Prom
   for (const uid of uids) {
     if (Date.now() > deadline) { report.stoppedEarly = true; break; }
     report.users++;
-    try { await checkUser(db, uid, now, report, feed, box); } catch { report.errors++; }
+    try { await checkUser(db, uid, now, report, feed, box); } catch (e) {
+      report.errors++;
+      // Só o código ou o começo da mensagem (o log do GitHub é público; não tem dado de aposta).
+      const err = e as { code?: unknown; message?: unknown };
+      report.errorCodes = [...(report.errorCodes ?? []), String(err?.code ?? '') + ' ' + String(err?.message ?? e).slice(0, 120)];
+    }
   }
   return report;
 }
