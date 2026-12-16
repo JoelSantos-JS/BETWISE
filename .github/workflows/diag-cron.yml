@@ -1,4 +1,4 @@
-name: Diag dia
+name: Diag ESPN summary
 on:
   push:
     branches: [diag/servidor]
@@ -6,10 +6,18 @@ jobs:
   uma:
     runs-on: ubuntu-latest
     steps:
-      - env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: |
-          curl -sS --max-time 70 -w '\nstatus=%{http_code}\n' -H "Authorization: Bearer $CRON_SECRET" "https://betwise-pearl.vercel.app/api/cron/resultados?dia=2026-12-15" | jq -c '.[]?' || true
-          curl -sS --max-time 70 -w '\nstatus=%{http_code}\n' -H "Authorization: Bearer $CRON_SECRET" "https://betwise-pearl.vercel.app/api/cron/resultados?dia=2026-12-16" | jq -c '.[]?' || true
-# 12:30
-# run 1797424929
+      - run: |
+          B=https://site.api.espn.com/apis/site/v2/sports/soccer
+          for L in esp.copa_del_rey eng.league_cup; do
+            curl -s "$B/$L/scoreboard?dates=20261215" | jq -c '.events[]? | {id, name, st: .status.type.name}'
+          done
+          E=$(curl -s "$B/eng.league_cup/scoreboard?dates=20261215" | jq -r '.events[0].id')
+          S=$(curl -s "$B/eng.league_cup/summary?event=$E")
+          echo "$S" | jq -c 'keys'
+          echo "$S" | jq -c '.keyEvents | length, (map(.type.text) | group_by(.) | map({t: .[0], n: length}))'
+          echo "$S" | jq -c '.keyEvents[]? | select(.type.text|test("Goal|Corner";"i")) | {t: .type.text, c: .clock.displayValue, p: .period.number, team: .team.displayName, part: [.participants[]?.athlete.displayName], text: .text, sc: .scoringPlay}' | head -12
+          echo "$S" | jq -c '.commentary | length' 
+          echo "$S" | jq -c '.commentary[]? | select(.text|test("Corner";"i")) | {t: .time.displayValue, s: .sequence, text: .text, play: (.play|{type: .type.text, team: .team.displayName, period: .period.number}?)}' | head -8
+          echo "$S" | jq -c '.plays | length'
+          echo "$S" | jq -c '.boxscore.teams[]? | {team: .team.displayName, stats: [.statistics[]? | select(.name|test("orner|oal")) | {name, displayValue}]}'
+          echo "$S" | jq -c '.header.competitions[0].competitors[]? | {homeAway, name: .team.displayName, score, linescores}'
