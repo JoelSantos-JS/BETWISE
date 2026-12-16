@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
   }
   if (req.nextUrl.searchParams.get('diag') === '1') return Response.json(await pendingDiag(db, new Date()));
   const dia = req.nextUrl.searchParams.get('dia');
-  if (dia && /^\d{4}-\d\d-\d\d$/.test(dia)) return Response.json(await dayDiag(db, dia, new Date()));
+  if (dia && /^\d{4}-\d\d-\d\d$/.test(dia)) return Response.json(await dayDiag(db, dia, new Date(), req.nextUrl.searchParams.get('full') === '1'));
   const started = Date.now();
   const report = await checkAll(db, new Date(), started + 45_000);
   return Response.json({ ...report, ms: Date.now() - started });

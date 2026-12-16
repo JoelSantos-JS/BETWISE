@@ -12,7 +12,7 @@ import { splitEvent } from '../results/market';
 import { teamScore } from '../results/fixtures';
 import type { WorkItem } from '../results/run-plan';
 
-export async function dayDiag(db: Firestore, day: string, now: Date) {
+export async function dayDiag(db: Firestore, day: string, now: Date, full = false) {
   const start = new Date(day + 'T00:00:00-03:00'), end = new Date(start.getTime() + 86_400_000);
   const out: unknown[] = [];
   const users = await db.collection('users').listDocuments();
@@ -29,6 +29,7 @@ export async function dayDiag(db: Firestore, day: string, now: Date) {
       const row: Record<string, unknown> = { u, i, tipo: stored.type, esporte: sport ?? 'outro', status: stored.status, prop: !!stored.prop,
         horario: stored.tipKickoff ? 'sim' : 'nao', robo: x.autoCheck?.state ?? null, roboFechou: x.autoCheck?.settledAt ? 'sim' : 'nao',
         mercado: (stored.type === 'single' ? [stored.betType ?? ''] : (stored.subBets ?? []).map(l => l.betType ?? '')).map(t => parseMarket(t, stored.event ?? '')?.market.kind ?? 'nao_lido').join('+') };
+      if (full) { row.evento = stored.event; row.mercados = stored.type === 'single' ? [stored.betType] : (stored.subBets ?? []).map(l => l.betType); }
       if (!sport || stored.prop) { out.push(row); continue; }
       const fresh: Bet = { ...stored, status: 'pending', autoCheck: null, realizedProfit: null };
       const kick = typedKickoff(fresh);
