@@ -5,6 +5,7 @@ import { betScore, matchFixture } from './fixtures';
 import { settleFromScore, sportKind, type SportKind } from './settle';
 import { parseMarket, splitEvent } from './market';
 import type { Lineups } from './player-market';
+import { canSettleEarly, earlySettlement, EARLY_CONFIRM } from './early';
 
 export type AutoCheckState = 'waiting' | 'scheduled' | 'not_found' | 'manual' | 'postponed' | 'settled';
 export type AutoCheck = {
@@ -23,6 +24,7 @@ export type AutoCheck = {
   serpTries?: number | null; // buscas na SerpApi gastas com esta aposta
   missed?: ProviderId[] | null; // fontes que não têm este jogo; passa para a próxima
   firstLeg?: string | null; // aposta de classificação feita no jogo de ida: id da ida; procura a volta
+  hitAt?: string | null; // ISO: viu a linha batida ao vivo; fecha se continuar batida alguns minutos depois
 };
 
 const MIN = 60_000, HOUR = 60 * MIN;
@@ -130,7 +132,10 @@ export function planCheck(bet: Bet, now: Date, sources: Sources = { daily: true,
   if (!feed) return { action: 'skip' };
   const own = check?.provider === feed ? check : null;
   if (own && !next && own.state === 'not_found') return { action: 'skip' };
-  if (own && next && next > now) return { action: 'wait', at: next };
+  // Jogo rolando com aposta que pode fechar antes ("mais de" que já bateu): olha a cada poucos minutos, não só no fim.
+  const startAt = own?.fixtureId && own.kickoff ? Date.parse(own.kickoff) : NaN;
+  const early = feed === 'espn' && startAt <= now.getTime() && now.getTime() < startAt + GAME_LENGTH[sport] && canSettleEarly(bet);
+  if (own && next && next > now && !(early && next.getTime() > now.getTime() + ESPN_RETRY_LIVE + MIN)) return { action: 'wait', at: next };
   // Classificação apostada na ida: procura a volta nos próximos dias, só na liga da ida.
   if (own?.firstLeg && !own.fixtureId) {
     const start = brDay(now);
@@ -140,7 +145,7 @@ export function planCheck(bet: Bet, now: Date, sources: Sources = { daily: true,
   if (own?.fixtureId && own.kickoff) {
     const kickoff = new Date(own.kickoff);
     const due = new Date(kickoff.getTime() + (feed === 'espn' ? GAME_LENGTH[sport] - 15 * MIN : FIRST_CHECK_AFTER));
-    if (due > now) return { action: 'wait', at: due };
+    if (due > now && !early) return { action: 'wait', at: due };
     return { action: 'result', day: brDay(kickoff), provider: feed, league: own.fixtureId.startsWith('espn:') ? own.fixtureId.split(':')[1] : null };
   }
   const kickoff = typedKickoff(bet);
@@ -222,17 +227,19 @@ export const espnEventOf = (id?: string | null) => {
 };
 
 /**
- * Aposta de jogador com o jogo já encerrado na ESPN: junta a escalação com os números de cada jogador.
+ * Aposta de jogador com o jogo já encerrado na ESPN (ou rolando, quando ela pode fechar antes):
+ * junta a escalação com os números de cada jogador.
  * Devolve a lista como veio quando não precisa; null quando a busca da escalação falhou (tenta de novo depois).
  */
 export async function withLineups(bet: Bet, fixtures: Fixture[], provider: ProviderId,
-  get: (league: string, event: string) => Promise<Lineups | null>): Promise<Fixture[] | null> {
+  get: (league: string, event: string, final: boolean) => Promise<Lineups | null>): Promise<Fixture[] | null> {
   if (provider !== 'espn' || !needsPlayers(bet)) return fixtures;
   const m = fixtureFor(bet, fixtures, provider);
   const id = espnEventOf(m?.fixture.id);
-  if (!m || !id || m.fixture.status !== 'finished') return fixtures;
+  const final = m?.fixture.status === 'finished';
+  if (!m || !id || !(final || (m.fixture.status === 'live' && canSettleEarly(bet)))) return fixtures;
   try {
-    const lineups = await get(id.league, id.event);
+    const lineups = await get(id.league, id.event, final);
     return fixtures.map(f => f === m.fixture ? { ...f, players: lineups } : f);
   } catch { return null; }
 }
@@ -276,11 +283,56 @@ export function applyFixtures(bet: Bet, fixtures: Fixture[], now: Date, provider
   }
   const due = new Date(new Date(f.kickoff).getTime() + (provider === 'espn' ? GAME_LENGTH[sport] - 15 * MIN : FIRST_CHECK_AFTER));
   if (f.status !== 'finished' || (!f.ft && !f.extraTime)) {
+    const info = { ...fixtureInfo, terms: betTerms({ ...bet, ...withKickoff }) };
+    const early = provider === 'espn' && canSettleEarly(bet);
+    // Já bateu ao vivo: fecha quando continua batido alguns minutos depois (VAR), sem esperar o fim.
+    const hit = early ? earlySettlement(bet, f, match.swapped) : null;
+    if (hit) {
+      const seen = prior?.hitAt && prior.fixtureId === f.id ? Date.parse(prior.hitAt) : NaN;
+      if (Number.isFinite(seen) && now.getTime() - seen >= EARLY_CONFIRM) return closedEarly(hit, f, info, withKickoff, now, prior!.hitAt!);
+      return { ...withKickoff, autoCheck: { ...info, state: 'scheduled', hitAt: Number.isFinite(seen) ? prior!.hitAt! : now.toISOString(),
+        nextCheckAt: new Date(now.getTime() + EARLY_CONFIRM).toISOString() } };
+    }
     const over = now.getTime() > new Date(f.kickoff).getTime() + GAME_LENGTH[sport] + END_MARGIN;
-    const at = due > now ? due : new Date(now.getTime() + (over ? RETRY_NOT_FOUND : provider === 'espn' ? ESPN_RETRY_LIVE : RETRY_LIVE));
-    return { ...withKickoff, autoCheck: { ...fixtureInfo, terms: betTerms({ ...bet, ...withKickoff }), state: 'scheduled', nextCheckAt: at.toISOString() } };
+    let at = due > now ? due : new Date(now.getTime() + (over ? RETRY_NOT_FOUND : provider === 'espn' ? ESPN_RETRY_LIVE : RETRY_LIVE));
+    // Dentro do tempo provável do jogo, olha a cada poucos minutos (a ESPN é grátis); depois segue o ritmo de sempre.
+    if (early && now.getTime() < new Date(f.kickoff).getTime() + GAME_LENGTH[sport]) {
+      const soon = new Date(Math.max(now.getTime(), new Date(f.kickoff).getTime()) + ESPN_RETRY_LIVE);
+      if (soon < at) at = soon;
+    }
+    return { ...withKickoff, autoCheck: { ...info, state: 'scheduled', hitAt: null, nextCheckAt: at.toISOString() } };
   }
   return finish(bet, f, match.swapped, fixtureInfo, withKickoff, now);
+}
+
+type EarlyHit = NonNullable<ReturnType<typeof earlySettlement>>;
+
+/** Aposta que bateu com o jogo rolando: grava o green como no fim do jogo, com o placar da hora em que fechou. */
+function closedEarly(hit: EarlyHit, f: Fixture, info: Omit<AutoCheck, 'state'>, withKickoff: { tipKickoff?: string }, now: Date, hitAt: string): CheckUpdate {
+  const { result } = hit;
+  const score = `${hit.score.ft[0]} x ${hit.score.ft[1]}` + (f.clock ? ` (fechada ao vivo, ${f.clock})` : ' (fechada ao vivo)');
+  return {
+    ...withKickoff,
+    status: result.status, realizedProfit: result.realizedProfit, outcomeScenario: null, bankrollTracked: false, houseReturns: null,
+    autoCheck: { ...info, state: 'settled', nextCheckAt: null, score, legs: result.legs, settledAt: now.toISOString(), hitAt },
+  };
+}
+
+/**
+ * Painel ao vivo (app aberto): a aposta já bateu com o jogo que ele está mostrando.
+ * `since`: quando o painel viu batida pela primeira vez; fecha depois de EARLY_CONFIRM. null quando não fecha agora.
+ */
+export function liveClose(bet: Bet, f: Fixture, swapped: boolean, now: Date, since: number): CheckUpdate | null {
+  if (bet.status !== 'pending' || f.provider !== 'espn' || now.getTime() - since < EARLY_CONFIRM) return null;
+  const hit = earlySettlement(bet, f, swapped);
+  if (!hit) return null;
+  const prior = bet.autoCheck && bet.autoCheck.terms === betTerms(bet) ? bet.autoCheck : null;
+  const withKickoff = bet.tipKickoff ? {} : { tipKickoff: brKickoff(new Date(f.kickoff)) };
+  const info: Omit<AutoCheck, 'state'> = { ...(prior ?? {}), terms: betTerms({ ...bet, ...withKickoff }), provider: 'espn', note: null,
+    fixtureId: f.id, kickoff: f.kickoff, swapped, fixture: `${f.home} x ${f.away}${f.competition ? ' · ' + f.competition : ''}`,
+    missed: (prior?.missed ?? []).filter(p => p !== 'espn') };
+  if (!info.missed!.length) info.missed = null;
+  return closedEarly(hit, f, info, withKickoff, now, new Date(since).toISOString());
 }
 
 function finish(bet: Bet, f: Fixture, swapped: boolean, fixtureInfo: Omit<AutoCheck, 'state'>, withKickoff: { tipKickoff?: string }, now: Date): CheckUpdate {

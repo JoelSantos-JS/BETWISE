@@ -104,7 +104,8 @@ test('fetches the lineup only for a finished ESPN game with a player bet', async
   assert.equal(needsPlayers({ ...bet, betType: 'Over 2.5 gols' } as Bet), false);
   let calls = 0;
   const get = async (league: string, event: string) => { calls++; assert.deepEqual([league, event], ['esp.1', '401']); return lineups; };
-  const live = await withLineups(bet, [fixture()], 'espn', get);
+  // Jogo rolando: só busca para aposta que pode fechar antes ("mais de"); "menos de" espera o fim.
+  const live = await withLineups({ ...bet, betType: 'Mbappé menos de 1,5 finalizações' } as Bet, [fixture()], 'espn', get);
   assert.equal(calls, 0);
   assert.equal(live![0].players, undefined);
   const done = await withLineups(bet, [fixture({ status: 'finished', ft: { home: 2, away: 2 } })], 'espn', get);

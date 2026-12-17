@@ -182,7 +182,7 @@ async function checkUser(db: Firestore, uid: string, now: Date, report: CheckRep
         const loaded = await Promise.all(w.days.map(day => feed(day, w.sport, w.sport === 'football' ? w.league ?? null : null)));
         if (loaded.some(x => x === null)) { soon(now.getTime()); continue; }
         const partial = loaded.some(x => x!.partial);
-        const list = await withLineups(w.bet, loaded.flatMap(x => x!.fixtures), 'espn', (league, event) => espnPlayers(league, event, true));
+        const list = await withLineups(w.bet, loaded.flatMap(x => x!.fixtures), 'espn', (league, event, final) => espnPlayers(league, event, final));
         if (!list) { soon(now.getTime()); continue; }
         const decided = updateFor(w, list, partial, now);
         if ('skip' in decided) { if (decided.skip === 'partial') soon(now.getTime()); continue; }

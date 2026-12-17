@@ -9,7 +9,8 @@ import { useToast } from '@/hooks/use-toast';
 import { db } from '@/lib/firebase';
 import type { Bet } from '@/lib/types';
 import { matchFixture, espnLeagueOf, type FeedId, type Fixture } from '@/lib/results/fixtures';
-import { applySerp, betTerms, brDay, espnEventOf, needsPlayers, planCheck, shiftBrDay, withLineups, type Sources, markPush } from '@/lib/results/auto-check';
+import { applySerp, betTerms, brDay, espnEventOf, liveClose, needsPlayers, planCheck, shiftBrDay, withLineups, type CheckUpdate, type Sources, markPush } from '@/lib/results/auto-check';
+import { canSettleEarly, earlySettlement } from '@/lib/results/early';
 import { planRun, slotOf as slot, updateFor } from '@/lib/results/run-plan';
 import { boardPlan, LIVE_AFTER } from '@/lib/results/board';
 import type { Lineups } from '@/lib/results/player-market';
@@ -52,6 +53,9 @@ export function AutoSettleRunner() {
     let liveSettings: ResultsSettings | null = null;
     let lastLive = new Map<string, LiveEntry>();
     let liveBusy = false, liveAgain = false, lastForced = 0;
+    // Aposta que o painel viu batida ao vivo: desde quando (fecha se continuar batida alguns minutos depois).
+    const hitSince = new Map<string, number>();
+    const closing = new Set<string>();
     const lockKey = `betwise:auto-check-lock:${uid}`;
 
     const schedule = (ms: number) => {
@@ -99,6 +103,24 @@ export function AutoSettleRunner() {
     };
 
     // Painel ao vivo: placar e estatística das pendentes com jogo agora. Só lê; não grava nada.
+    // Fecha já a aposta que bateu ao vivo. Confere de novo antes de gravar, como a rodada normal.
+    const closeLive = async (bet: Bet, update: CheckUpdate) => {
+      if (closing.has(bet.id)) return;
+      closing.add(bet.id);
+      try {
+        const ref = doc(db, 'users', uid, 'bets', bet.id);
+        const fresh = await getDoc(ref);
+        const current = fresh.exists() ? asBet(fresh.id, fresh.data()) : null;
+        if (!current || current.status !== 'pending' || betTerms(current) !== betTerms(bet)) return;
+        await setDoc(ref, withoutUndefined(markPush(current.autoCheck, update)), { merge: true });
+        hitSince.delete(bet.id);
+        wakeServer(uid);
+        window.dispatchEvent(new Event(BETS_CHANGED_EVENT));
+      } catch (e) {
+        console.warn('Falha ao fechar a aposta que bateu ao vivo.', bet.id, e);
+      } finally { closing.delete(bet.id); }
+    };
+
     const live = async (): Promise<void> => {
       if (liveBusy) { liveAgain = true; return; }
       window.clearTimeout(liveTimer);
@@ -117,6 +139,8 @@ export function AutoSettleRunner() {
       const previous = lastLive;
       const entries: LiveEntry[] = [];
       let anyLive = false, finished = false, error: string | null = null;
+      // Jogos que vieram da ESPN nesta passada (não o último que ficou guardado).
+      const freshIds = new Set<string>();
       const notice = !settings ? null : !settings.enabled
         ? 'A conferência automática está desligada: o placar e o fechamento sozinho só rodam com ela ligada em Configurações.'
         : !settings.espn ? 'A ESPN está desligada em Configurações: sem placar ao vivo.' : null;
@@ -165,6 +189,7 @@ export function AutoSettleRunner() {
             const lu = await lineups.get(k)!;
             fixture = { ...fixture, players: lu ?? previous.get(x.bet.id)?.fixture?.players ?? null };
           }
+          if (fixture) freshIds.add(x.bet.id);
           if (fixture?.status === 'live') anyLive = true;
           if (fixture?.status === 'finished') finished = true;
           entries.push({ bet: x.bet, fixture: fixture ?? previous.get(x.bet.id)?.fixture ?? null, swapped: m?.swapped ?? false, kickoff: fixture?.kickoff ?? x.kickoff });
@@ -173,6 +198,24 @@ export function AutoSettleRunner() {
         entries.push(...board.map(x => ({ bet: x.bet, fixture: null, swapped: false, kickoff: x.kickoff })));
       }
       lastLive = new Map(entries.map(e => [e.bet.id, e]));
+      // "Mais de" que já passou da linha (ou corrida aos N já ganha): fecha sem esperar o fim do jogo.
+      const seenNow = new Set<string>();
+      if (settings?.enabled) {
+        for (const e of entries) {
+          const f = e.fixture;
+          if (!f || !freshIds.has(e.bet.id) || f.status !== 'live' || f.provider !== 'espn' || !canSettleEarly(e.bet) || !earlySettlement(e.bet, f, e.swapped)) continue;
+          const c = e.bet.autoCheck;
+          const stored = c?.hitAt && c.fixtureId === f.id ? Date.parse(c.hitAt) : NaN;
+          const since = Math.min(hitSince.get(e.bet.id) ?? now, Number.isFinite(stored) ? stored : Infinity);
+          hitSince.set(e.bet.id, since);
+          seenNow.add(e.bet.id);
+          const update = liveClose(e.bet, f, e.swapped, new Date(), since);
+          if (update) void closeLive(e.bet, update);
+        }
+      }
+      // Deixou de estar batida (gol anulado) ou saiu do painel: começa a contar de novo. ESPN sem resposta agora não zera.
+      const onBoard = new Set(entries.map(e => e.bet.id));
+      for (const id of [...hitSince.keys()]) if (!seenNow.has(id) && (freshIds.has(id) || !onBoard.has(id))) hitSince.delete(id);
       publishLive({ entries, checkedAt: Date.now(), error: error ?? runError, skipped: plan.skipped, notice, ready: true });
       // Terminou algum jogo: confere já, em vez de esperar o próximo horário.
       if (finished && Date.now() - lastForced > 5 * MIN) { lastForced = Date.now(); schedule(0); }
@@ -226,7 +269,7 @@ export function AutoSettleRunner() {
           const { bet, days: needed } = w;
           if (!alive || needed.some(d => !loaded.has(slot(w, d)))) continue;
           try {
-          const list = await withLineups(bet, needed.flatMap(d => loaded.get(slot(w, d))!), w.provider, (league, event) => lineupsOf(league, event, true));
+          const list = await withLineups(bet, needed.flatMap(d => loaded.get(slot(w, d))!), w.provider, (league, event, final) => lineupsOf(league, event, final));
           if (!list) { sleep = Math.min(sleep, 2 * MIN); continue; }
           // Nova busca que não achou: deixa como estava. Liga que não respondeu agora: tenta de novo em 2 min.
           const decided = updateFor(w, list, needed.some(d => partialOf(w.provider, d, w.league, w.sport)), new Date());
