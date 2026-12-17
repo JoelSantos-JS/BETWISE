@@ -282,7 +282,7 @@ export function parseMarket(raw: string, event: string): ParsedMarket | null {
   return null;
 }
 
-const STAT_FILLER = new Set(['total', 'totais', 'de', 'do', 'da', 'dos', 'das', 'no', 'na', 'nos', 'nas', 'o', 'a', 'os', 'as', 'em', 'e',
+const STAT_FILLER = new Set(['total', 'totais', 'de', 'do', 'da', 'dos', 'das', 'no', 'na', 'nos', 'nas', 'o', 'a', 'ao', 'aos', 'os', 'as', 'em', 'e',
   'jogo', 'partida', 'match', 'game', 'the', 'of', 'in', 'para', 'mais', 'menos', 'over', 'under', 'acima', 'abaixo', 'asiatico', 'asiaticos',
   'asian', 'linha', 'line', 'time', 'equipe', 'mandante', 'visitante', 'casa', 'fora', 'home', 'away', 'gol', 'alvo', 'target', 'on', 'goal',
   'certos', 'total', 'tot', 'ou']);

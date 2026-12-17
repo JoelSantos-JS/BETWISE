@@ -11,6 +11,7 @@
 
 import { ai } from '@/ai/genkit';
 import { z } from 'genkit';
+import { withMarketName } from '@/lib/bets/market-text';
 
 const SPORT_OPTIONS = [
   'Futebol',
@@ -30,7 +31,14 @@ const ExtractedSubBetSchema = z.object({
     .string()
     .nullable()
     .describe('Nome da casa/exchange desta perna, exatamente como informado na lista fornecida.'),
-  betType: z.string().nullable().describe('Mercado/seleção apostada (ex: "Empate", "+2.5").'),
+  market: z
+    .string()
+    .nullable()
+    .describe('Nome do mercado desta perna como aparece no comprovante (ex: "Total de Cartões", "Escanteios", "Total de Gols").'),
+  betType: z
+    .string()
+    .nullable()
+    .describe('Mercado e seleção juntos, sem perder o tipo (ex: "Total de cartões - Mais de 3,5", "Resultado final - Empate").'),
   odds: z.number().nullable().describe('Odds decimal desta perna (ex: 3.40).'),
   stake: z.number().nullable().describe('Valor apostado em R$ nesta perna.'),
   isFreebet: z
@@ -127,10 +135,14 @@ const ExtractBetFromImageOutputSchema = z.object({
       `Esporte normalizado, deve ser um destes: ${SPORT_OPTIONS.join(', ')}. Use "Outro" se não encaixar.`
     ),
   event: z.string().nullable().describe('Nome do evento/jogo (ex: "MIRASSOL X BOTAFOGO").'),
+  market: z
+    .string()
+    .nullable()
+    .describe('Apenas para aposta simples: nome do mercado como aparece no comprovante (ex: "Total de Cartões", "Escanteios", "Total de Gols", "Resultado Final").'),
   betType: z
     .string()
     .nullable()
-    .describe('Apenas para aposta simples: mercado/seleção apostado (ex: "Vitória Time A").'),
+    .describe('Apenas para aposta simples: mercado e seleção juntos, sem perder o tipo (ex: "Total de cartões - Mais de 3,5", "Resultado final - Time A").'),
   bookmaker: z
     .string()
     .nullable()
@@ -208,7 +220,12 @@ export const extractBetFromImageFlow = ai.defineFlow(
           `10. Se houver cashback visível, informe valor e modo ("fixed" para R$, "percent" para %).\n` +
           `11. ID do bilhete: copie o ID/código da aposta (ex: "ID da aposta", "Código", "Bilhete", "Ref.") exatamente como aparece, letra por letra. ` +
           `Não confunda com valor, odd, data, hora ou CPF. Se não houver ID visível, use null.\n` +
-          `12. Nunca repita: cada perna aparece UMA vez em subBets. Se a mesma aposta (mesmo ID, ou mesma casa, mercado, odd e valor) aparecer duplicada na imagem, liste uma vez só.\n\n` +
+          `12. Nunca repita: cada perna aparece UMA vez em subBets. Se a mesma aposta (mesmo ID, ou mesma casa, mercado, odd e valor) aparecer duplicada na imagem, liste uma vez só.\n` +
+          `13. Mercado: em "market" copie o nome do mercado como aparece no comprovante (ex: "Total de Cartões", "Escanteios", "Total de Gols", ` +
+          `"Chutes ao Gol", "Resultado Final", "Ambas Marcam"), com o tempo (1º tempo) e o time ou jogador quando fizerem parte dele. ` +
+          `Em "betType" escreva o mercado junto com a seleção: "Total de cartões - Mais de 3,5", "Escanteios - Mais de 9,5", ` +
+          `"Total de gols - Mais de 2,5", "Resultado final - Atalanta". Nunca escreva só a linha ("Mais de 3,5"): ` +
+          `sem o nome do mercado não dá para saber se é de gols, cartões, escanteios ou chutes. Só escreva "gols" se o comprovante disser gols.\n\n` +
           `Responda SOMENTE com o JSON preenchido de acordo com o schema.`,
       },
       {
@@ -243,6 +260,11 @@ export const extractBetFromImageFlow = ai.defineFlow(
 
     const { output } = await withRateLimitRetry(() => ai.generate(generateOpts));
     if (!output) throw new Error('No output from model');
-    return output;
+    // Se o modelo devolveu só a linha ("Mais de 3,5"), junta o nome do mercado que ele leu.
+    return {
+      ...output,
+      betType: withMarketName(output.betType, output.market),
+      subBets: (output.subBets ?? []).map((sb) => ({ ...sb, betType: withMarketName(sb.betType, sb.market) })),
+    };
   }
 );
