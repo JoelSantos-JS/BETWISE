@@ -6,10 +6,10 @@ jobs:
   uma:
     runs-on: ubuntu-latest
     steps:
-      - run: |
-          echo dump-skip
-      - uses: actions/checkout@v4
-        with: { ref: diag/servidor }
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: npm ci --ignore-scripts --no-audit --no-fund && npx tsx scripts/diag/qualify.ts
+      - env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          for D in 2026-12-16 2026-12-15; do
+            echo "== dia $D"
+            curl -sS --max-time 280 -H "Authorization: Bearer $CRON_SECRET" "https://betwise-pearl.vercel.app/api/cron/resultados?dia=$D" | jq -c '.[]? | {i, tipo, esporte, status, prop, horario, robo, roboFechou, mercado, porque, simulado}' || true
+          done
