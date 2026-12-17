@@ -228,6 +228,9 @@ export function settleFromScore(bet: Bet, score: BetScore): Settlement {
       return { ok: false, reason: quarter ? 'O quarto terminou empatado: confira a regra da casa para o vencedor.' : 'O jogo terminou empatado: confira a regra da casa para o vencedor.' };
     if (parsed.lay !== Boolean(leg.lay)) return { ok: false, reason: `O mercado "${leg.betType}" fala em Lay, mas a perna não está configurada como Lay.` };
     const mk = parsed.market;
+    // Futebol: linha alta sem a palavra gol não é total de gols (ex.: "mais de 13,5" de chutes com a palavra fora do que o robô conhece).
+    if (kind === 'football' && mk.kind === 'total' && mk.line > (mk.team ? 4.5 : 7.5) && !/\bgo(l|ls|al|als)\b/.test(plain(leg.betType ?? '')))
+      return { ok: false, reason: `Linha de ${mk.line} sem dizer o mercado: não parece de gols. Confira se é de chutes, escanteios ou outro.` };
     if ((mk.kind === 'stat' || mk.kind === 'statAh') && mk.period === 'ft') {
       const what = STAT_LABEL[mk.stat].many;
       const missing = mk.kind === 'stat' ? !score.stats || statCount(mk, score.stats) === null

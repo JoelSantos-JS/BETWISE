@@ -58,7 +58,7 @@ export function splitEvent(event: string): [string, string] | null {
 }
 
 const STAT_WORDS = /escanteio|\bcantos?\b|corner|cart(ao|oes)|\bcards?\b|booking|chute|finaliza|remate|\bshots?\b|falta|\bfouls?\b/;
-const UNSUPPORTED = /impediment|posse|jogador|artilheiro|anytime|marcar a qualquer|primeiro a marcar|ultimo a marcar|first goalscorer|player|assist|defesa|tiro de meta|lateral|penalt|expuls|minuto|intervalo\/final|ht\/ft|intervalo-final|metodo|qualifica|classifica|campeao|vencedor da (liga|copa|competicao)|to qualify|odd(s)? par|impar|\brange\b|faixa|multipl|combinad|criar aposta|bet builder|rebote|rebound|triplo|tres pontos|3 pontos|corrida|race to|double double|duplo duplo/;
+const UNSUPPORTED = /impediment|posse|tentativa|desarme|\bpasses?\b|\btiros?\b|jogador|artilheiro|anytime|marcar a qualquer|primeiro a marcar|ultimo a marcar|first goalscorer|player|assist|defesa|tiro de meta|lateral|penalt|expuls|minuto|intervalo\/final|ht\/ft|intervalo-final|metodo|qualifica|classifica|campeao|vencedor da (liga|copa|competicao)|to qualify|odd(s)? par|impar|\brange\b|faixa|multipl|combinad|criar aposta|bet builder|rebote|rebound|triplo|tres pontos|3 pontos|corrida|race to|double double|duplo duplo/;
 
 const QUARTER = /(?:^|\b)(?:([1-4])(?:º|o|st|nd|rd|th)? ?(?:quarto|quarter|q)|q([1-4])|(primeiro|segundo|terceiro|quarto) quarto)(?=\b|$)/;
 const ORDINAL: Record<string, string> = { primeiro: '1', segundo: '2', terceiro: '3', quarto: '4' };

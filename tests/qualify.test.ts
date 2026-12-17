@@ -118,3 +118,13 @@ test('vitória no tempo normal só conta como classificação em copa de jogo ú
   const late = applyFixtures({ ...b, autoCheck: wait.autoCheck } as Bet, [f], new Date('2026-12-19T23:00:00Z'), 'espn');
   assert.equal(late.autoCheck.state, 'manual');
 });
+
+test('futebol: linha alta sem a palavra gol não fecha como total de gols', () => {
+  const s = { ft: [1, 1] as [number, number], ht: [0, 1] as [number, number] };
+  const b = (betType: string) => ({ id: 'x', userId: 'u', type: 'single', sport: 'Futebol', event: 'Bologna x Palermo', betType, stake: 10, odds: 2, status: 'pending', date: new Date() }) as Bet;
+  assert.equal(settleFromScore(b('Mais de 13.5'), s).ok, false);
+  assert.equal(settleFromScore(b('Bologna mais de 5.5'), s).ok, false);
+  assert.equal((settleFromScore(b('Menos de 3.5 gols'), s) as any).status, 'won');
+  assert.equal((settleFromScore(b('Mais de 1.5'), s) as any).status, 'won');
+  assert.equal(parseMarket('Mais de 13.5 tentativas', 'Bologna x Palermo'), null);
+});
