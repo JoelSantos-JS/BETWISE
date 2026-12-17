@@ -34,6 +34,14 @@ export async function dayDiag(db: Firestore, day: string, now: Date, full = fals
         mercado: (stored.type === 'single' ? [stored.betType ?? ''] : (stored.subBets ?? []).map(l => l.betType ?? '')).map(t => parseMarket(t, stored.event ?? '')?.market.kind ?? 'nao_lido').join('+') };
       row.porque = (stored.type === 'single' ? [stored.betType ?? ''] : (stored.subBets ?? []).map(l => l.betType ?? ''))
         .map(t => parseMarket(t, stored.event ?? '') ? '-' : playerMarketMiss(t, stored.event ?? '')).join('+');
+      // Mercado lido, só em códigos (lado, linha, período), sem nomes.
+      row.lido = (stored.type === 'single' ? [stored.betType ?? ''] : (stored.subBets ?? []).map(l => l.betType ?? '')).map(t => {
+        const p = parseMarket(t, stored.event ?? '');
+        if (!p) return '-';
+        const m = p.market as Record<string, unknown>;
+        if (m.kind === 'player') return 'player';
+        return [m.kind, m.dir ?? m.pick ?? m.side ?? '', m.line ?? '', m.team ?? '', m.stat ?? '', m.period ?? '', p.lay ? 'lay' : ''].map(v => typeof v === 'string' && !/^[a-z0-9_.]{0,12}$/.test(v) ? '?' : String(v)).join(':');
+      }).join('+');
       if (full) { row.evento = stored.event; row.mercados = stored.type === 'single' ? [stored.betType] : (stored.subBets ?? []).map(l => l.betType); }
       if (stored.prop) {
         // Prop: o que o robô diria agora com o box score do ESPN (resultado e valor, sem nome de jogador).
