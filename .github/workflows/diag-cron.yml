@@ -9,7 +9,7 @@ jobs:
       - env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          for D in 2026-12-16 2026-12-15; do
+          for D in 2026-12-16; do
             echo "== dia $D"
-            curl -sS --max-time 280 -H "Authorization: Bearer $CRON_SECRET" "https://betwise-pearl.vercel.app/api/cron/resultados?dia=$D" | jq -c '.[]? | {i, tipo, esporte, status, prop, horario, robo, roboFechou, mercado, porque, simulado}' || true
+            curl -sS --max-time 280 -H "Authorization: Bearer $CRON_SECRET" "https://betwise-pearl.vercel.app/api/cron/resultados?dia=$D" | jq -c '.[]? | select(.prop == false) | {i, status, lido, simulado}' || true
           done
