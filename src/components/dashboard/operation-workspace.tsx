@@ -18,6 +18,8 @@ import { cachedAllRows, markAllRowsDirty, readAllRows } from '@/lib/all-rows-cac
 import { availableBalance, bankrollMovements, cashLegs } from '@/lib/bankroll';
 import { winningLegReturn, recordedLayAmounts, needsLayConfirmation } from '@/lib/recorded-lay';
 import type { Bet, Bookmaker, FreeSpin } from '@/lib/types';
+import { EventWithBadges, PlayerPickBadge } from '@/components/bets/fickle-badge';
+import { fickleMarks, type FickleMarks } from '@/lib/bets/fickle';
 import { QuickResolveDialog } from '@/components/bets/quick-resolve-dialog';
 import { manualResolution, type ResolveUpdate } from '@/lib/bet-resolution';
 import { autoCheckText } from '@/lib/results/auto-check';
@@ -45,6 +47,8 @@ export function OperationWorkspace() {
   const [mode,setMode]=useState<'month'|'week'>('month');
   const [data,setData]=useState<Dataset|null>(null), [monthData,setMonthData]=useState<MonthData|null>(null), [error,setError]=useState<{key:string; text:string}|null>(null), [round,setRound]=useState(0);
   const [feedback,setFeedback]=useState(''), [busy,setBusy]=useState(false);
+  // Jogadores e times que ele pega sempre e que dão pouco green (selo "não dá nem água").
+  const [marks,setMarks]=useState<FickleMarks|null>(null);
   const [resolving,setResolving]=useState<Bet|null>(null), [editing,setEditing]=useState<string|null>(null);
   const [housesOpen,setHousesOpen]=useState(false), [balances,setBalances]=useState<Balance|null>(null), [houseError,setHouseError]=useState<string|null>(null);
   const key=uid+'@'+day, current=data?.key===key?data:null, monthKey=uid+'@'+month, monthNow=monthData?.key===monthKey?monthData:null;
@@ -79,6 +83,7 @@ export function OperationWorkspace() {
       all<Bet>('bets'),all<FreeSpin>('freeSpins'),
       getDocs(query(collection(db,'users',uid,'operationEntries'),where('day','>=',dayKey(window.start)),where('day','<',dayKey(window.end)))),
     ]).then(([bets,spins,snapshot])=>{
+      if(active)setMarks(fickleMarks(bets));
       if(active)setMonthData({key:monthKey,bets:bets.filter(b=>inMonth(b.date)),spins:spins.filter(x=>inMonth(x.date)),entries:snapshot.docs.map(item=>({...item.data(),id:item.id}) as OperationEntry)});
     }).catch(()=>{if(active)setMonthData({key:monthKey,bets:[],spins:[],entries:[]});});
     return ()=>{active=false;};
@@ -201,7 +206,7 @@ export function OperationWorkspace() {
     <p className="capitalize text-sm text-muted-foreground" aria-live="polite">{format(date,"EEEE, d 'de' MMMM",{locale:ptBR})}</p>
     <div role="status" aria-live="polite" className={feedback?'rounded-xl border border-primary/30 p-2 text-sm':'sr-only'}>{feedback}</div>
     {day===today&&<LiveBoard/>}
-    <PropsPanel uid={uid} day={day} today={today}/>
+    <PropsPanel uid={uid} day={day} today={today} marks={marks}/>
     {error?.key===key?<div role="alert" className={style.panel}>{error.text} <Button variant="outline" onClick={()=>setRound(x=>x+1)}>Tentar de novo</Button></div>:!current?<p role="status" className={style.muted}>Carregando o período…</p>:null}
     {current&&<>
     <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
@@ -240,7 +245,7 @@ export function OperationWorkspace() {
       {bets.filter(b=>b.type!=='single').map(b=>{
         const net=betNet(b), cover=confirmedCover(b), possible=coverCandidate(b);
         return <article key={b.id} className="mt-3 rounded-xl border border-border bg-background/50 p-3">
-          <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-semibold">{b.event}</h3><p className={style.muted}>{b.type==='pa_surebet'?'P.A. Surebet':'Surebet'} · {statuses[b.status]}</p></div>
+          <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-semibold"><EventWithBadges event={b.event} marks={marks}/></h3><p className={style.muted}>{b.type==='pa_surebet'?'P.A. Surebet':'Surebet'} · {statuses[b.status]}</p></div>
           <div className="flex flex-col items-end gap-1 text-right text-sm font-semibold">{b.status==='pending'?cover?<span className={tone(cover.net)}>Confirmado: {signed(cover.net)}{cover.pct!=null&&' · '+num.format(cover.pct)+'%'}</span>:<span className="text-amber-200">Cobertura a conferir</span>:net===null?<span className="text-amber-200">Resultado a conferir</span>:<span className={tone(net)}>Realizado: {signed(net)}</span>}{resolveButton(b)}</div></div>
           {autoLine(b)}
           {!!b.subBets?.length&&<ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{b.subBets.map((leg,i)=>{
@@ -266,7 +271,7 @@ export function OperationWorkspace() {
       {!bets.some(b=>b.type==='single')?<p className={'mt-2 '+style.muted}>Nenhuma tip neste dia.</p>:<div className="mt-3 overflow-x-auto"><table className="w-full min-w-[610px] border-collapse text-left text-sm"><thead><tr className="text-muted-foreground">{['Jogo','Mercado / odd','Casa','Stake / resultado','Status / horário'].map(x=><th key={x} scope="col" className="px-2 py-1 font-medium">{x}</th>)}</tr></thead><tbody>{bets.filter(b=>b.type==='single').map(b=>{
         const n=betNet(b), pot=Number(b.odds)>1?moneyCents(Number(b.stake??0)*(Number(b.odds)-1)):null;
         return <tr key={b.id} className="border-t border-border align-top">
-          <td className="p-2 font-medium">{b.event}{autoLine(b)}</td><td className="p-2">{b.betType??'—'}{b.odds!=null&&<div className={style.muted}>Odd {num.format(b.odds)}</div>}</td><td className="p-2">{b.bookmaker??'—'}</td><td className="p-2 tabular-nums">{brl(moneyCents(b.stake))}<div className={b.status==='pending'||n==null?'text-muted-foreground':tone(n)}>{b.status==='pending'?(pot==null?'—':'pot. '+signed(pot)):b.status==='void'?'Devolvida':n==null?'A conferir':signed(n)}</div></td>
+          <td className="p-2 font-medium"><EventWithBadges event={b.event} marks={marks}/>{autoLine(b)}</td><td className="p-2">{b.betType??'—'}<PlayerPickBadge bet={b} marks={marks}/>{b.odds!=null&&<div className={style.muted}>Odd {num.format(b.odds)}</div>}</td><td className="p-2">{b.bookmaker??'—'}</td><td className="p-2 tabular-nums">{brl(moneyCents(b.stake))}<div className={b.status==='pending'||n==null?'text-muted-foreground':tone(n)}>{b.status==='pending'?(pot==null?'—':'pot. '+signed(pot)):b.status==='void'?'Devolvida':n==null?'A conferir':signed(n)}</div></td>
           <td className="p-2"><span className="flex flex-wrap items-center gap-2"><span>{statuses[b.status]}</span>{resolveButton(b)}</span>{liveByTime(b,now)&&<span className="ml-2 whitespace-nowrap font-semibold text-rose-300 motion-safe:animate-pulse">● LIVE</span>}
           {b.status==='pending'&&<form key={b.tipKickoff??'none'} className="mt-1 flex items-center gap-1" onSubmit={ev=>{ev.preventDefault();const value=String(new FormData(ev.currentTarget).get('kickoff')??'');if(value&&(!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(value)||!localDate(value.slice(0,10)))){setFeedback('Informe uma data e hora válidas.');return;}void update(b,{tipKickoff:value||null});}}>
             <input aria-label={'Horário de Brasília para '+b.event} className={style.input} name="kickoff" type="datetime-local" defaultValue={b.tipKickoff??''}/><Button size="sm" variant="outline" disabled={busy}>Salvar</Button>
@@ -277,7 +282,7 @@ export function OperationWorkspace() {
     {open.length>0&&<section aria-labelledby="op-open" className={style.panel}>
       <h2 id="op-open" className="text-lg font-semibold">Em aberto de outros dias</h2>
       <p className={style.muted}>Pendentes dos últimos {OPEN_DAYS} dias.</p>
-      <ul className="mt-2">{open.map(b=><li key={b.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border py-2"><span className="mr-auto"><span className="font-medium">{b.event}</span><span className={'block '+style.muted}>{format(b.date,"dd/MM")} · {b.betType??(b.type==='single'?'Simples':'Surebet')} · {brl(moneyCents(b.stake))}</span>{autoLine(b)}</span>{liveByTime(b,now)&&<span className="whitespace-nowrap font-semibold text-rose-300 motion-safe:animate-pulse">● LIVE</span>}{resolveButton(b)}</li>)}</ul>
+      <ul className="mt-2">{open.map(b=><li key={b.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border py-2"><span className="mr-auto"><span className="font-medium"><EventWithBadges event={b.event} marks={marks}/></span><span className={'block '+style.muted}>{format(b.date,"dd/MM")} · {b.betType??(b.type==='single'?'Simples':'Surebet')}<PlayerPickBadge bet={b} marks={marks}/> · {brl(moneyCents(b.stake))}</span>{autoLine(b)}</span>{liveByTime(b,now)&&<span className="whitespace-nowrap font-semibold text-rose-300 motion-safe:animate-pulse">● LIVE</span>}{resolveButton(b)}</li>)}</ul>
     </section>}
     <section aria-labelledby="op-ajustes" className={style.panel}>
       <h2 id="op-ajustes" className="text-lg font-semibold">Cashouts e ajustes avulsos</h2>

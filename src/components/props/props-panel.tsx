@@ -14,6 +14,7 @@ import { lineDecided, PROP_MARKETS, propText, settleProp, type BoxScore, type Pl
 import { propBetUpdate, trackerForBet } from '@/lib/props/settle-bet';
 import { parsePropText, propCandidate, shouldRetryLink } from '@/lib/props/parse';
 import type { Bet } from '@/lib/types';
+import type { FickleMarks } from '@/lib/bets/fickle';
 import { PushCard } from '@/components/pwa/push-card';
 import { linkBet, loadBox } from './data';
 import { PropCard, type PropRow } from './prop-card';
@@ -28,7 +29,7 @@ const PICKS: PropMarket[] = ['points', 'rebounds', 'assists', 'threes', 'pr', 'p
 const eventName = (p: PlayerProp) => p.home ? `${p.teamName} x ${p.opponentName}` : `${p.opponentName} x ${p.teamName}`;
 
 /** Props de jogador da NBA na Operação: cadastro com leitura, progresso ao vivo e conferência pelo box score. */
-export function PropsPanel({ uid, day, today }: { uid: string; day: string; today: string }) {
+export function PropsPanel({ uid, day, today, marks = null }: { uid: string; day: string; today: string; marks?: FickleMarks | null }) {
   const { bookmakers } = useBets();
   const [rows, setRows] = useState<PropRow[] | null>(null), [error, setError] = useState('');
   const [adding, setAdding] = useState(false), [busy, setBusy] = useState(false), [feedback, setFeedback] = useState('');
@@ -233,7 +234,7 @@ export function PropsPanel({ uid, day, today }: { uid: string; day: string; toda
       {error ? <p role="alert" className="mt-3 text-sm text-rose-300">{error}</p>
         : !rows ? <p role="status" className="mt-3 text-sm text-muted-foreground">Carregando os props…</p>
         : !shown.length ? <p className="mt-3 text-sm text-muted-foreground">Nenhum prop {day === today ? 'aberto ou de hoje' : 'neste dia'}.</p>
-        : <>{shown.length > 1 && <PropsStrip rows={shown} boxes={boxes} />}<div className="mt-4 grid gap-3 lg:grid-cols-2">{shown.map(r => <PropCard key={r.id} row={r} box={boxes[r.eventId] ?? null} now={now} busy={busy} onRemove={remove} onEdit={edit} />)}</div></>}
+        : <>{shown.length > 1 && <PropsStrip rows={shown} boxes={boxes} />}<div className="mt-4 grid gap-3 lg:grid-cols-2">{shown.map(r => <PropCard key={r.id} row={r} box={boxes[r.eventId] ?? null} now={now} busy={busy} onRemove={remove} onEdit={edit} marks={marks} />)}</div></>}
       {day === today && unlinked.length > 0 && (
         <details className="mt-4 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 text-sm">
           <summary className="cursor-pointer font-semibold text-amber-200">{unlinked.length === 1 ? '1 aposta de jogador pendente ficou fora do painel' : `${unlinked.length} apostas de jogador pendentes ficaram fora do painel`}</summary>
