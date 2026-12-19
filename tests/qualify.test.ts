@@ -128,3 +128,12 @@ test('futebol: linha alta sem a palavra gol não fecha como total de gols', () =
   assert.equal((settleFromScore(b('Mais de 1.5'), s) as any).status, 'won');
   assert.equal(parseMarket('Mais de 13.5 tentativas', 'Bologna x Palermo'), null);
 });
+
+test('futebol: chutes do jogo com linha de jogador vão para conferência', () => {
+  const s = { ft: [2, 0] as [number, number], ht: [1, 0] as [number, number], stats: { team1: { shots: 14, shotsOnTarget: 6 }, team2: { shots: 9, shotsOnTarget: 2 } } } as any;
+  const b = (betType: string) => ({ id: 'x', userId: 'u', type: 'single', sport: 'Futebol', event: 'Bayern Munich x RB Leipzig', betType, stake: 10, odds: 2, status: 'pending', date: new Date() }) as Bet;
+  assert.equal(settleFromScore(b('Finalizações - Mais de 2.5'), s).ok, false);
+  assert.equal(settleFromScore(b('Chutes ao gol - Mais de 2,5'), s).ok, false);
+  assert.equal((settleFromScore(b('Total de chutes - Mais de 21.5'), s) as any).status, 'won');
+  assert.equal((settleFromScore(b('Chutes ao gol - Mais de 7.5'), s) as any).status, 'won');
+});

@@ -231,6 +231,9 @@ export function settleFromScore(bet: Bet, score: BetScore): Settlement {
     // Futebol: linha alta sem a palavra gol não é total de gols (ex.: "mais de 13,5" de chutes com a palavra fora do que o robô conhece).
     if (kind === 'football' && mk.kind === 'total' && mk.line > (mk.team ? 4.5 : 7.5) && !/\bgo(l|ls|al|als)\b/.test(plain(leg.betType ?? '')))
       return { ok: false, reason: `Linha de ${mk.line} sem dizer o mercado: não parece de gols. Confira se é de chutes, escanteios ou outro.` };
+    // Futebol: chutes do jogo inteiro com linha de jogador ("mais de 2,5 chutes" sem nome): falta o jogador ou o time.
+    if (kind === 'football' && mk.kind === 'stat' && !mk.team && ((mk.stat === 'shots' && mk.line < 6) || (mk.stat === 'shotsOnTarget' && mk.line < 3)))
+      return { ok: false, reason: `Linha de ${mk.line} ${STAT_LABEL[mk.stat].many} no jogo todo é linha de jogador ou de time: falta o nome na aposta.` };
     if ((mk.kind === 'stat' || mk.kind === 'statAh') && mk.period === 'ft') {
       const what = STAT_LABEL[mk.stat].many;
       const missing = mk.kind === 'stat' ? !score.stats || statCount(mk, score.stats) === null
