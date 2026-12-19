@@ -9,7 +9,9 @@ jobs:
       - env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          for D in 20261217 20261218; do
-            echo "== copa $D"
-            curl -sS "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.league_cup/scoreboard?dates=$D" | jq -c '.events[]? | {date, n: [.competitions[0].competitors[] | {h: .homeAway, d: .team.displayName, s: .team.shortDisplayName, a: .team.abbreviation, l: (.team.displayName|length)}], st: .status.type.name}' || true
+          for D in 2026-12-18; do
+            echo "== dia $D"
+            curl -sS --max-time 280 -H "Authorization: Bearer $CRON_SECRET" "https://betwise-pearl.vercel.app/api/cron/resultados?dia=$D" | jq -c '.[]? | {i, esporte, status, robo, roboFechou, horario, lido, simulado}' || true
           done
+          echo "== all 20h"
+          curl -sS "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=20261217&limit=300" | jq -c '.events[]? | select(.date >= "2026-12-17T19:00Z" and .date <= "2026-12-17T21:00Z") | {date, l: .season.slug, t: [.competitions[0].competitors[] | {d: .team.displayName, n: (.team.displayName|length), s: .score}]}' || true
