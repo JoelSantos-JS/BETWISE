@@ -39,6 +39,7 @@ import { recordedLayAmounts, hasRecordedLay, needsLayConfirmation } from "@/lib/
 import { calculateSurebet } from "@/lib/surebet-calculator";
 import { dropRepeatedLegs, ticketKeysOf } from "@/lib/bets/ticket";
 import { findTicketDuplicate, type TicketDuplicate } from "@/lib/bets/ticket-duplicates";
+import { BetEvaluation } from "./bet-evaluation";
  
 
 
@@ -940,6 +941,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                                     </FormItem>
                                 )} />
                             </div>
+                            <BetEvaluation uid={user?.uid} fields={{ sport: watch('sport'), event: watch('event'), betType: watch('betType'), odds: watchedOdds, tipKickoff: watch('tipKickoff'), date: watch('date') }} />
                              <FormField control={control} name="bookmaker" render={({ field }) => (
                                 <FormItem>
                                     <FormLabel>Casa de Apostas</FormLabel>

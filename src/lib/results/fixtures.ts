@@ -28,6 +28,8 @@ export type Fixture = {
   /** Placar com a prorrogação (futebol), quando teve. */
   aet?: { home: number; away: number } | null;
   logos?: { home: string | null; away: string | null } | null;
+  /** Id de cada time na ESPN (para buscar os jogos anteriores na avaliação da aposta). */
+  teamIds?: { home: string; away: string } | null;
   /** Placar parcial enquanto o jogo está rolando. */
   live?: { home: number; away: number } | null;
   /** Escalação com números de cada jogador (ESPN), buscada só para apostas de jogador. */
@@ -457,6 +459,7 @@ export function fromEspnEvent(ev: any, sport: SportKind, league: string, leagueN
     live: status === 'live' ? score : null, stats, clock, extraTime, ...(status === 'finished' && quarters ? { quarters } : {}),
     ...(knockout ? { knockout } : {}), ...(status === 'finished' && extraTime && sport === 'football' && score ? { aet: score } : {}),
     logos: { home: typeof home.team.logo === 'string' ? home.team.logo : null, away: typeof away.team.logo === 'string' ? away.team.logo : null },
+    ...(home.team.id && away.team.id ? { teamIds: { home: String(home.team.id), away: String(away.team.id) } } : {}),
   };
 }
 
