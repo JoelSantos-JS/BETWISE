@@ -10,14 +10,14 @@ import { ArrowLeft, Clock, DollarSign, GitCommitHorizontal, Loader2, TrendingDow
 import { cn, formatBRL } from "@/lib/utils";
 import { SettlementWinner } from "./settlement-winner";
 import { hasRecordedLay, needsLayConfirmation } from "@/lib/recorded-lay";
-import { settleBetProfit } from "@/lib/bet-settlement";
+import { settleBetProfit, winnerReturns } from "@/lib/bet-settlement";
 
 type ResolveStatus = "won" | "lost" | "cashed_out" | "void" | "pending";
 
 interface QuickResolveDialogProps {
   bet: Bet | null;
   onOpenChange: (open: boolean) => void;
-  onConfirm: (update: { status: ResolveStatus; realizedProfit: number | null; outcomeScenario: OutcomeScenario | null }) => Promise<void> | void;
+  onConfirm: (update: { status: ResolveStatus; realizedProfit: number | null; outcomeScenario: OutcomeScenario | null; houseReturns?: number[] | null }) => Promise<void> | void;
 }
 
 export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolveDialogProps) {
@@ -58,6 +58,7 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
         status: finalStatus,
         realizedProfit: result,
         outcomeScenario: needsWinner && bet.type === "pa_surebet" ? (winners.length > 1 ? "double_green" : "standard") : null,
+        houseReturns: needsWinner ? winnerReturns(bet, winners) : null,
       });
     } finally {
       setIsSaving(false);

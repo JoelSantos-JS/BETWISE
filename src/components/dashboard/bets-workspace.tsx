@@ -1209,7 +1209,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
     };
 
     // Finalização rápida: atualiza só status/lucro/cenário, sem abrir o formulário inteiro.
-    const handleQuickResolve = async (update: { status: Bet['status']; realizedProfit: number | null; outcomeScenario: Bet['outcomeScenario'] }) => {
+    const handleQuickResolve = async (update: { status: Bet['status']; realizedProfit: number | null; outcomeScenario: Bet['outcomeScenario']; houseReturns?: number[] | null }) => {
         if (!user || !betToResolve) return;
         const correcting = betToResolve.status !== 'pending';
         const partial = sanitizeForFirestore(manualResolution(betToResolve, update));

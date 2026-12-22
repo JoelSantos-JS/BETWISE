@@ -26,6 +26,11 @@ export function settleBetProfit(bet: Terms, status: Bet['status'], winners: read
     return (payout - cashStake) / 100;
 }
 
+/** Quanto voltou em cada casa quando você marca à mão as pernas que pagaram. */
+export function winnerReturns(bet: Terms, winners: readonly number[]) {
+    return recordedLegs(bet).map((leg, i) => winners.includes(i) ? cents(winningLegReturn(leg)) / 100 : 0);
+}
+
 export function sameSettlementTerms(previous: Pick<Bet, 'status'> & Terms, next: Pick<Bet, 'status'> & Terms) {
     if (previous.type !== next.type || previous.status !== next.status) return false;
     const oldLegs = recordedLegs(previous);

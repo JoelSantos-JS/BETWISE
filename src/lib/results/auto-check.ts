@@ -2,7 +2,7 @@ import type { Bet } from '../types';
 import type { LegCheck } from './settle';
 import type { DailyProviderId, FeedId, Fixture, ProviderId } from './fixtures';
 import { betScore, matchFixture } from './fixtures';
-import { settleFromScore, sportKind, type SportKind } from './settle';
+import { hasPaWin, PA_LEAD, settleFromScore, sportKind, type Settlement, type SportKind } from './settle';
 import { parseMarket, splitEvent } from './market';
 import type { Lineups } from './player-market';
 import { canSettleEarly, earlySettlement, EARLY_CONFIRM } from './early';
@@ -227,14 +227,16 @@ export const espnEventOf = (id?: string | null) => {
 };
 
 /**
- * Aposta de jogador com o jogo já encerrado na ESPN (ou rolando, quando ela pode fechar antes):
+ * Aposta de jogador (ou P.A. com 2 gols ou mais de cada lado, que depende da ordem dos gols) com o jogo já encerrado na ESPN (ou rolando, quando ela pode fechar antes):
  * junta a escalação com os números de cada jogador.
  * Devolve a lista como veio quando não precisa; null quando a busca da escalação falhou (tenta de novo depois).
  */
 export async function withLineups(bet: Bet, fixtures: Fixture[], provider: ProviderId,
   get: (league: string, event: string, final: boolean) => Promise<Lineups | null>): Promise<Fixture[] | null> {
-  if (provider !== 'espn' || !needsPlayers(bet)) return fixtures;
+  const players = needsPlayers(bet);
+  if (provider !== 'espn' || !(players || hasPaWin(bet))) return fixtures;
   const m = fixtureFor(bet, fixtures, provider);
+  if (!players && !(m?.fixture.ft && Math.min(m.fixture.ft.home, m.fixture.ft.away) >= PA_LEAD)) return fixtures;
   const id = espnEventOf(m?.fixture.id);
   const final = m?.fixture.status === 'finished';
   if (!m || !id || !(final || (m.fixture.status === 'live' && canSettleEarly(bet)))) return fixtures;
@@ -289,7 +291,7 @@ export function applyFixtures(bet: Bet, fixtures: Fixture[], now: Date, provider
     const hit = early ? earlySettlement(bet, f, match.swapped) : null;
     if (hit) {
       const seen = prior?.hitAt && prior.fixtureId === f.id ? Date.parse(prior.hitAt) : NaN;
-      if (Number.isFinite(seen) && now.getTime() - seen >= EARLY_CONFIRM) return closedEarly(hit, f, info, withKickoff, now, prior!.hitAt!);
+      if (Number.isFinite(seen) && now.getTime() - seen >= EARLY_CONFIRM) return closedEarly(bet, hit, f, info, withKickoff, now, prior!.hitAt!);
       return { ...withKickoff, autoCheck: { ...info, state: 'scheduled', hitAt: Number.isFinite(seen) ? prior!.hitAt! : now.toISOString(),
         nextCheckAt: new Date(now.getTime() + EARLY_CONFIRM).toISOString() } };
     }
@@ -305,15 +307,21 @@ export function applyFixtures(bet: Bet, fixtures: Fixture[], now: Date, provider
   return finish(bet, f, match.swapped, fixtureInfo, withKickoff, now);
 }
 
+/** Resultado gravado na aposta. Na surebet, o retorno fica na casa que bateu (houseReturns); o saldo das casas não muda. */
+function settledFields(bet: Bet, result: Extract<Settlement, { ok: true }>) {
+  return { status: result.status, realizedProfit: result.realizedProfit, bankrollTracked: false, houseReturns: result.returns ?? null,
+    outcomeScenario: bet.type === 'pa_surebet' && result.status === 'won' ? 'standard' as const : null };
+}
+
 type EarlyHit = NonNullable<ReturnType<typeof earlySettlement>>;
 
 /** Aposta que bateu com o jogo rolando: grava o green como no fim do jogo, com o placar da hora em que fechou. */
-function closedEarly(hit: EarlyHit, f: Fixture, info: Omit<AutoCheck, 'state'>, withKickoff: { tipKickoff?: string }, now: Date, hitAt: string): CheckUpdate {
+function closedEarly(bet: Bet, hit: EarlyHit, f: Fixture, info: Omit<AutoCheck, 'state'>, withKickoff: { tipKickoff?: string }, now: Date, hitAt: string): CheckUpdate {
   const { result } = hit;
   const score = `${hit.score.ft[0]} x ${hit.score.ft[1]}` + (f.clock ? ` (fechada ao vivo, ${f.clock})` : ' (fechada ao vivo)');
   return {
     ...withKickoff,
-    status: result.status, realizedProfit: result.realizedProfit, outcomeScenario: null, bankrollTracked: false, houseReturns: null,
+    ...settledFields(bet, result),
     autoCheck: { ...info, state: 'settled', nextCheckAt: null, score, legs: result.legs, settledAt: now.toISOString(), hitAt },
   };
 }
@@ -332,7 +340,7 @@ export function liveClose(bet: Bet, f: Fixture, swapped: boolean, now: Date, sin
     fixtureId: f.id, kickoff: f.kickoff, swapped, fixture: `${f.home} x ${f.away}${f.competition ? ' · ' + f.competition : ''}`,
     missed: (prior?.missed ?? []).filter(p => p !== 'espn') };
   if (!info.missed!.length) info.missed = null;
-  return closedEarly(hit, f, info, withKickoff, now, new Date(since).toISOString());
+  return closedEarly(bet, hit, f, info, withKickoff, now, new Date(since).toISOString());
 }
 
 function finish(bet: Bet, f: Fixture, swapped: boolean, fixtureInfo: Omit<AutoCheck, 'state'>, withKickoff: { tipKickoff?: string }, now: Date): CheckUpdate {
@@ -361,7 +369,7 @@ function finish(bet: Bet, f: Fixture, swapped: boolean, fixtureInfo: Omit<AutoCh
   }
   return {
     ...withKickoff,
-    status: result.status, realizedProfit: result.realizedProfit, outcomeScenario: null, bankrollTracked: false, houseReturns: null,
+    ...settledFields(bet, result),
     autoCheck: { ...fixtureInfo, terms: updatedTerms, state: 'settled', nextCheckAt: null, score: scoreText(score), legs: result.legs, settledAt: now.toISOString() },
   };
 }
@@ -409,7 +417,10 @@ export function autoCheckText(bet: Bet): string | null {
   if (!c || (bet.status === 'pending' && c.terms !== betTerms(bet))) return null;
   const at = (iso?: string | null) => iso ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)) : '';
   switch (c.state) {
-    case 'settled': return `Conferida sozinha: ${c.score ?? ''}${c.fixture ? ' · ' + c.fixture : ''}`;
+    case 'settled': {
+      const hit = bet.type === 'single' ? [] : (c.legs ?? []).filter(l => l.outcome === 'win' || l.outcome === 'half_win').map(l => l.label);
+      return `Conferida sozinha: ${c.score ?? ''}${c.fixture ? ' · ' + c.fixture : ''}${hit.length ? ' · bateu em ' + hit.join(' e ') : ''}`;
+    }
     case 'scheduled': return c.firstLeg && !c.fixtureId ? `Ida: ${c.score ?? ''} · a classificação sai no jogo de volta`
       : `Jogo ${at(c.kickoff)} · confere sozinha a partir de ${at(c.nextCheckAt)}`;
     case 'waiting': return 'Aguardando a conferência automática';

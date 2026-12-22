@@ -1,6 +1,8 @@
 import type { Bet } from './types';
 
-export type ResolveUpdate = { status: Bet['status']; realizedProfit: number | null; outcomeScenario: Bet['outcomeScenario'] | null };
+export type ResolveUpdate = { status: Bet['status']; realizedProfit: number | null; outcomeScenario: Bet['outcomeScenario'] | null;
+  /** Surebet: quanto voltou em cada casa, na ordem das pernas. */
+  houseReturns?: number[] | null };
 
 /**
  * O que gravar quando você finaliza ou corrige o resultado à mão.
@@ -12,7 +14,7 @@ export function manualResolution(bet: Bet, update: ResolveUpdate): Partial<Bet> 
     realizedProfit: update.realizedProfit,
     outcomeScenario: update.outcomeScenario ?? null,
     bankrollTracked: false,
-    houseReturns: null,
+    houseReturns: update.houseReturns ?? null,
   };
   if (bet.autoCheck) {
     partial.autoCheck = update.status === 'pending'

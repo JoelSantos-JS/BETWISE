@@ -177,7 +177,7 @@ export function legReturn(leg: LegTerms, o: Outcome): number | null {
 
 export type LegCheck = { label: string; outcome: OutcomeLabel };
 export type Settlement =
-  | { ok: true; status: Bet['status']; realizedProfit: number | null; legs: LegCheck[] }
+  | { ok: true; status: Bet['status']; realizedProfit: number | null; legs: LegCheck[]; /** Surebet: quanto voltou em cada casa, na ordem das pernas. */ returns?: number[] }
   | { ok: false; reason: string };
 
 export type SportKind = 'football' | 'basketball' | 'american_football' | 'hockey' | 'baseball';
@@ -197,6 +197,30 @@ export function sportKind(sport?: string | null): SportKind | null {
 
 const SPORT_NAME: Record<SportKind, string> = { football: 'futebol', basketball: 'basquete', american_football: 'futebol americano', hockey: 'hóquei', baseball: 'beisebol' };
 
+/** Vantagem que faz a casa pagar antes do fim no futebol. */
+export const PA_LEAD = 2;
+
+/** Perna de vitória de um time no jogo todo: a que o pagamento antecipado cobre. */
+const winPick = (m: Market): TeamRef | null => m.kind === '1x2' && m.period === 'ft' && m.pick !== 'draw' ? m.pick : null;
+
+/** P.A. Surebet sem nenhuma casa marcada: trata as pernas de vitória como P.A., para não esconder um duplo green. */
+const paLeg = (bet: Pick<Bet, 'type' | 'subBets'>, leg: Pick<SubBet, 'hasPa' | 'lay'>, m: Market) => !leg.lay
+  && (Boolean(leg.hasPa) || (bet.type === 'pa_surebet' && !bet.subBets?.some(l => l.hasPa) && winPick(m) !== null));
+
+/** Alguma perna de vitória com P.A.: com 2 gols ou mais de cada lado, só a ordem dos gols diz se ele bateu. */
+export const hasPaWin = (bet: Pick<Bet, 'type' | 'subBets' | 'event' | 'sport'>) => bet.type !== 'single' && sportKind(bet.sport) === 'football'
+  && (bet.subBets ?? []).some(l => { const m = parseMarket(l.betType ?? '', bet.event)?.market; return !!m && winPick(m) !== null && paLeg(bet, l, m); });
+
+/** O time chegou a abrir 2 gols de vantagem nos 90 minutos? null quando não dá para saber. */
+export function ledByPa(pick: TeamRef, score: BetScore): boolean | null {
+  const total = { team1: score.ft[0], team2: score.ft[1] };
+  if (total[pick] < PA_LEAD) return false;
+  const goals = score.timeline?.goals.filter(g => g.period <= 2);
+  if (!goals || SIDES.some(s => goals.filter(g => g.team === s).length !== total[s])) return null;
+  let lead = 0;
+  return goals.some(g => (lead += g.team === pick ? 1 : -1) >= PA_LEAD);
+}
+
 export function settleFromScore(bet: Bet, score: BetScore): Settlement {
   const kind = sportKind(bet.sport);
   const usSport = !!kind && US_SPORTS.includes(kind);
@@ -208,6 +232,8 @@ export function settleFromScore(bet: Bet, score: BetScore): Settlement {
   let paid = 0, staked = 0;
   const checks: LegCheck[] = [];
   const outcomes: Outcome[] = [];
+  const returns: number[] = [];
+  const winners = new Set<string>(); // seleções diferentes que pagaram; a mesma em duas casas conta uma vez
   for (const leg of legs) {
     const parsed = parseMarket(leg.betType ?? '', bet.event);
     if (!parsed) return { ok: false, reason: `Não sei conferir o mercado "${leg.betType || '—'}".` };
@@ -251,8 +277,14 @@ export function settleFromScore(bet: Bet, score: BetScore): Settlement {
       : mk.kind === 'scorerOrder' ? `Não consegui ver na ESPN quem marcou cada gol, ou não achei "${mk.player}" na escalação.`
       : mk.period.startsWith('q') ? 'A fonte não trouxe o placar de cada quarto deste jogo.'
       : 'A fonte não trouxe o placar do 1º tempo.' };
-    // P.A.: a casa pode ter pago antes do fim. Só o placar final não mostra isso.
-    if (leg.hasPa && !leg.lay && o.lose > 0) return { ok: false, reason: 'Perna com P.A. que perdeu no placar final: confira se o pagamento antecipado bateu.' };
+    // P.A.: a casa pode ter pago antes do fim. No futebol, a ordem dos gols diz se o time abriu 2 de vantagem.
+    if (o.lose > 0 && paLeg(bet, leg, mk)) {
+      const draw = kind === 'football' && mk.kind === '1x2' && mk.pick === 'draw'; // não existe P.A. no empate
+      const pick = kind === 'football' ? winPick(mk) : null;
+      const led = draw ? false : pick ? ledByPa(pick, score) : null;
+      if (led) return { ok: false, reason: `Possível duplo green: "${leg.label}" abriu ${PA_LEAD} gols de vantagem e não venceu. Finalize com os valores certos.` };
+      if (led === null) return { ok: false, reason: 'Perna com P.A. que perdeu no placar final: confira se o pagamento antecipado bateu.' };
+    }
     const back = leg.lay ? null : Number(leg.stake);
     const ret = legReturn(leg, o);
     if (ret === null) return { ok: false, reason: 'Confira a odd e o valor das pernas.' };
@@ -261,11 +293,15 @@ export function settleFromScore(bet: Bet, score: BetScore): Settlement {
     // Para a etiqueta de Lay, o lado que vale é o seu: inverte ganho e perda.
     const mine: Outcome = leg.lay ? { win: o.lose, push: o.push, lose: o.win } : o;
     outcomes.push(mine);
+    returns.push(cents(ret) / 100);
+    if (mine.win > 0) winners.add(JSON.stringify([mk, Boolean(leg.lay)]));
     checks.push({ label: leg.label, outcome: outcomeLabel(mine) });
   }
+  if (bet.type !== 'single' && winners.size > 1)
+    return { ok: false, reason: 'Duplo green: mais de uma perna pagou. Finalize com os valores certos.' };
   const profit = (paid - staked) / 100;
   const allPush = outcomes.every(o => o.push === 1);
   const anyWin = outcomes.some(o => o.win > 0);
   const status: Bet['status'] = allPush ? 'void' : anyWin ? 'won' : 'lost';
-  return { ok: true, status, realizedProfit: status === 'void' ? null : profit, legs: checks };
+  return { ok: true, status, realizedProfit: status === 'void' ? null : profit, legs: checks, ...(bet.type === 'single' ? {} : { returns }) };
 }

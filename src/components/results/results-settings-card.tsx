@@ -161,7 +161,7 @@ export function ResultsSettingsCard({ uid }: { uid: string }) {
           <li>Pela ESPN, também totais de escanteios, faltas, chutes, chutes no gol e cartões (jogo ou time, 90 minutos). Com prorrogação ou cartão vermelho, esses ficam para você. 1º tempo e jogador também.</li>
           <li>Basquete (NBA): vencedor, handicap e total de pontos (jogo, time e 1º tempo), com a prorrogação incluída. Quartos e jogador ficam para você.</li>
           <li>Futebol americano (NFL e universitário), hóquei (NHL) e beisebol (MLB): vencedor, handicap e total, com prorrogação incluída. Mercado de tempo normal fica para você.</li>
-          <li>Perna com P.A. que perdeu no placar fica para conferir à mão.</li>
+          <li>Surebet e P.A. Surebet fecham sozinhas com o retorno na casa que bateu. No P.A., conta como pago quando o time abriu 2 gols de vantagem: se ele abriu e não venceu, ou se mais de uma perna pagou, fica para você finalizar.</li>
         </ul>
       </CardContent>
     </Card>

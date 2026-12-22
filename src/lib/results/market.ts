@@ -189,6 +189,8 @@ export function parseMarket(raw: string, event: string): ParsedMarket | null {
   t = t.replace(/\blay\b|\(contra\)|\bcontra\b|\bback\b|\(a favor\)/g, ' ').replace(/\s+/g, ' ').trim();
   const period = periodOf(t);
   t = stripPeriod(t).replace(/\s+/g, ' ').trim();
+  // "Mais 3,5" sem o "de" é o total do jogo; com o nome de um time pode ser handicap, então não mexe.
+  if (nameScore(t, team1) < 0.5 && nameScore(t, team2) < 0.5) t = t.replace(/\b(mais|menos) (?=\d)/g, '$1 de ');
   // Por quarto (basquete/NFL) só o placar daquele quarto: vencedor, handicap e total.
   const out = (market: Market): ParsedMarket | null =>
     period.startsWith('q') && !['1x2', 'dc', 'ah', 'eh', 'total'].includes(market.kind) ? null : { market, lay };
@@ -276,6 +278,15 @@ export function parseMarket(raw: string, event: string): ParsedMarket | null {
   if (/^(x|empate|draw)$/.test(cleaned)) return out({ kind: '1x2', pick: 'draw', period });
   if (/^1$/.test(cleaned)) return out({ kind: '1x2', pick: 'team1', period });
   if (/^2$/.test(cleaned)) return out({ kind: '1x2', pick: 'team2', period });
+  // "Flamengo ou empate" é dupla chance, não vitória do Flamengo. Empate junto com um time sem "ou" fica para conferir à mão.
+  const has1 = nameScore(cleaned, team1) >= 0.5, has2 = nameScore(cleaned, team2) >= 0.5, hasDraw = /\b(empate|draw)\b/.test(cleaned);
+  if (/\b(ou|or)\b/.test(cleaned)) {
+    const picks = [has1 && 'team1', hasDraw && 'draw', has2 && 'team2'].filter(Boolean) as (TeamRef | 'draw')[];
+    if (picks.length === 2) return out({ kind: 'dc', picks, period });
+  }
+  if (hasDraw && has1 !== has2) return null;
+  // Sobrou uma linha ("Flamengo mais 1,5"): não é só a vitória do time.
+  if (/\b(mais|menos) (de )?\d|\d\.\d/.test(cleaned)) return null;
   const side = sideFromText(cleaned, team1, team2);
   if (side && (side === 'draw' || nameScore(cleaned, side === 'team1' ? team1 : team2) >= 0.5 || /casa|fora|mandante|visitante|home|away/.test(cleaned)))
     return out({ kind: '1x2', pick: side, period });
