@@ -235,11 +235,10 @@ export const extractBetFromImageFlow = ai.defineFlow(
       },
     ];
 
-    const apiKey =
-      input.apiKey ||
-      process.env.GEMINI_API_KEY ||
-      process.env.GOOGLE_API_KEY ||
-      process.env.GOOGLE_GENAI_API_KEY;
+    // A chave do dono do app não atende os outros usuários: a do ambiente só vale no computador de quem desenvolve.
+    const apiKey = input.apiKey || (process.env.NODE_ENV === 'development'
+      ? process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENAI_API_KEY
+      : undefined);
     if (!apiKey) {
       throw new Error(
         'Chave do Gemini não configurada. Salve sua chave na página Configurações.'

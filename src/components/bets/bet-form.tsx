@@ -12,6 +12,7 @@ import type { Bet, Bookmaker } from "@/lib/types";
 import { CURRENCIES, currencySymbol, toBrl, type Currency } from "@/lib/fx";
 import { getFxRates, useFxRates } from "@/hooks/use-fx";
 import type { ExtractBetFromImageOutput } from "@/ai/flows/extract-bet-from-image";
+import type { SlipReading } from "@/lib/bets/slip-text";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -136,6 +137,11 @@ const sportOptions = ["Futebol", "Basquete", "Tênis", "Vôlei", "Futebol Americ
 const statusOptions: Record<Bet['status'], string> = { pending: 'Pendente', won: 'Ganha', lost: 'Perdida', cashed_out: 'Cash Out', void: 'Anulada' };
 
 
+/** O que os dois leitores (Gemini e o do aparelho) entregam ao formulário. */
+type ExtractedLeg = Pick<ExtractBetFromImageOutput['subBets'][number], 'bookmaker' | 'betType' | 'odds' | 'stake' | 'isFreebet' | 'hasPa' | 'cashbackValue' | 'cashbackMode' | 'ticketId'>;
+type ExtractedBet = Pick<ExtractBetFromImageOutput, 'type' | 'sport' | 'event' | 'betType' | 'bookmaker' | 'stake' | 'odds' | 'status' | 'earnedFreebetValue' | 'isBoostedBet' | 'ticketId'>
+  & { subBets: ExtractedLeg[]; local?: boolean };
+
 interface BetFormProps {
   /** Devolve false quando não salvou. `another`: continuar no formulário para o próximo registro. */
   onSave: (bet: Omit<Bet, 'id'>, options?: { another?: boolean }) => void | boolean | Promise<void | boolean>;
@@ -169,6 +175,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
   const [extractPreview, setExtractPreview] = useState<string | null>(null);
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractError, setExtractError] = useState<string | null>(null);
+  const [extractNote, setExtractNote] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const form = useForm<BetFormValues>({
@@ -323,11 +330,13 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     try { setTicketDuplicate(await findTicketDuplicate(user.uid, keys, betToEdit?.id)); } catch { /* sem rede: o salvar confere de novo */ }
   };
 
-  const applyExtraction = (result: ExtractBetFromImageOutput) => {
+  const applyExtraction = (result: ExtractedBet) => {
     const legs = dropRepeatedLegs(result.subBets ?? []);
     // 3 pernas ou mais é sempre P.A. Surebet, independente do que o modelo classificou.
     const type = legs.length >= 3 ? 'pa_surebet' : (result.type || 'single');
     const sport = normalizeSport(result.sport);
+    // No leitor do aparelho o número não confirmado fica em branco: assim não dá para salvar sem preencher.
+    const unread = (fallback: number) => result.local ? ('' as unknown as number) : fallback;
 
     setValue('type', type);
     setValue('sport', sport || 'Futebol');
@@ -340,10 +349,11 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     setValue('earnedFreebetValue', result.earnedFreebetValue ?? 0);
 
     if (type === 'single') {
-      setValue('bookmaker', matchBookmaker(clean(result.bookmaker), bookmakers));
+      // Print sem o nome da casa não apaga a casa que a pessoa já escolheu.
+      setValue('bookmaker', matchBookmaker(clean(result.bookmaker), bookmakers) || (result.local ? getValues('bookmaker') : '') || '');
       setValue('betType', clean(result.betType));
-      setValue('stake', result.stake ?? 0);
-      setValue('odds', result.odds ?? 1.01);
+      setValue('stake', result.stake ?? unread(0));
+      setValue('odds', result.odds ?? unread(1.01));
       setValue('isBoostedBet', Boolean(result.isBoostedBet));
       setValue('ticketId', clean(result.ticketId));
     } else {
@@ -352,8 +362,8 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
           id: new Date().toISOString() + Math.random().toString(36).slice(2, 8),
           bookmaker: matchBookmaker(clean(sb.bookmaker), bookmakers),
           betType: clean(sb.betType),
-          odds: sb.odds ?? 1.01,
-          stake: sb.stake ?? 0,
+          odds: sb.odds ?? unread(1.01),
+          stake: sb.stake ?? unread(0),
           isFreebet: Boolean(sb.isFreebet),
           hasPa: Boolean(sb.hasPa),
           accountName: '',
@@ -367,7 +377,37 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     }
     void checkTicketDuplicate();
     setActiveTab(type);
-    toast({ title: "Dados extraídos!", description: "Revise os campos e salve a aposta." });
+    if (!result.local) toast({ title: "Dados extraídos!", description: "Revise os campos e salve a aposta." });
+  };
+
+  /** Leitura grátis, no aparelho da pessoa: a imagem não é enviada a lugar nenhum. */
+  const extractOnDevice = async (file: File, why?: string) => {
+    let reading: SlipReading;
+    try {
+      const { readSlipImage } = await import('@/lib/bets/slip-ocr');
+      reading = await readSlipImage(file, bookmakers.map((bk) => bk.name));
+    } catch (e) {
+      console.error('Leitura do print no aparelho falhou', e);
+      throw new Error([why, 'Não consegui abrir o leitor de print neste aparelho. Confira a internet e tente de novo.'].filter(Boolean).join(' '));
+    }
+    const { bets, type, otherBets } = reading;
+    if (bets.every((b) => !b.event && !b.betType && b.stake === null && b.odds === null)) {
+      throw new Error([why, 'Não achei uma aposta nesse print. Tente recortar só o bilhete ou um print maior.'].filter(Boolean).join(' '));
+    }
+    const first = bets[0];
+    applyExtraction({
+      local: true, type, sport: first.sport, event: first.event ?? bets.find((b) => b.event)?.event ?? null, betType: first.betType, bookmaker: first.bookmaker,
+      stake: first.stake, odds: first.odds, status: type === 'single' ? first.status : 'pending', earnedFreebetValue: null, isBoostedBet: first.isBoostedBet, ticketId: first.ticketId,
+      subBets: type === 'single' ? [] : bets.map((b) => ({
+        bookmaker: b.bookmaker, betType: b.betType, odds: b.odds, stake: b.stake, isFreebet: b.isFreebet, hasPa: b.hasPa, cashbackValue: null, cashbackMode: null, ticketId: b.ticketId,
+      })),
+    });
+    const missing = reading.missing.filter((m) => !(m === 'casa' && getValues('bookmaker')));
+    setExtractNote([
+      why,
+      missing.length ? `Preenchi o que deu para confirmar. Falta você colocar: ${missing.join(', ')}.` : 'Preenchi tudo. Confira antes de salvar.',
+      otherBets > 0 ? 'Tinha mais de uma aposta no print e usei só a primeira.' : null,
+    ].filter(Boolean).join(' '));
   };
 
   const handleExtractFromImage = async (file: File) => {
@@ -376,6 +416,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
       return;
     }
     setExtractError(null);
+    setExtractNote(null);
     setIsExtracting(true);
     try {
       const dataUrl = await fileToDataUrl(file);
@@ -393,21 +434,28 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
         }
       }
 
-      const response = await fetch('/api/genkit/extractBetFromImageFlow', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          image: dataUrl,
-          bookmakers: bookmakers.map((bk) => bk.name),
-          apiKey,
-          model,
-        }),
-      });
-      if (!response.ok) {
-        const text = await response.text();
-        throw new Error(text || 'Falha ao extrair dados. Verifique a chave do Gemini.');
+      // Sem chave própria a leitura é feita no aparelho da pessoa, de graça.
+      if (!apiKey) return await extractOnDevice(file);
+
+      let result: ExtractBetFromImageOutput;
+      try {
+        const response = await fetch('/api/genkit/extractBetFromImageFlow', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            image: dataUrl,
+            bookmakers: bookmakers.map((bk) => bk.name),
+            apiKey,
+            model,
+          }),
+        });
+        if (!response.ok) throw new Error(await response.text());
+        result = await response.json();
+      } catch (e) {
+        console.error('Gemini não leu o print', e);
+        const quota = /cota/i.test(e instanceof Error ? e.message : '');
+        return await extractOnDevice(file, quota ? 'A cota do Gemini acabou, então li no seu aparelho.' : 'O Gemini não respondeu, então li no seu aparelho.');
       }
-      const result = await response.json();
       applyExtraction(result);
     } catch (err: any) {
       setExtractError(err?.message || 'Não foi possível extrair os dados da imagem.');
@@ -792,12 +840,12 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
                                 <Sparkles className="h-4 w-4 text-primary shrink-0" />
-                                <span className="text-sm font-semibold">Extração automática por IA</span>
+                                <span className="text-sm font-semibold">Preencher com o print</span>
                             </div>
                             <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
                                 <Button type="button" variant="secondary" size="sm" onClick={handlePasteFromClipboard} disabled={isExtracting}>
                                     {isExtracting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardPaste className="h-4 w-4" />}
-                                    {isExtracting ? 'Analisando...' : 'Colar print'}
+                                    {isExtracting ? 'Lendo...' : 'Colar print'}
                                 </Button>
                                 <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} disabled={isExtracting}>
                                     <ImagePlus className="h-4 w-4" />
@@ -817,18 +865,20 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                             />
                         </div>
                         <p className="text-xs text-muted-foreground">
-                            Tire o print, aperte <kbd className="rounded border px-1 text-[10px]">Ctrl</kbd>+<kbd className="rounded border px-1 text-[10px]">V</kbd> aqui (ou arraste a imagem) e os campos são preenchidos sozinhos. Não precisa salvar o arquivo.
+                            Tire o print, aperte <kbd className="rounded border px-1 text-[10px]">Ctrl</kbd>+<kbd className="rounded border px-1 text-[10px]">V</kbd> aqui (ou arraste a imagem) e os campos são preenchidos sozinhos. Funciona sem chave: a leitura é feita no seu aparelho.
                         </p>
                         {extractPreview && (
                             <div className="flex items-center gap-3">
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img src={extractPreview} alt="Comprovante da aposta" className="h-16 w-16 rounded border object-cover" />
-                                <Button type="button" variant="ghost" size="sm" onClick={() => { setExtractPreview(null); setExtractError(null); }}>
+                                <Button type="button" variant="ghost" size="sm" onClick={() => { setExtractPreview(null); setExtractError(null); setExtractNote(null); }}>
                                     <X className="h-4 w-4" /> Remover
                                 </Button>
                             </div>
                         )}
-                        {extractError && <p className="text-xs text-destructive">{extractError}</p>}
+                        {isExtracting && <p className="text-sm text-muted-foreground">Lendo o print. Na primeira vez demora um pouco mais, porque baixa o leitor (uns 3 MB).</p>}
+                        {extractError && <p className="text-sm text-destructive">{extractError}</p>}
+                        {extractNote && <p className="text-sm text-foreground">{extractNote}</p>}
                         {ticketDuplicate && (
                             <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
                                 Essa aposta já está registrada (mesmo ID de bilhete){ticketDuplicate.event ? `: ${ticketDuplicate.event}` : ''}{ticketDuplicate.date ? `, em ${format(ticketDuplicate.date, 'dd/MM/yyyy')}` : ''}. Não vou salvar de novo.

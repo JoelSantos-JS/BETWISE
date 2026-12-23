@@ -100,7 +100,7 @@ export default function ConfiguracoesPage() {
     try {
       await setDoc(SETTINGS_PATH(user.uid), { geminiApiKey: deleteField() }, { merge: true });
       setHasSavedKey(false);
-      toast({ title: "Chave removida", description: "Será usada a chave do arquivo .env.local, se existir." });
+      toast({ title: "Chave removida", description: "Agora os prints são lidos no seu aparelho, sem chave." });
     } catch {
       toast({ variant: "destructive", title: "Erro ao remover", description: "Não foi possível remover a chave." });
     } finally {
@@ -135,7 +135,7 @@ export default function ConfiguracoesPage() {
             Chave da API do Gemini
           </CardTitle>
           <CardDescription>
-            A chave fica salva na sua conta e é usada para analisar os comprovantes de aposta.
+            Opcional. Sem chave, o print é lido de graça no seu próprio aparelho. Com a chave, quem lê é o Gemini, que entende melhor prints difíceis.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -182,9 +182,9 @@ export default function ConfiguracoesPage() {
             </p>
             <ul className="mt-2 list-inside list-disc space-y-1">
               <li>Na aba &quot;Adicionar Nova Aposta&quot;, envie um print do comprovante.</li>
-              <li>A IA lê a imagem e preenche os campos automaticamente.</li>
-              <li>A chave fica armazenada apenas na sua conta (Firestore).</li>
-              <li>Se nenhuma chave for salva aqui, o app tenta usar a do arquivo <code>.env.local</code>.</li>
+              <li>Sem chave: a leitura é feita no seu aparelho e a imagem não é enviada. O que não der para confirmar fica em branco para você preencher.</li>
+              <li>Com chave: a imagem vai para o Gemini, do Google. Se ele falhar ou a cota acabar, a leitura do aparelho assume.</li>
+              <li>A chave fica armazenada apenas na sua conta (Firestore) e só atende você.</li>
             </ul>
           </div>
         </CardContent>
