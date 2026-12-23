@@ -1,7 +1,7 @@
 'use client';
 
-// Botão "Avaliar aposta" do formulário: busca os jogos recentes na ESPN, junta com o histórico
-// e mostra se a odd paga a chance estimada. Não trava o salvar: é só uma leitura antes de apostar.
+// Botão "Avaliar aposta" do formulário: busca os últimos jogos e os desfalques na ESPN, junta com o histórico,
+// mostra quem deve ganhar e se a odd paga a chance estimada. Só com o evento, mostra a comparação dos times. Não trava o salvar: é só uma leitura antes de apostar.
 
 import { useState } from 'react';
 import { collection } from 'firebase/firestore';
@@ -10,8 +10,10 @@ import { Button } from '@/components/ui/button';
 import { db } from '@/lib/firebase';
 import { cachedAllRows, readAllRows } from '@/lib/all-rows-cache';
 import { evaluateBet, VERDICT_LABEL, type EvalData, type Evaluation } from '@/lib/bets/evaluate';
+import { buildMatchup, type Matchup } from '@/lib/bets/matchup';
 import type { Bet } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { MatchupCard } from './matchup-card';
 
 export type EvalFields = { sport?: string | null; event?: string | null; betType?: string | null; odds?: number | string | null; tipKickoff?: string | null; date?: Date | null };
 
@@ -27,12 +29,13 @@ const TONE: Record<Evaluation['verdict'], string> = {
 };
 
 export function BetEvaluation({ fields, uid }: { fields: EvalFields; uid: string | null | undefined }) {
-  const [state, setState] = useState<{ key: string; result: Evaluation } | null>(null);
+  const [state, setState] = useState<{ key: string; result: Evaluation | null; matchup: Matchup | null } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const key = keyOf(fields);
-  const ready = Boolean(fields.event?.trim() && fields.betType?.trim());
+  const ready = Boolean(fields.event?.trim());
   const result = state?.key === key ? state.result : null;
+  const matchup = state?.key === key ? state.matchup : null;
   const stale = state !== null && state.key !== key;
 
   const run = async () => {
@@ -52,8 +55,10 @@ export function BetEvaluation({ fields, uid }: { fields: EvalFields; uid: string
         body: JSON.stringify({ ...input, sport: fields.sport, day, kickoff: fields.tipKickoff || null }),
       });
       const data = await res.json().catch(() => null) as EvalData | null;
-      const evaluation = evaluateBet(input, data && 'kind' in data ? data : { kind: 'error', error: 'Não consegui avaliar agora. Tente de novo.' }, await history);
-      setState({ key, result: evaluation });
+      const answer: EvalData = data && 'kind' in data ? data : { kind: 'error', error: 'Não consegui avaliar agora. Tente de novo.' };
+      const teams = buildMatchup(answer);
+      // Sem mercado escolhido: só a comparação dos times.
+      setState({ key, result: input.betType || !teams ? evaluateBet(input, answer, await history) : null, matchup: teams });
     } catch {
       setError('Sem conexão para avaliar agora.');
     } finally {
@@ -64,9 +69,9 @@ export function BetEvaluation({ fields, uid }: { fields: EvalFields; uid: string
   return (
     <div className="space-y-2">
       <Button type="button" variant="outline" size="sm" className="w-full sm:w-auto" onClick={run} disabled={!ready || loading}
-        title={ready ? 'Compara a odd com os jogos recentes e com o seu histórico' : 'Preencha o evento e o mercado'}>
+        title={ready ? 'Mostra quem deve ganhar e compara a odd com os jogos recentes e com o seu histórico' : 'Preencha o evento'}>
         {loading ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Scale className="mr-2 size-4" />}
-        {loading ? 'Avaliando…' : result || stale ? 'Avaliar de novo' : 'Avaliar aposta'}
+        {loading ? 'Avaliando…' : state ? 'Avaliar de novo' : fields.betType?.trim() ? 'Avaliar aposta' : 'Comparar os times'}
       </Button>
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
       {stale && !loading && <p className="text-xs text-muted-foreground">Você mudou a aposta depois da última avaliação.</p>}
@@ -92,6 +97,7 @@ export function BetEvaluation({ fields, uid }: { fields: EvalFields; uid: string
           <p className="text-[11px] text-muted-foreground">Estimativa pelos jogos recentes na ESPN. Não garante resultado e não impede salvar.</p>
         </section>
       )}
+      {matchup && <MatchupCard data={matchup} />}
     </div>
   );
 }

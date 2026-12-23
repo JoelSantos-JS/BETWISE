@@ -8,6 +8,8 @@ import { marketOutcome, type BetScore, type Outcome, type TeamStats } from '../r
 import { findPlayer, playerStat, SOCCER_STAT_LABEL, type PlayerLine, type PlayerMarket } from '../results/player-market';
 import { projectProp, propText, type GameLine, type InjuryStatus, type PlayerProp } from '../props/model';
 import { fickleMarks, pickOf } from './fickle';
+import { nbaExpected, nbaMarket } from './nba-game';
+import type { Squad } from './squad';
 import type { Bet } from '../types';
 
 /** Um jogo recente do time, do ponto de vista dele. */
@@ -22,10 +24,19 @@ export type TeamGame = {
 export type TeamForm = { name: string; games: TeamGame[] };
 export type SoccerForm = { team1: TeamForm; team2: TeamForm; competition?: string | null; kickoff?: string | null; notes?: string[];
   /** O time 1 da aposta joga em casa (true), fora (false) ou não se sabe (null/ausente). */
-  team1Home?: boolean | null };
+  team1Home?: boolean | null;
+  /** Jogadores importantes e desfalques de cada time. */
+  squads?: { team1: Squad; team2: Squad } | null;
+  /** Últimos confrontos entre os dois, do ponto de vista do time 1. */
+  headToHead?: { date: string; gf: number; ga: number }[] };
+/** Os mesmos dados servem para a NBA (gf e ga em pontos). */
+export type GameForm = SoccerForm;
 export type NbaForm = { prop: PlayerProp; games: GameLine[]; status: InjuryStatus };
 /** Resposta de /api/avaliar. */
-export type EvalData = { kind: 'soccer'; form: SoccerForm } | { kind: 'nba'; form: NbaForm } | { kind: 'error'; error: string };
+type Compare = { compare?: { sport: 'football' | 'basketball'; form: GameForm } | null };
+export type EvalData = ({ kind: 'soccer'; form: SoccerForm } | { kind: 'nba'; form: NbaForm } | { kind: 'nbaGame'; form: GameForm } | { kind: 'error'; error: string })
+  /** Os dois times do jogo, quando a aposta em si não é de time (jogador) ou não deu para avaliar. */
+  & Compare;
 
 export type EvalVerdict = 'valor' | 'equilibrado' | 'cara' | 'fora' | 'sem_dados';
 export type Evaluation = {
@@ -51,14 +62,16 @@ export const VERDICT_LABEL: Record<EvalVerdict, string> = {
 };
 
 /** Quantos jogos recentes de cada time contam. */
-export const FORM_GAMES = 6;
+export const FORM_GAMES = 10;
 /** Peso de cada jogo mais antigo em relação ao seguinte. */
-const DECAY = 0.85;
+const DECAY = 0.9;
 /** Lucro esperado mínimo para dizer que vale (mesma régua dos props da NBA). */
-const VALUE_EV = 0.08;
+export const VALUE_EV = 0.08;
 const FAIR_EV = -0.03;
 /** Gols a mais de quem joga em casa (e a menos de quem visita) no modelo. */
 const HOME_EDGE = 1.1;
+/** Média de gols de um time qualquer, com o peso de 1,5 jogo: no resultado, poucos jogos exageram a diferença entre os times. */
+const PRIOR = { goals: 1.35, games: 1.5 };
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const f1 = (n: number) => new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 }).format(n);
@@ -70,6 +83,12 @@ function wmean(values: (number | null | undefined)[]) {
   let sum = 0, w = 0;
   values.forEach((v, i) => { if (typeof v === 'number' && Number.isFinite(v)) { const k = Math.pow(DECAY, i); sum += v * k; w += k; } });
   return w ? sum / w : null;
+}
+function shrunk(values: (number | null | undefined)[]) {
+  const m = wmean(values);
+  if (m === null) return null;
+  const w = values.reduce((a: number, v, i) => a + (typeof v === 'number' && Number.isFinite(v) ? Math.pow(DECAY, i) : 0), 0);
+  return (m * w + PRIOR.goals * PRIOR.games) / (w + PRIOR.games);
 }
 const count = (values: (number | null | undefined)[]) => values.filter(v => typeof v === 'number' && Number.isFinite(v)).length;
 const blend = (a: number | null, b: number | null) => a === null ? b : b === null ? a : (a + b) / 2;
@@ -160,6 +179,19 @@ function pastScore(m: Market, g: TeamGame, side: 'team1' | 'team2'): BetScore | 
   return { ft: [a, b], ht: [ha, hb], stats };
 }
 
+/** Quem ganha (com ou sem handicap) no jogo todo. */
+const isResult = (m: Market) => m.period === 'ft' && (m.kind === '1x2' || m.kind === 'dc' || m.kind === 'ah' || m.kind === 'eh');
+
+/** Chance de vitória do time 1, empate e vitória do time 2. null com menos de 3 jogos de algum time. */
+export function soccerResult(form: SoccerForm): [number, number, number] | null {
+  if (form.team1.games.length < 3 || form.team2.games.length < 3) return null;
+  const p = (['team1', 'draw', 'team2'] as const).map(pick => {
+    const c = soccerCore({ kind: '1x2', pick, period: 'ft' }, form);
+    return 'error' in c ? null : c.outcome.win;
+  });
+  return p[0] === null || p[1] === null || p[2] === null ? null : [p[0], p[1], p[2]];
+}
+
 type Core = { outcome: Outcome; sample: number; reasons: string[]; thin: string[] };
 
 function soccerCore(m: Market, form: SoccerForm): Core | { error: string } {
@@ -168,7 +200,7 @@ function soccerCore(m: Market, form: SoccerForm): Core | { error: string } {
   const g1 = form.team1.games.slice(0, FORM_GAMES), g2 = form.team2.games.slice(0, FORM_GAMES);
   const n1 = form.team1.name, n2 = form.team2.name;
   const thin: string[] = [...(form.notes ?? [])];
-  const reasons: string[] = [];
+  const reasons: string[] = [], missing: string[] = [];
   for (const [g, n] of [[g1, n1], [g2, n2]] as const) if (g.length < 4) thin.push(g.length ? `Só ${g.length} jogo${g.length > 1 ? 's' : ''} recente${g.length > 1 ? 's' : ''} do ${n} na ESPN.` : `Nenhum jogo recente do ${n} na ESPN.`);
 
   if (m.kind === 'player') return playerCore(m, form, g1, g2, thin);
@@ -209,11 +241,20 @@ function soccerCore(m: Market, form: SoccerForm): Core | { error: string } {
       gf1 = all(g1, 'gf'); ga1 = all(g1, 'ga'); gf2 = all(g2, 'gf'); ga2 = all(g2, 'ga');
       thin.push(`Sem o placar do intervalo dos jogos: estimei o ${m.period === 'ht' ? '1º' : '2º'} tempo pelo jogo todo.`);
     }
-    let l1 = blend(gf1, ga2), l2 = blend(gf2, ga1);
+    const result = isResult(m);
+    let l1 = result ? blend(shrunk(pick(g1, 'gf')), shrunk(pick(g2, 'ga'))) : blend(gf1, ga2);
+    let l2 = result ? blend(shrunk(pick(g2, 'gf')), shrunk(pick(g1, 'ga'))) : blend(gf2, ga1);
     // Mando de campo: quem joga em casa marca um pouco mais.
     if (l1 !== null && l2 !== null && typeof form.team1Home === 'boolean') {
       const [h, a] = form.team1Home ? [HOME_EDGE, 2 - HOME_EDGE] : [2 - HOME_EDGE, HOME_EDGE];
       l1 *= h; l2 *= a;
+    }
+    // Desfalques: o time marca menos sem quem faz gol e dá passe, e sofre mais sem os titulares.
+    const q = form.squads;
+    if (l1 !== null && l2 !== null && q) {
+      l1 *= (1 - q.team1.loss.attack) * (1 + q.team2.loss.defense);
+      l2 *= (1 - q.team2.loss.attack) * (1 + q.team1.loss.defense);
+      for (const [n, t] of [[n1, q.team1], [n2, q.team2]] as const) if (t.counted.length) missing.push(`${n}: ${t.counted.slice(0, 3).join(', ')}`);
     }
     if (l1 !== null && l2 !== null) model = modelOutcome(m, l1, l2);
     const side = (f: number | null, a: number | null, n: string) => f === null ? null : `${n} marca ${f1(f)} e sofre ${a === null ? '?' : f1(a)}`;
@@ -221,7 +262,9 @@ function soccerCore(m: Market, form: SoccerForm): Core | { error: string } {
     if (avg) reasons.push(`Gols por jogo${m.period === 'ht' ? ' no 1º tempo' : m.period === '2h' ? ' no 2º tempo' : ''}: ${avg}.`);
   }
 
-  const outcome = emp && model && samples.length >= 4 ? mix(emp, model) : model ?? (emp && samples.length >= 3 ? emp : null);
+  if (missing.length) reasons.push(`Desfalques ou dúvidas que pesaram: ${missing.join('; ')}.`);
+  // Resultado: só o modelo, que junta a força dos dois times, o mando e os desfalques.
+  const outcome = isResult(m) && model ? model : emp && model && samples.length >= 4 ? mix(emp, model) : model ?? (emp && samples.length >= 3 ? emp : null);
   if (!outcome) return { error: 'Poucos jogos com dados na ESPN para avaliar esse mercado.' };
   if (samples.length) reasons.unshift(`Bateu em ${hits} de ${samples.length} jogos recentes dos dois times.`);
   return { outcome, sample: samples.length, reasons, thin };
@@ -290,9 +333,27 @@ export function evaluateBet(input: EvalInput, data: EvalData, bets: Bet[] = []):
   const parsed = parseMarket(input.betType, input.event);
   const history = historyLines(input, bets);
   if (!parsed) return empty('Não entendi o mercado da aposta para avaliar.', history);
+  if (data.kind === 'nbaGame') {
+    const core = nbaCore(parsed.market, data.form);
+    return 'error' in core ? empty(core.error, history) : finish(core, odds, parsed.lay, history);
+  }
   const core = soccerCore(parsed.market, data.form);
   if ('error' in core) return empty(core.error, history, data.form.notes ?? []);
   return finish(core, odds, parsed.lay, history);
+}
+
+/** Vitória, handicap e total de um jogo da NBA. */
+function nbaCore(m: Market, form: GameForm): Core | { error: string } {
+  const e = nbaExpected(form);
+  if (!e) return { error: 'Poucos jogos dos dois times na ESPN para avaliar.' };
+  const outcome = nbaMarket(m, e);
+  if ('error' in outcome) return outcome;
+  const n1 = form.team1.name, n2 = form.team2.name;
+  const missing = ([[n1, form.squads?.team1], [n2, form.squads?.team2]] as const).filter(([, s]) => s?.counted.length).map(([n, s]) => `${n}: ${s!.counted.slice(0, 3).join(', ')}`);
+  return {
+    outcome, sample: form.team1.games.length + form.team2.games.length, thin: [],
+    reasons: [`Placar esperado: ${n1} ${Math.round(e.points[0])} x ${Math.round(e.points[1])} ${n2}.`, ...(missing.length ? [`Desfalques ou dúvidas que pesaram: ${missing.join('; ')}.`] : [])],
+  };
 }
 
 function evaluateNba(form: NbaForm, odds: number | null, history: string[]): Evaluation {

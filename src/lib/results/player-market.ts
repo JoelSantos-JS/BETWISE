@@ -20,6 +20,8 @@ export const SOCCER_STAT_LABEL: Record<SoccerStat, { one: string; many: string }
 /** Linha do jogador na escalação da ESPN. */
 export type PlayerLine = {
   name: string; short?: string | null; team: 'home' | 'away'; played: boolean;
+  /** Começou jogando. */
+  starter?: boolean;
   /** Foto do jogador na ESPN, quando tem. */
   photo?: string | null;
   stats: Partial<Record<'goals' | 'shots' | 'shotsOnTarget' | 'assists' | 'yellow' | 'red' | 'fouls' | 'foulsSuffered' | 'offsides' | 'saves', number>>;
@@ -278,7 +280,7 @@ export function fromEspnRosters(body: any): Lineups | null {
       put('yellow', 'yellowCards'); put('red', 'redCards'); put('fouls', 'foulsCommitted'); put('foulsSuffered', 'foulsSuffered');
       put('offsides', 'offsides'); put('saves', 'saves');
       const photo = typeof a.headshot?.href === 'string' ? a.headshot.href : typeof a.headshot === 'string' ? a.headshot : null;
-      out[side].push({ name: a.displayName, short: a.shortName ?? null, team: side, played, stats, ...(photo ? { photo } : {}) });
+      out[side].push({ name: a.displayName, short: a.shortName ?? null, team: side, played, stats, ...(e?.starter === true ? { starter: true } : {}), ...(photo ? { photo } : {}) });
     }
   }
   return out.home.length || out.away.length ? out : null;

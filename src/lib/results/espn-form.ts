@@ -1,15 +1,17 @@
-// Jogos recentes dos dois times de uma aposta de futebol, na ESPN (sem chave), para a avaliação antes de salvar.
-// Acha o jogo no scoreboard do dia, pega o calendário de cada time na liga do jogo e,
-// quando o mercado pede, o summary de cada jogo (estatística, placar do intervalo e escalação).
+// Jogos recentes, desfalques e jogadores importantes dos dois times de um jogo de futebol ou da NBA, na ESPN (sem chave),
+// para a avaliação antes de salvar. Acha o jogo no scoreboard do dia, pega o calendário de cada time,
+// a lista de desfalques da liga e o summary de cada jogo (estatística, placar do intervalo, escalação e box score).
 // Não é uma API oficial: pode mudar sem aviso. O parse é puro e testado; a rede fica nas funções async.
 
 import { espnDay } from './espn-feed';
 import { espnLeagueOf, matchFixture, type Fixture } from './fixtures';
 import { fromEspnRosters, type PlayerLine } from './player-market';
 import type { TeamStats } from './settle';
-import { FORM_GAMES, type SoccerForm, type TeamGame } from '../bets/evaluate';
+import { FORM_GAMES, type GameForm, type TeamGame } from '../bets/evaluate';
+import { nbaSquad, soccerSquad, type InjuryRow, type NbaLine } from '../bets/squad';
+import { plain } from './market';
 
-const SITE = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
+const SITE = 'https://site.api.espn.com/apis/site/v2/sports';
 
 const int = (v: unknown): number | null => {
   const raw = v && typeof v === 'object' ? (v as any).value ?? (v as any).displayValue : v;
@@ -19,7 +21,7 @@ const int = (v: unknown): number | null => {
 const idOf = (c: any) => String(c?.team?.id ?? c?.id ?? '');
 
 /** Um jogo do calendário do time, encerrado. */
-export type ScheduleGame = { eventId: string; date: string; home: boolean; opponent: string; gf: number; ga: number };
+export type ScheduleGame = { eventId: string; date: string; home: boolean; opponent: string; gf: number; ga: number; opponentId?: string; league?: string | null; friendly?: boolean };
 
 /** Jogos encerrados do calendário do time antes de `before`, do mais novo para o mais antigo. */
 export function fromEspnSchedule(body: any, teamId: string, before: Date): ScheduleGame[] {
@@ -34,7 +36,11 @@ export function fromEspnSchedule(body: any, teamId: string, before: Date): Sched
     if (!me || !them || !done || !date || new Date(date).getTime() >= before.getTime()) continue;
     const gf = int(me.score), ga = int(them.score);
     if (gf === null || ga === null) continue;
-    out.push({ eventId: String(ev.id ?? c?.id ?? ''), date: new Date(date).toISOString(), home: me.homeAway === 'home',
+    // Pré-temporada da NBA não conta.
+    if (String(ev?.seasonType?.type ?? ev?.seasonType?.id ?? '') === '1' && /pre/i.test(String(ev?.seasonType?.name ?? ''))) continue;
+    const slug = typeof ev?.league?.slug === 'string' && /^[a-z0-9._-]{2,60}$/i.test(ev.league.slug) ? ev.league.slug as string : null;
+    out.push({ eventId: String(ev.id ?? c?.id ?? ''), ...(slug ? { league: slug } : {}), ...(/friendl|amistos/i.test(`${slug ?? ''} ${ev?.league?.name ?? ''} ${ev?.season?.displayName ?? ''} ${ev?.seasonType?.name ?? ''}`) ? { friendly: true } : {}),
+      opponentId: idOf(them), date: new Date(date).toISOString(), home: me.homeAway === 'home',
       opponent: String(them.team?.displayName ?? them.team?.name ?? ''), gf, ga });
   }
   const seen = new Set<string>();
@@ -78,13 +84,69 @@ export function fromEspnGameSummary(body: any, teamId: string): GameDetail {
   return { stats, ht, players };
 }
 
+/** Últimos jogos para a conta: sem amistoso quando sobram jogos valendo. */
+export function recentGames(list: ScheduleGame[]): ScheduleGame[] {
+  const seen = new Set<string>();
+  const all = list.filter(g => !seen.has(g.eventId) && !!seen.add(g.eventId)).sort((a, b) => b.date.localeCompare(a.date));
+  const real = all.filter(g => !g.friendly);
+  return (real.length >= 5 ? real : all).slice(0, FORM_GAMES);
+}
+
+/** Lista de desfalques da liga: os do time, [] quando a lista veio e o time não tem nenhum, null quando a liga não traz a lista. */
+export function fromEspnInjuries(body: any, teamId: string, teamName: string): InjuryRow[] | null {
+  const teams: any[] = Array.isArray(body?.injuries) ? body.injuries : [];
+  if (!teams.length) return null;
+  const team = teams.find(t => String(t?.id ?? t?.team?.id ?? '') === teamId) ?? teams.find(t => plain(String(t?.displayName ?? t?.team?.displayName ?? '')) === plain(teamName));
+  const rows: InjuryRow[] = [];
+  for (const x of Array.isArray(team?.injuries) ? team.injuries : []) {
+    const a = x?.athlete, name = String(a?.displayName ?? a?.fullName ?? '');
+    if (!name) continue;
+    // O id do jogador costuma vir só no link do perfil (".../id/4873201/asa-newell").
+    const link = (Array.isArray(a?.links) ? a.links : []).map((l: any) => /\/id\/(\d+)/.exec(String(l?.href ?? ''))?.[1]).find(Boolean);
+    rows.push({ id: a?.id ? String(a.id) : link ?? null, name, status: String(x?.status ?? x?.type?.description ?? x?.type?.name ?? ''), returnDate: x?.details?.returnDate ?? null });
+  }
+  return rows;
+}
+
+const toNum = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+/** Jogadores e faltas de um time num jogo da NBA (summary da ESPN). */
+export function fromNbaGameSummary(body: any, teamId: string): { players: NbaLine[] | null; stats: { for: TeamStats; against: TeamStats } | null } {
+  const players: NbaLine[] = [];
+  const team = (Array.isArray(body?.boxscore?.players) ? body.boxscore.players : []).find((t: any) => idOf(t) === teamId);
+  for (const group of Array.isArray(team?.statistics) ? team.statistics : []) {
+    const keys: string[] = Array.isArray(group?.keys) ? group.keys : [];
+    const at = (k: string) => keys.indexOf(k);
+    for (const a of Array.isArray(group?.athletes) ? group.athletes : []) {
+      const st: unknown[] = Array.isArray(a?.stats) ? a.stats : [];
+      if (!a?.athlete?.id || a.didNotPlay || !st.length) continue;
+      const v = (k: string) => at(k) >= 0 ? toNum(st[at(k)]) : 0;
+      players.push({ id: String(a.athlete.id), name: String(a.athlete.displayName ?? ''), min: v('minutes'), pts: v('points'), reb: v('rebounds'), ast: v('assists') });
+    }
+  }
+  const box: any[] = Array.isArray(body?.boxscore?.teams) ? body.boxscore.teams : [];
+  const fouls = (t: any) => { const row = (Array.isArray(t?.statistics) ? t.statistics : []).find((x: any) => x?.name === 'fouls'); return row ? int(row.displayValue ?? row.value) : null; };
+  const me = box.find(t => idOf(t) === teamId), them = box.find(t => idOf(t) !== teamId);
+  return { players: players.length ? players : null, stats: me && them ? { for: { fouls: fouls(me) }, against: { fouls: fouls(them) } } : null };
+}
+
+/** Confrontos anteriores entre os dois times (summary do jogo, futebol), do ponto de vista do time 1. */
+export function fromHeadToHead(body: any, id1: string, id2: string): { date: string; gf: number; ga: number }[] {
+  const out = new Map<string, { date: string; gf: number; ga: number }>();
+  for (const t of Array.isArray(body?.headToHeadGames) ? body.headToHeadGames : []) for (const ev of Array.isArray(t?.events) ? t.events : []) {
+    const h = String(ev?.homeTeamId ?? ''), a = String(ev?.awayTeamId ?? ''), hs = int(ev?.homeTeamScore), as = int(ev?.awayTeamScore), date = String(ev?.gameDate ?? '');
+    if (hs === null || as === null || !Number.isFinite(Date.parse(date)) || !((h === id1 && a === id2) || (h === id2 && a === id1))) continue;
+    out.set(String(ev.id ?? date), { date: new Date(date).toISOString(), ...(h === id1 ? { gf: hs, ga: as } : { gf: as, ga: hs }) });
+  }
+  return [...out.values()];
+}
+
 // ---- Rede (servidor) ----
 
 const cache = new Map<string, { at: number; body: unknown }>();
 const TTL = 30 * 60_000;
-async function get(url: string) {
+async function get(url: string, ttl = TTL) {
   const hit = cache.get(url);
-  if (hit && Date.now() - hit.at < TTL) return hit.body as any;
+  if (hit && Date.now() - hit.at < ttl) return hit.body as any;
   const res = await fetch(url, { cache: 'no-store', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const body = await res.json();
@@ -93,57 +155,93 @@ async function get(url: string) {
   return body;
 }
 
-async function schedule(league: string, teamId: string, before: Date): Promise<ScheduleGame[]> {
-  const url = `${SITE}/${league}/teams/${encodeURIComponent(teamId)}/schedule`;
-  const body = await get(url);
-  let games = fromEspnSchedule(body, teamId, before);
-  // Começo de temporada: completa com a passada.
-  const year = Number(body?.requestedSeason?.year ?? body?.season?.year);
-  if (games.length < FORM_GAMES && Number.isInteger(year)) {
-    try { games = [...games, ...fromEspnSchedule(await get(`${url}?season=${year - 1}`), teamId, before)]; } catch { /* segue com a atual */ }
+export type FormSport = 'football' | 'basketball';
+
+/** Jogos encerrados do time: a temporada atual e, quando pedido ou quando faltam jogos, a passada. null se nada respondeu. */
+async function schedule(sport: FormSport, league: string, teamId: string, before: Date, past: boolean): Promise<ScheduleGame[] | null> {
+  const base = (l: string) => `${SITE}/${sport === 'football' ? `soccer/${l}` : 'basketball/nba'}/teams/${encodeURIComponent(teamId)}/schedule`;
+  // Futebol: "all" traz todas as competições; a liga do jogo entra junto para o caso de faltar algum.
+  const urls = sport === 'football' ? [...new Set(['all', league])].map(base) : [`${base(league)}?seasontype=2`, base(league)];
+  const bodies = await Promise.all(urls.map(u => get(u).catch(() => null)));
+  if (bodies.every(b => b === null)) return null;
+  let games = bodies.flatMap(b => b ? fromEspnSchedule(b, teamId, before) : []);
+  const last = bodies.find((b, i) => b && (sport !== 'football' || i === urls.length - 1)) ?? bodies.find(Boolean);
+  const year = Number(last?.requestedSeason?.year ?? last?.season?.year);
+  if ((past || recentGames(games).length < FORM_GAMES) && Number.isInteger(year)) {
+    const url = sport === 'football' ? `${base(league)}?season=${year - 1}` : `${base(league)}?season=${year - 1}&seasontype=2`;
+    try { games = [...games, ...fromEspnSchedule(await get(url), teamId, before)]; } catch { /* segue com a atual */ }
   }
-  return games.slice(0, FORM_GAMES);
+  return games;
 }
 
-async function detail(league: string, eventId: string, teamId: string): Promise<GameDetail | null> {
+async function summary(sport: FormSport, leagues: string[], eventId: string, ttl = TTL): Promise<any | null> {
   if (!/^\d{3,12}$/.test(eventId)) return null;
-  try { return fromEspnGameSummary(await get(`${SITE}/${league}/summary?event=${eventId}`), teamId); } catch { return null; }
+  for (const l of [...new Set(leagues)]) {
+    try { return await get(`${SITE}/${sport === 'football' ? `soccer/${l}` : 'basketball/nba'}/summary?event=${eventId}`, ttl); } catch { /* tenta a próxima liga */ }
+  }
+  return null;
 }
 
-export type FormNeeds = { stats: boolean; players: boolean; ht: boolean };
-
-/** Acha o jogo da aposta num dos dias (de Brasília) e devolve os jogos recentes dos dois times. */
-export async function soccerForm(event: string, days: string[], needs: FormNeeds, near?: Date): Promise<SoccerForm | { error: string }> {
+/**
+ * Acha o jogo da aposta num dos dias (de Brasília) e devolve os últimos jogos, os jogadores importantes e os desfalques dos dois times.
+ * players = manda também os números de cada jogador em cada jogo (aposta de jogador do futebol).
+ */
+export async function gameForm(sport: FormSport, event: string, days: string[], players: boolean, near?: Date): Promise<GameForm | { error: string }> {
   let found: { fixture: Fixture; swapped: boolean } | null = null;
   let answered = false;
   for (const day of days) {
-    const feed = await espnDay(day, 'football').catch(() => null);
+    const feed = await espnDay(day, sport).catch(() => null);
     if (!feed) continue;
     answered = true;
     found = matchFixture(event, feed.fixtures, near);
     if (found) break;
   }
-  if (!found) return { error: answered ? 'Não achei esse jogo na ESPN. Confira o nome dos times e o horário do jogo.' : 'Não consegui consultar a ESPN agora.' };
+  if (!found) return { error: answered ? `Não achei esse jogo na ESPN${sport === 'basketball' ? ' (no basquete, só NBA)' : ''}. Confira o nome dos times e o horário do jogo.` : 'Não consegui consultar a ESPN agora.' };
   const { fixture: f, swapped } = found;
   const league = espnLeagueOf(f.id);
   if (!league || !f.teamIds) return { error: 'A ESPN não trouxe os times desse jogo.' };
+  const soccer = sport === 'football';
   const notes: string[] = [];
-  if (league === 'all') notes.push('Campeonato fora da lista principal da ESPN: os jogos anteriores podem vir incompletos.');
   const ids = swapped ? [f.teamIds.away, f.teamIds.home] : [f.teamIds.home, f.teamIds.away];
   const names = swapped ? [f.away, f.home] : [f.home, f.away];
-  const before = new Date(f.kickoff);
-  const lists = await Promise.all(ids.map(id => schedule(league, id, before).catch(() => null)));
+  const kickoff = new Date(f.kickoff);
+  const eventId = f.id.split(':').at(-1)!;
+  const [lists, injuryBody, game] = await Promise.all([
+    Promise.all(ids.map((id, i) => schedule(sport, league, id, kickoff, i === 0))),
+    soccer && league === 'all' ? null : get(`${SITE}/${soccer ? `soccer/${league}` : 'basketball/nba'}/injuries`, 10 * 60_000).catch(() => null),
+    summary(sport, [league], eventId, 60_000),
+  ]);
   if (lists.every(l => l === null)) return { error: 'Não consegui buscar os jogos anteriores na ESPN agora.' };
-  const want = needs.stats || needs.players || needs.ht;
-  const teams = await Promise.all(lists.map(async (games, i) => {
-    const list = games ?? [];
-    const details = want ? await Promise.all(list.map(g => detail(league, g.eventId, ids[i]))) : [];
-    return list.map((g, k): TeamGame => {
+  const recent = lists.map(l => recentGames(l ?? []));
+  const bodies = await Promise.all(recent.map(games => Promise.all(games.map(g => summary(sport, [g.league ?? league, league, 'all'], g.eventId)))));
+  if (recent.flat().length && bodies.flat().every(b => !b)) notes.push('Não consegui abrir os detalhes dos jogos anteriores na ESPN.');
+
+  const lineups = soccer && game ? fromEspnRosters(game) : null;
+  const sideOf = (i: number): 'home' | 'away' => (i === 0) !== swapped ? 'home' : 'away';
+  const built = recent.map((games, i) => {
+    const id = ids[i], injuries = injuryBody ? fromEspnInjuries(injuryBody, id, names[i]) : null;
+    if (!soccer) {
+      const details = bodies[i].map(b => b ? fromNbaGameSummary(b, id) : null);
+      const squad = nbaSquad(details.map(d => d?.players ?? null), injuries, kickoff);
+      return { squad, games: games.map((g, k): TeamGame => ({ date: g.date, opponent: g.opponent, home: g.home, gf: g.gf, ga: g.ga, ...(details[k] ? { stats: details[k]!.stats } : {}) })) };
+    }
+    const details = bodies[i].map(b => b ? fromEspnGameSummary(b, id) : null);
+    const squad = soccerSquad(games.map((g, k) => ({ players: details[k]?.players ?? null, gf: g.gf })), injuries, lineups ? lineups[sideOf(i)] : null, kickoff);
+    return { squad, games: games.map((g, k): TeamGame => {
       const d = details[k];
-      return { date: g.date, opponent: g.opponent, home: g.home, gf: g.gf, ga: g.ga,
-        ...(d ? { stats: d.stats, ht: d.ht, ...(needs.players ? { players: d.players } : {}) } : {}) };
-    });
-  }));
-  if (want && teams.flat().length && teams.flat().every(g => g.stats === undefined)) notes.push('Não consegui abrir os detalhes dos jogos anteriores na ESPN.');
-  return { team1: { name: names[0], games: teams[0] }, team2: { name: names[1], games: teams[1] }, competition: f.competition || null, kickoff: f.kickoff, notes, team1Home: !swapped };
+      return { date: g.date, opponent: g.opponent, home: g.home, gf: g.gf, ga: g.ga, ...(d ? { stats: d.stats, ht: d.ht, ...(players ? { players: d.players } : {}) } : {}) };
+    }) };
+  });
+  // Campo neutro (final, torneio): sem vantagem de mando.
+  const neutral = game?.header?.competitions?.[0]?.neutralSite === true;
+  if (neutral) notes.push('Campo neutro: nenhum time ganhou vantagem de casa na conta.');
+  const day = (d: string) => d.slice(0, 10);
+  const direct = [...(lists[0] ?? []).filter(g => g.opponentId === ids[1]).map(({ date, gf, ga }) => ({ date, gf, ga })), ...(game ? fromHeadToHead(game, ids[0], ids[1]) : [])]
+    .filter(g => g.date < kickoff.toISOString()).sort((a, b) => b.date.localeCompare(a.date));
+  const headToHead = direct.filter((g, i) => direct.findIndex(x => day(x.date) === day(g.date)) === i).slice(0, 5);
+  return {
+    team1: { name: names[0], games: built[0].games }, team2: { name: names[1], games: built[1].games },
+    competition: f.competition || null, kickoff: f.kickoff, notes, team1Home: neutral ? null : !swapped,
+    squads: { team1: built[0].squad, team2: built[1].squad }, headToHead,
+  };
 }
