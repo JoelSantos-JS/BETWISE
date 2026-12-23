@@ -73,28 +73,28 @@ export function BetEvaluation({ fields, uid }: { fields: EvalFields; uid: string
         {loading ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Scale className="mr-2 size-4" />}
         {loading ? 'Avaliando…' : state ? 'Avaliar de novo' : fields.betType?.trim() ? 'Avaliar aposta' : 'Comparar os times'}
       </Button>
-      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-      {stale && !loading && <p className="text-xs text-muted-foreground">Você mudou a aposta depois da última avaliação.</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {stale && !loading && <p className="text-sm text-muted-foreground">Você mudou a aposta depois da última avaliação.</p>}
       {result && (
-        <section aria-live="polite" aria-label="Avaliação da aposta" className="space-y-2 rounded-lg border bg-card p-3 text-sm">
+        <section aria-live="polite" aria-label="Avaliação da aposta" className="space-y-2 rounded-lg border bg-card p-3 text-base">
           <div className="flex flex-wrap items-center gap-2">
-            <span className={cn('rounded-full border px-2 py-0.5 text-xs font-semibold', TONE[result.verdict])}>{VERDICT_LABEL[result.verdict]}</span>
-            {result.sample > 0 && <span className="text-xs text-muted-foreground">{result.sample} jogos analisados</span>}
+            <span className={cn('rounded-full border px-2 py-0.5 text-sm font-semibold', TONE[result.verdict])}>{VERDICT_LABEL[result.verdict]}</span>
+            {result.sample > 0 && <span className="text-sm text-muted-foreground">{result.sample} jogos analisados</span>}
           </div>
           <ul className="space-y-1">
             {result.reasons.map(r => <li key={r}>{r}</li>)}
           </ul>
           {result.history.length > 0 && (
-            <ul className="space-y-1 border-t pt-2 text-xs">
+            <ul className="space-y-1 border-t pt-2">
               {result.history.map(h => <li key={h}>{h}</li>)}
             </ul>
           )}
           {result.thin.length > 0 && (
-            <ul className="space-y-1 text-xs text-muted-foreground">
+            <ul className="space-y-1 text-sm text-muted-foreground">
               {result.thin.map(t => <li key={t}>{t}</li>)}
             </ul>
           )}
-          <p className="text-[11px] text-muted-foreground">Estimativa pelos jogos recentes na ESPN. Não garante resultado e não impede salvar.</p>
+          <p className="text-sm text-muted-foreground">Estimativa pelos jogos recentes na ESPN. Não garante resultado e não impede salvar.</p>
         </section>
       )}
       {matchup && <MatchupCard data={matchup} />}

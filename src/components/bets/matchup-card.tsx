@@ -23,8 +23,8 @@ function absencesOf(t: MatchTeam) {
 function Team({ t }: { t: MatchTeam }) {
   const row = (label: string, value: string | null | undefined) => value ? <p><span className="text-muted-foreground">{label}:</span> {value}</p> : null;
   return (
-    <div className="min-w-0 space-y-1 rounded-md border p-2 text-xs">
-      <p className="text-sm font-medium">{t.name}</p>
+    <div className="min-w-0 space-y-1 break-words rounded-md border p-3 text-base">
+      <p className="text-lg font-semibold leading-snug">{t.name}</p>
       {row('Últimos jogos', t.record)}
       {row(t.home ? 'Em casa' : 'Fora de casa', t.sideRecord)}
       {row('Média', t.scored)}
@@ -45,34 +45,34 @@ function Team({ t }: { t: MatchTeam }) {
 
 export function MatchupCard({ data }: { data: Matchup }) {
   return (
-    <section aria-label="Quem deve ganhar" className="space-y-2 rounded-lg border bg-card p-3 text-sm">
-      <h4 className="text-xs font-semibold text-muted-foreground">Quem deve ganhar</h4>
-      <p className="font-medium">{data.headline}</p>
+    <section aria-label="Quem deve ganhar" className="space-y-2 rounded-lg border bg-card p-3 text-base">
+      <h4 className="text-sm font-semibold text-muted-foreground">Quem deve ganhar</h4>
+      <p className="text-lg font-semibold leading-snug">{data.headline}</p>
       {data.sides && (
         <>
-          <div className="flex h-2 overflow-hidden rounded-full" aria-hidden="true">
+          <div className="flex h-2.5 overflow-hidden rounded-full" aria-hidden="true">
             {data.sides.map(s => <div key={s.key} className={BAR[s.key]} style={{ width: `${s.chance * 100}%` }} />)}
           </div>
           <ul className="space-y-1">
             {data.sides.map(s => (
               <li key={s.key} className="flex flex-wrap items-center gap-x-2">
-                <span className={cn('size-2 shrink-0 rounded-full', BAR[s.key])} aria-hidden="true" />
+                <span className={cn('size-2.5 shrink-0 rounded-full', BAR[s.key])} aria-hidden="true" />
                 <span>{s.label}: {pct(s.chance)}</span>
-                <span className="text-xs text-muted-foreground">odd justa {odd(s.fair)}, vale a partir de {odd(s.value)}</span>
+                <span className="text-muted-foreground">odd justa {odd(s.fair)}, vale a partir de {odd(s.value)}</span>
               </li>
             ))}
           </ul>
         </>
       )}
-      <div className="grid gap-2 sm:grid-cols-2">{data.teams.map((t, i) => <Team key={i} t={t} />)}</div>
+      <div className="grid gap-2 md:grid-cols-2">{data.teams.map((t, i) => <Team key={i} t={t} />)}</div>
       {(data.reasons.length > 0 || data.headToHead) && (
-        <ul className="space-y-1 text-xs">
+        <ul className="space-y-1">
           {data.reasons.map(r => <li key={r}>{r}</li>)}
           {data.headToHead && <li>{data.headToHead}</li>}
         </ul>
       )}
-      {data.notes.length > 0 && <ul className="space-y-1 text-xs text-muted-foreground">{data.notes.map(n => <li key={n}>{n}</li>)}</ul>}
-      <p className="text-[11px] text-muted-foreground">Estimativa pelos últimos 10 jogos, casa ou fora e desfalques. Não mede a força dos adversários que cada time enfrentou e não garante resultado.</p>
+      {data.notes.length > 0 && <ul className="space-y-1 text-sm text-muted-foreground">{data.notes.map(n => <li key={n}>{n}</li>)}</ul>}
+      <p className="text-sm text-muted-foreground">Estimativa pelos últimos 10 jogos, casa ou fora e desfalques. Não mede a força dos adversários que cada time enfrentou e não garante resultado.</p>
     </section>
   );
 }
