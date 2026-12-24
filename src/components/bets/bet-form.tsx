@@ -142,7 +142,11 @@ type ExtractedLeg = Pick<ExtractBetFromImageOutput['subBets'][number], 'bookmake
 type ExtractedBet = Pick<ExtractBetFromImageOutput, 'type' | 'sport' | 'event' | 'betType' | 'bookmaker' | 'stake' | 'odds' | 'status' | 'earnedFreebetValue' | 'isBoostedBet' | 'ticketId'>
   & { subBets: ExtractedLeg[]; local?: boolean };
 
+/** Entrada da fila rápida para terminar aqui. `key` muda a cada pedido. */
+export type BetPrefill = { key: string; bet: ExtractedBet; kickoff: string };
+
 interface BetFormProps {
+  prefill?: BetPrefill | null;
   /** Devolve false quando não salvou. `another`: continuar no formulário para o próximo registro. */
   onSave: (bet: Omit<Bet, 'id'>, options?: { another?: boolean }) => void | boolean | Promise<void | boolean>;
   betToEdit?: Bet | null;
@@ -153,7 +157,7 @@ interface BetFormProps {
 }
 
 
-export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved, presentation = 'dialog' }: BetFormProps) {
+export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved, prefill, presentation = 'dialog' }: BetFormProps) {
   const [winners, setWinners] = useState<number[]>([]);
   const initialHouse = (id?: string | null, name?: string | null) => {
     if (id && bookmakers.some(h => h.id === id)) return id;
@@ -379,6 +383,17 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     setActiveTab(type);
     if (!result.local) toast({ title: "Dados extraídos!", description: "Revise os campos e salve a aposta." });
   };
+
+  // Veio da fila rápida: preenche o formulário e leva a pessoa até ele.
+  const applyRef = useRef(applyExtraction);
+  applyRef.current = applyExtraction;
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!prefill) return;
+    applyRef.current(prefill.bet);
+    setValue('tipKickoff', prefill.kickoff);
+    rootRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [prefill, setValue]);
 
   /** Leitura grátis, no aparelho da pessoa: a imagem não é enviada a lugar nenhum. */
   const extractOnDevice = async (file: File, why?: string) => {
@@ -798,7 +813,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
   const FormBody = inline ? 'div' : ScrollArea;
 
   return (
-    <div className={inline ? "flex flex-col py-3 sm:py-4" : "flex h-full max-h-[96svh] flex-col"}>
+    <div ref={rootRef} className={inline ? "flex scroll-mt-24 flex-col py-3 sm:py-4" : "flex h-full max-h-[96svh] flex-col"}>
       {!inline && <DialogHeader className="p-4 pb-3 sm:p-6 sm:pb-4">
         <DialogTitle className="text-lg sm:text-xl">{betToEdit ? "Editar aposta" : "Registrar aposta"}</DialogTitle>
         <DialogDescription className="text-xs sm:text-sm">
@@ -818,8 +833,8 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
             <FormBody className="flex-1 min-h-0">
                 <div className="space-y-3 px-4 py-2 sm:space-y-4 sm:px-6">
                     {activeTab !== 'free_spins' && (
-                      <details open={!betToEdit || undefined} className="rounded-lg border bg-card p-3">
-                        <summary className="cursor-pointer text-sm font-medium">Preencher a partir de um print</summary>
+                      <details open={(!betToEdit && !inline) || undefined} className="rounded-lg border bg-card p-3">
+                        <summary className="cursor-pointer text-sm font-medium">{inline ? 'Preencher este formulário com um print' : 'Preencher a partir de um print'}</summary>
                         <div className="mt-3">
                     <div
                         className={cn(

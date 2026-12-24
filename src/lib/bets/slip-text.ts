@@ -11,7 +11,7 @@ export type SlipBet = {
   ticketId: string | null; status: 'pending' | 'won' | 'lost' | 'cashed_out' | 'void';
   oddsPrinted: boolean; /** Valor, odd e retorno fecharam a conta. */ checked: boolean; isBoostedBet: boolean; isFreebet: boolean; hasPa: boolean; sport: string | null; multiple: boolean;
 };
-export type SlipReading = { type: 'single' | 'surebet' | 'pa_surebet'; bets: SlipBet[]; otherBets: number; missing: string[] };
+export type SlipReading = { type: 'single' | 'surebet' | 'pa_surebet'; bets: SlipBet[]; otherBets: number; /** As outras apostas do mesmo print, de outros jogos. */ others: SlipBet[]; missing: string[] };
 
 const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 const letters = (s: string) => (s.match(/\p{L}/gu) ?? []).length;
@@ -391,7 +391,7 @@ function split(words: SlipWord[], houses: string[], depth = 0): SlipBet[] {
   return [parseSlip(rows, houses)];
 }
 
-const sameEvent = (a: string | null, b: string | null) => {
+export const sameEvent = (a: string | null, b: string | null) => {
   if (!a || !b) return false;
   const [x, y] = [a, b].map(s => new Set(plain(s).split(/[^a-z0-9]+/).filter(w => w.length >= 4)));
   const hit = [...x].filter(w => y.has(w)).length;
@@ -402,10 +402,10 @@ export function readSlip(words: SlipWord[], houses: string[] = []): SlipReading 
   const found = words.length ? split(words, houses) : [];
   const first = found[0] ?? parseSlip([], houses);
   const legs = [first, ...found.slice(1).filter(b => sameEvent(b.event, first.event))];
-  return reading(legs, Math.max(0, found.length - legs.length));
+  return reading(legs, found.slice(1).filter(b => !legs.includes(b)));
 }
 
-function reading(bets: SlipBet[], otherBets: number): SlipReading {
+function reading(bets: SlipBet[], others: SlipBet[]): SlipReading {
   const surebet = bets.length > 1, missing: string[] = [];
   if (!bets.some(b => b.event)) missing.push('evento');
   bets.forEach((b, i) => {
@@ -415,7 +415,7 @@ function reading(bets: SlipBet[], otherBets: number): SlipReading {
     if (b.odds === null) missing.push(`odd${of}`);
     if (!b.bookmaker) missing.push(`casa${of}`);
   });
-  return { type: !surebet ? 'single' : bets.length >= 3 || bets.some(l => l.hasPa) ? 'pa_surebet' : 'surebet', bets, otherBets, missing };
+  return { type: !surebet ? 'single' : bets.length >= 3 || bets.some(l => l.hasPa) ? 'pa_surebet' : 'surebet', bets, otherBets: others.length, others, missing };
 }
 
 /** Duas leituras da mesma imagem: uma completa a outra, e onde elas discordam num número o campo fica vazio. */
@@ -423,8 +423,8 @@ export function agree(a: SlipReading, b: SlipReading): SlipReading {
   if (a.bets.length !== b.bets.length) return a.bets.length > b.bets.length ? a : b;
   const digits = (s: string) => (s.match(/\d+/g) ?? []).join(' ');
   const text = (x: string | null, y: string | null) => !x || !y ? x ?? y : digits(x) === digits(y) ? x : null;
-  const bets = a.bets.map((x, i): SlipBet => {
-    const y = b.bets[i], sum = x.checked ? x : y.checked ? y : null;
+  const both = (x: SlipBet, y: SlipBet): SlipBet => {
+    const sum = x.checked ? x : y.checked ? y : null;
     const number = (k: 'stake' | 'odds') => sum && !(x.checked && y.checked && x[k] !== y[k]) ? sum[k] : x[k] === null || y[k] === null ? x[k] ?? y[k] : x[k] === y[k] ? x[k] : null;
     return {
       ...x, event: !x.event || !y.event ? x.event ?? y.event : /\d/.test(x.event) && !/\d/.test(y.event) ? y.event : x.event,
@@ -433,8 +433,10 @@ export function agree(a: SlipReading, b: SlipReading): SlipReading {
       status: x.status !== 'pending' ? x.status : y.status, checked: x.checked || y.checked, sport: x.sport ?? y.sport,
       isBoostedBet: x.isBoostedBet || y.isBoostedBet, isFreebet: x.isFreebet || y.isFreebet, hasPa: x.hasPa || y.hasPa, multiple: x.multiple || y.multiple,
     };
-  });
-  return reading(bets, Math.max(a.otherBets, b.otherBets));
+  };
+  // Outras apostas do print: só confere uma com a outra quando as duas leituras acharam a mesma quantidade.
+  const others = a.others.length === b.others.length ? a.others.map((x, i) => both(x, b.others[i])) : a.others.length > b.others.length ? a.others : b.others;
+  return reading(a.bets.map((x, i) => both(x, b.bets[i])), others);
 }
 
 /** Dois bilhetes lado a lado: onde cortar a imagem para ler cada coluna sozinha (as linhas de um atrapalham as do outro). */

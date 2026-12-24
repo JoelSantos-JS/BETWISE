@@ -1,6 +1,6 @@
 import { suggestImprovementsFlow } from '@/ai/flows/suggest-improvements';
 import { generateBettingInsightsFlow } from '@/ai/flows/generate-betting-insights';
-import { extractBetFromImageFlow } from '@/ai/flows/extract-bet-from-image';
+import { extractBetFromImageFlow, extractEntriesFlow } from '@/ai/flows/extract-bet-from-image';
 import { NextRequest } from 'next/server';
 
 export async function POST(req: NextRequest) {
@@ -12,6 +12,22 @@ export async function POST(req: NextRequest) {
         image: body?.image,
         bookmakers: body?.bookmakers,
         accounts: body?.accounts,
+        apiKey: body?.apiKey,
+        model: body?.model,
+      });
+      return Response.json(result);
+    } catch (e: any) {
+      return new Response(e?.message ?? 'Internal Server Error', { status: 500 });
+    }
+  }
+  if (url.pathname.endsWith('/extractEntriesFlow')) {
+    try {
+      const body = await req.json();
+      const result = await extractEntriesFlow({
+        text: typeof body?.text === 'string' ? body.text : undefined,
+        image: typeof body?.image === 'string' ? body.image : undefined,
+        bookmakers: body?.bookmakers,
+        today: body?.today,
         apiKey: body?.apiKey,
         model: body?.model,
       });

@@ -19,7 +19,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { BetForm } from '@/components/bets/bet-form';
+import { BetForm, type BetPrefill } from '@/components/bets/bet-form';
+import { QuickEntry, takePrefill, type SaveOptions } from '@/components/bets/quick-entry';
 import { findTicketDuplicate } from '@/lib/bets/ticket-duplicates';
 import { SummaryCard } from '@/components/dashboard/summary-card';
 import { normalizedHouse, recordedLegs } from '@/lib/bankroll';
@@ -151,6 +152,8 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
     const [listLimit, setListLimit] = useState(40);
     const [statsLimit, setStatsLimit] = useState(40);
     const [isHouseRegistryOpen, setIsHouseRegistryOpen] = useState(false);
+    // Entrada da fila que a pessoa preferiu terminar no formulário completo.
+    const [prefill, setPrefill] = useState<BetPrefill | null>(() => view === 'register' ? takePrefill() : null);
 
     const { toast } = useToast();
 
@@ -1252,7 +1255,18 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
         }
     };
 
-    const handleSaveBet = async (betData: Omit<Bet, 'id'>, options?: { another?: boolean }) => {
+    const activeHouses = useMemo(() => bookmakers.filter(h => h.directoryActive === true), [bookmakers]);
+
+    // Na Visão geral as casas só são lidas quando a pessoa vai registrar algo por ali.
+    const loadHouses = useCallback(async () => {
+        if (!uid) return [];
+        const houses = await getDocs(collection(db, 'users', uid, 'bookmakers'));
+        const list = houses.docs.map(entry => ({ ...entry.data(), id: entry.id } as BookmakerType));
+        setBookmakers(list);
+        return list.filter(h => h.directoryActive === true);
+    }, [uid]);
+
+    const handleSaveBet = async (betData: Omit<Bet, 'id'>, options?: SaveOptions) => {
          if (!user) { toast({ variant: 'destructive', title: 'Erro', description: 'Você precisa estar logado.' }); return false; }
         const isEditing = !!betToEdit;
         const savedFields = betData;
@@ -1267,7 +1281,9 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
             const duplicate = await findTicketDuplicate(user.uid, betData.ticketKeys ?? [], betToEdit?.id).catch(() => null);
             if (duplicate) {
                 const when = duplicate.date ? ` em ${format(duplicate.date, 'dd/MM/yyyy')}` : '';
-                toast({ variant: 'destructive', title: 'Aposta já registrada', description: `O mesmo ID de bilhete já está em "${duplicate.event}"${when}. Não salvei de novo.` });
+                const text = `O mesmo ID de bilhete já está em "${duplicate.event}"${when}. Não salvei de novo.`;
+                if (options?.onProblem) options.onProblem(text);
+                else toast({ variant: 'destructive', title: 'Aposta já registrada', description: text });
                 return false;
             }
             if (isEditing) {
@@ -1281,8 +1297,11 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
                 toast({ title: "Aposta Atualizada!", description: `A aposta no evento "${betData.event}" foi atualizada.` });
                 setBetToEdit(null);
             } else {
-                await addDoc(betsCollectionRef, betToSave);
-                if (options?.another) {
+                const added = await addDoc(betsCollectionRef, betToSave);
+                if (view === 'overview') setBets(prev => [{ ...betData, id: added.id } as Bet, ...prev]);
+                if (options?.quiet) {
+                    // Várias de uma vez: a fila avisa no fim, com o total.
+                } else if (options?.another) {
                     toast({ title: "Aposta Adicionada!", description: `"${betData.event}" registrada. Pode lançar a próxima.` });
                 } else {
                     toast({ title: "Aposta Adicionada!", description: `Sua aposta em "${betData.event}" foi registrada.` });
@@ -1293,6 +1312,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
             return true;
         } catch (error) {
             console.error("Error saving bet:", error);
+            if (options?.onProblem) { options.onProblem('Não foi possível salvar. Confira a internet e tente de novo.'); return false; }
             toast({ variant: 'destructive', title: 'Erro ao salvar', description: 'Não foi possível salvar a aposta no banco de dados.' });
             return false;
         }
@@ -1499,7 +1519,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
                         </h1>
                         <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
                             {view === 'overview' ? 'Acompanhe o resultado, a meta e as apostas do dia.'
-                                : view === 'register' ? 'Escolha o tipo e registre uma aposta já feita ou seus giros grátis.'
+                                : view === 'register' ? 'Fale, digite ou mande os prints de várias apostas de uma vez. Ou preencha uma por uma no formulário.'
                                 : 'Consulte, filtre e finalize seus registros. Veja também os lucros por CPF.'}
                         </p>
                     </div>
@@ -1517,6 +1537,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
             </section>
 
             {view === 'overview' && <>
+            <QuickEntry className="mb-8" uid={uid} houses={null} loadHouses={loadHouses} onSave={handleSaveBet} />
             <LiveBoard className="mb-8" />
             <section id="resumo" className="mb-8 scroll-mt-24" aria-labelledby="banca-title">
                  <div className="flex flex-col md:flex-row items-start md:items-center justify-between mb-4 gap-4">
@@ -1574,13 +1595,18 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
             </section>
             </>}
 
+            {view === 'register' && !isLoading && (
+                <QuickEntry className="mx-auto mb-6 w-full max-w-3xl" uid={uid} houses={activeHouses} loadHouses={loadHouses} onSave={handleSaveBet}
+                    onOpenForm={setPrefill} />
+            )}
             {view === 'register' && (
                 <Card className="mx-auto w-full max-w-3xl overflow-hidden">
                     {isLoading ? <p role="status" className="p-5 text-sm text-muted-foreground">Carregando cadastro de casas…</p>
                     : <BetForm
                         presentation="page"
+                        prefill={prefill}
                         onSave={handleSaveBet}
-                        bookmakers={bookmakers.filter(h => h.directoryActive === true)}
+                        bookmakers={activeHouses}
                         onCancel={() => router.push('/dashboard/minhas-apostas')}
                     />}
                 </Card>

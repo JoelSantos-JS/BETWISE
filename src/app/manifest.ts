@@ -18,6 +18,11 @@ export default function manifest(): MetadataRoute.Manifest {
       { name: 'Ao vivo', short_name: 'Ao vivo', url: '/dashboard/ao-vivo', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] },
       { name: 'Registrar aposta', short_name: 'Registrar', url: '/dashboard/add-bet', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] },
     ],
+    // Android: "Compartilhar" na galeria ou no app da casa manda os prints direto para a fila de apostas.
+    share_target: {
+      action: '/compartilhar', method: 'post', enctype: 'multipart/form-data',
+      params: { title: 'title', text: 'text', url: 'url', files: [{ name: 'prints', accept: ['image/*'] }] },
+    },
     icons: [
       { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
       { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },

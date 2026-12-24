@@ -28,3 +28,24 @@ self.addEventListener('notificationclick', event => {
     await self.clients.openWindow(url);
   })());
 });
+
+// "Compartilhar" do Android: os prints ficam guardados só no aparelho até a tela de registro ler (e apagar).
+const SHARED = 'betwise-compartilhado';
+self.addEventListener('fetch', event => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'POST' || url.origin !== self.location.origin || url.pathname !== '/compartilhar') return;
+  event.respondWith((async () => {
+    try {
+      const form = await event.request.formData();
+      const cache = await caches.open(SHARED);
+      const prints = form.getAll('prints').filter(f => f instanceof File && f.type.startsWith('image/')).slice(0, 20);
+      const at = Date.now();
+      await Promise.all(prints.map((f, i) => cache.put(`/compartilhado/${at}-${String(i).padStart(2, '0')}`, new Response(f, { headers: { 'Content-Type': f.type } }))));
+      const text = [form.get('title'), form.get('text')].filter(x => typeof x === 'string' && x.trim()).join('\n').slice(0, 6000);
+      if (text) await cache.put(`/compartilhado/${at}-texto`, new Response(text, { headers: { 'Content-Type': 'text/plain' } }));
+      return Response.redirect('/dashboard/add-bet?compartilhado=1', 303);
+    } catch {
+      return Response.redirect('/dashboard/add-bet?compartilhado=falhou', 303);
+    }
+  })());
+});
