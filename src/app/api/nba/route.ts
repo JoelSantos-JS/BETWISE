@@ -25,7 +25,8 @@ export async function GET(req: NextRequest) {
     if (link != null) {
       const day = p.get('day') ?? '', event = p.get('event') ?? '', odds = Number(p.get('odds'));
       if (!link.trim() || link.length > 200 || event.length > 200 || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return Response.json({ error: 'Pedido inválido.' }, { status: 400 });
-      return Response.json(await linkPropBet({ text: link, event, day, odds: Number.isFinite(odds) && odds > 1 ? odds : null, strict: p.get('strict') === '1', market: isPropMarket(p.get('market')) ? p.get('market') as PropMarket : null }));
+      const iso = (k: string) => { const v = p.get(k), d = v && v.length < 40 ? new Date(v) : null; return d && !isNaN(d.getTime()) ? d.toISOString() : null; };
+      return Response.json(await linkPropBet({ text: link, event, day, odds: Number.isFinite(odds) && odds > 1 ? odds : null, strict: p.get('strict') === '1', market: isPropMarket(p.get('market')) ? p.get('market') as PropMarket : null, kickoff: iso('kickoff'), made: iso('made') }));
     }
     const box = p.get('box');
     if (box) {

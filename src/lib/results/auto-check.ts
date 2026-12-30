@@ -24,6 +24,7 @@ export type AutoCheck = {
   serpTries?: number | null; // buscas na SerpApi gastas com esta aposta
   missed?: ProviderId[] | null; // fontes que não têm este jogo; passa para a próxima
   firstLeg?: string | null; // aposta de classificação feita no jogo de ida: id da ida; procura a volta
+  gameOk?: boolean | null; // a pessoa conferiu que o jogo é esse mesmo
   hitAt?: string | null; // ISO: viu a linha batida ao vivo; fecha se continuar batida alguns minutos depois
 };
 
@@ -207,6 +208,31 @@ export function needsPlayers(bet: Pick<Bet, 'type' | 'betType' | 'subBets' | 'ev
   });
 }
 
+/** Com horário informado, o jogo tem de começar perto dele (cobre horário trocado de casa e atraso, não o jogo da véspera). */
+const KICKOFF_SLACK = 6 * HOUR;
+
+/**
+ * O jogo pode ser o desta aposta, pelo horário. Com horário informado, começa perto dele.
+ * Sem horário, não pode ter acabado antes de a aposta ser registrada: o mesmo time joga de novo dias depois.
+ * (Data escolhida no calendário fica à meia-noite: vale o dia inteiro.)
+ */
+export function gameFits(bet: Pick<Bet, 'tipKickoff' | 'date' | 'sport'>, kickoffIso: string) {
+  const at = Date.parse(kickoffIso), typed = typedKickoff(bet);
+  if (!Number.isFinite(at)) return false;
+  if (typed) return Math.abs(at - typed.getTime()) <= KICKOFF_SLACK;
+  const made = new Date(bet.date).getTime();
+  return !Number.isFinite(made) || at + GAME_LENGTH[sportKind(bet.sport) ?? 'football'] >= made;
+}
+
+/** Achou os times, mas em outro horário: diz qual jogo foi recusado, para a pessoa informar o horário. */
+function refusedNote(bet: Bet, fixtures: Fixture[]): string | null {
+  const out = fixtures.filter(f => !gameFits(bet, f.kickoff) && matchFixture(bet.event, [f])).sort((a, b) => b.kickoff.localeCompare(a.kickoff))[0];
+  if (!out) return null;
+  const game = `${out.home} x ${out.away}, ${brKickoff(new Date(out.kickoff)).replace(/^\d{4}-(\d\d)-(\d\d)T/, '$2/$1 às ')}`;
+  return typedKickoff(bet) ? `Só achei ${game}, longe do horário informado. Confira o horário do jogo.`
+    : `Só achei ${game}, que já tinha acabado quando você registrou. Informe o horário do seu jogo.`;
+}
+
 /** O jogo da aposta numa lista: o já achado antes (pelo id) ou o que bate com o evento. */
 export function fixtureFor(bet: Bet, fixtures: Fixture[], provider: ProviderId): { fixture: Fixture; swapped: boolean } | null {
   const prior = bet.autoCheck && bet.autoCheck.terms === betTerms(bet) ? bet.autoCheck : null;
@@ -217,7 +243,7 @@ export function fixtureFor(bet: Bet, fixtures: Fixture[], provider: ProviderId):
     const after = prior.kickoff ? Date.parse(prior.kickoff) : 0;
     return matchFixture(bet.event, fixtures.filter(f => f.id !== prior.firstLeg && Date.parse(f.kickoff) > after + 12 * HOUR));
   }
-  return matchFixture(bet.event, fixtures, typedKickoff(bet) ?? undefined);
+  return matchFixture(bet.event, fixtures.filter(f => gameFits(bet, f.kickoff)), typedKickoff(bet) ?? undefined);
 }
 
 /** Id do jogo na ESPN ("espn:eng.1:401879209" → liga e evento). */
@@ -254,6 +280,9 @@ export function applyFixtures(bet: Bet, fixtures: Fixture[], now: Date, provider
   const match = fixtureFor(bet, fixtures, provider);
   const sport = sportKind(bet.sport) ?? 'football';
   const base = { terms, provider, note: null, missed: prior?.missed ?? null } satisfies Partial<AutoCheck>;
+  // A gravação junta com o que já estava lá: sem isto, sobrava o jogo achado antes de a pessoa corrigir a aposta.
+  const noGame = { fixtureId: null, kickoff: null, fixture: null, hitAt: null } satisfies Partial<AutoCheck>;
+  const refused = match ? null : refusedNote(bet, fixtures);
   if (!match && prior?.firstLeg && !prior.fixtureId) {
     const since = prior.kickoff ? now.getTime() - Date.parse(prior.kickoff) : 0;
     return { autoCheck: since > SECOND_LEG_WITHIN
@@ -266,12 +295,12 @@ export function applyFixtures(bet: Bet, fixtures: Fixture[], now: Date, provider
     if (prior?.provider === 'espn' && prior.fixtureId && since < ESPN_LOST_AFTER)
       return { autoCheck: { ...prior, ...base, nextCheckAt: new Date(now.getTime() + RETRY_LIVE).toISOString() } };
     // A ESPN não cobre este jogo: passa para a próxima fonte.
-    return { autoCheck: { ...base, state: 'waiting', nextCheckAt: null, missed: [...new Set([...(prior?.missed ?? []), 'espn' as const])] } };
+    return { autoCheck: { ...base, ...noGame, state: refused ? 'not_found' : 'waiting', note: refused, nextCheckAt: null, missed: [...new Set([...(prior?.missed ?? []), 'espn' as const])] } };
   }
   if (!match) {
     const age = now.getTime() - (kickoff ?? new Date(bet.date)).getTime();
-    return { autoCheck: { ...base, state: 'not_found', nextCheckAt: age > GIVE_UP_AFTER ? null : new Date(now.getTime() + RETRY_NOT_FOUND).toISOString(),
-      note: 'Jogo não encontrado na fonte. Confira se o evento está como "Time A x Time B" e se a liga é coberta.' } };
+    return { autoCheck: { ...base, ...noGame, state: 'not_found', nextCheckAt: age > GIVE_UP_AFTER ? null : new Date(now.getTime() + RETRY_NOT_FOUND).toISOString(),
+      note: refused ?? 'Jogo não encontrado na fonte. Confira se o evento está como "Time A x Time B" e se a liga é coberta.' } };
   }
   const f = match.fixture;
   // A fonte que achou o jogo sai da lista das que não tinham (a ESPN pode achar numa segunda busca).
@@ -385,8 +414,11 @@ export function applySerp(bet: Bet, fixtures: Fixture[], now: Date): CheckUpdate
   const last = tries >= SERP_MAX_TRIES;
   const kickoff = typedKickoff(bet) ?? (prior?.kickoff ? new Date(prior.kickoff) : null);
   // Só vale o jogo do dia certo: a busca pode mostrar o confronto anterior entre os dois times.
-  const candidates = fixtures.filter(f => kickoff ? dayGap(brDay(new Date(f.kickoff)), brDay(kickoff)) <= 1
-    : brDay(new Date(f.kickoff)) >= shiftBrDay(brDay(new Date(bet.date)), -1));
+  const near = kickoff ? { ...bet, tipKickoff: brKickoff(kickoff) } : bet;
+  const candidates = fixtures.filter(f => f.timeKnown !== false ? gameFits(near, f.kickoff)
+    // A fonte deu só o dia: com horário informado, o mesmo dia; sem horário, do dia seguinte ao registro em diante se o jogo já acabou.
+    : kickoff ? dayGap(brDay(new Date(f.kickoff)), brDay(kickoff)) === 0
+      : brDay(new Date(f.kickoff)) > brDay(new Date(bet.date)) || (f.status !== 'finished' && brDay(new Date(f.kickoff)) === brDay(new Date(bet.date))));
   const match = matchFixture(bet.event, candidates, kickoff ?? undefined);
   const base = { terms, provider: 'serpapi' as const, serpTries: tries, note: null };
   const retry = (ms: number, note: string): CheckUpdate => last

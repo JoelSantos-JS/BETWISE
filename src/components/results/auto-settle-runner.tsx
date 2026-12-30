@@ -8,8 +8,8 @@ import { useAuth } from '@/context/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { db } from '@/lib/firebase';
 import type { Bet } from '@/lib/types';
-import { matchFixture, espnLeagueOf, type FeedId, type Fixture } from '@/lib/results/fixtures';
-import { applySerp, betTerms, brDay, espnEventOf, liveClose, needsPlayers, planCheck, shiftBrDay, withLineups, type CheckUpdate, type Sources, markPush } from '@/lib/results/auto-check';
+import { espnLeagueOf, type FeedId, type Fixture } from '@/lib/results/fixtures';
+import { applySerp, betTerms, brDay, espnEventOf, fixtureFor, liveClose, needsPlayers, planCheck, shiftBrDay, withLineups, type CheckUpdate, type Sources, markPush } from '@/lib/results/auto-check';
 import { canSettleEarly, earlySettlement } from '@/lib/results/early';
 import { planRun, slotOf as slot, updateFor } from '@/lib/results/run-plan';
 import { boardPlan, LIVE_AFTER } from '@/lib/results/board';
@@ -177,9 +177,8 @@ export function AutoSettleRunner() {
         const lineups = new Map<string, Promise<Lineups | null>>();
         for (const x of board) {
           const list = Number.isFinite(x.at) ? got.get(keyOf(x).key) ?? [] : blindKeys(x).flatMap(k => got.get(k.key) ?? []);
-          const byId = x.check?.fixtureId ? list.find(f => f.id === x.check!.fixtureId) : undefined;
-          const m = byId ? { fixture: byId, swapped: Boolean(x.check?.swapped) }
-            : list.length ? matchFixture(x.bet.event ?? '', list, Number.isFinite(x.at) ? new Date(x.at) : undefined) : null;
+          // A mesma escolha da conferência: não vale jogo que acabou antes de a aposta ser registrada.
+          const m = list.length ? fixtureFor(x.bet, list, 'espn') : null;
           let fixture = m?.fixture ?? null;
           // Aposta de jogador: escalação com os números de cada um, enquanto o jogo rola.
           const id = espnEventOf(fixture?.id);

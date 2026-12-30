@@ -120,6 +120,27 @@ export function teamScore(betName: string, names: string[]) {
   return Math.max(0, ...names.map(n => similarity(betName, n)));
 }
 
+/** Palavras que muitos times têm: só elas em comum não dizem que é o mesmo time ("Real" Madrid e "Real" Sociedad). */
+const SHARED_WORDS = new Set(('real city united utd town rovers county wanderers athletic atletico athletico sporting deportivo deportiva nacional racing union uniao '
+  + 'universidad independiente dinamo dynamo lokomotiv cska san santa los angeles new york manchester madrid milan milano sheffield bristol red bull al state central north south east west').split(' '));
+/** Time feminino, de base ou reserva: não é o time principal. */
+const SQUAD_WORDS = /^(?:women|woman|w|fem|feminino|feminina|femenino|femenina|sub|u\d{2}|ii|b)$/;
+
+/** O nome da aposta é claramente de outro time, embora pareça ("Los Angeles Lakers" e "Los Angeles Clippers"). */
+export function otherTeam(betName: string, names: string[]) {
+  const shown = names[0];
+  if (!shown || teamScore(betName, names) >= 0.95) return false;
+  const x = nameTokens(canonicalTeam(betName)), y = nameTokens(canonicalTeam(shown));
+  const squad = (t: string[]) => t.some(w => SQUAD_WORDS.test(w));
+  if (x.some(w => y.includes(w)) && squad(x) !== squad(y)) return true;
+  // "Botafogo" sem estado é o do Rio.
+  if (x.join(' ') === 'botafogo' && /^botafogo (?:sp|pb|ribeirao|paraiba)/.test(y.join(' '))) return true;
+  const near = (p: string, q: string) => p === q || (Math.min(p.length, q.length) >= 4 && (p.startsWith(q) || q.startsWith(p)));
+  const common = x.filter(t => y.some(u => near(t, u)));
+  if (!common.length || !common.every(t => SHARED_WORDS.has(t))) return false;
+  return x.some(t => !y.some(u => near(t, u))) && y.some(t => !x.some(u => near(t, u)));
+}
+
 export type FixtureMatch = { fixture: Fixture; swapped: boolean; score: number };
 
 /**
@@ -131,8 +152,10 @@ export function matchFixture(event: string, fixtures: Fixture[], near?: Date): F
   if (!teams) return null;
   const [t1, t2] = teams;
   const scored = fixtures.map(f => {
-    const direct = Math.min(teamScore(t1, f.homeNames), teamScore(t2, f.awayNames));
-    const swapped = Math.min(teamScore(t1, f.awayNames), teamScore(t2, f.homeNames));
+    // Um dos times é outro: o jogo não serve nessa ordem, por mais que os nomes se pareçam.
+    const okDirect = !otherTeam(t1, f.homeNames) && !otherTeam(t2, f.awayNames), okSwapped = !otherTeam(t1, f.awayNames) && !otherTeam(t2, f.homeNames);
+    const direct = okDirect ? Math.min(teamScore(t1, f.homeNames), teamScore(t2, f.awayNames)) : 0;
+    const swapped = okSwapped ? Math.min(teamScore(t1, f.awayNames), teamScore(t2, f.homeNames)) : 0;
     const hours = near ? Math.abs(new Date(f.kickoff).getTime() - near.getTime()) / 3_600_000 : 0;
     const penalty = Math.min(0.2, hours / 240);
     // Um time igual e o outro só parecido ("Real Sociedad B" no ESPN como "Sanse"): guarda para a reserva abaixo.
@@ -140,7 +163,7 @@ export function matchFixture(event: string, fixtures: Fixture[], near?: Date): F
     const pair = (a: number, b: number, ta: string, tb: string, na: string[], nb: string[]) =>
       (a >= 0.95 && (b >= 0.4 || looseAbbr(tb, nb))) || (b >= 0.95 && (a >= 0.4 || looseAbbr(ta, na)));
     const d1 = teamScore(t1, f.homeNames), d2 = teamScore(t2, f.awayNames), s1 = teamScore(t1, f.awayNames), s2 = teamScore(t2, f.homeNames);
-    const strong = pair(d1, d2, t1, t2, f.homeNames, f.awayNames) ? { swapped: false } : pair(s1, s2, t1, t2, f.awayNames, f.homeNames) ? { swapped: true } : null;
+    const strong = okDirect && pair(d1, d2, t1, t2, f.homeNames, f.awayNames) ? { swapped: false } : okSwapped && pair(s1, s2, t1, t2, f.awayNames, f.homeNames) ? { swapped: true } : null;
     return { fixture: f, swapped: swapped > direct, score: Math.max(direct, swapped) - penalty, strong, penalty };
   });
   const good = scored.filter(x => x.score >= 0.6).sort((a, b) => b.score - a.score).map(({ fixture, swapped, score }) => ({ fixture, swapped, score }));

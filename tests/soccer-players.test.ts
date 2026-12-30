@@ -99,7 +99,7 @@ test('shows live progress of a player bet', () => {
 });
 
 test('fetches the lineup only for a finished ESPN game with a player bet', async () => {
-  const bet = { id: 'b', type: 'single', sport: 'Futebol', event: ev, betType: 'Mbappé para marcar', status: 'pending', date: new Date() } as unknown as Bet;
+  const bet = { id: 'b', type: 'single', sport: 'Futebol', event: ev, betType: 'Mbappé para marcar', status: 'pending', date: new Date('2026-12-14T15:00:00Z') } as unknown as Bet;
   assert.equal(needsPlayers(bet), true);
   assert.equal(needsPlayers({ ...bet, betType: 'Over 2.5 gols' } as Bet), false);
   let calls = 0;

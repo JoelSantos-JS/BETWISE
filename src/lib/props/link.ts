@@ -1,13 +1,15 @@
 // Liga uma aposta de jogador já registrada (texto livre) a um jogador e a um jogo da NBA na ESPN.
 // Roda no servidor: na rota /api/nba e na conferência que manda os avisos no celular.
 import { espnDay } from '../results/espn-feed';
-import type { Fixture } from '../results/fixtures';
+import { brKickoff, gameFits } from '../results/auto-check';
+import { otherTeam, teamScore, type Fixture } from '../results/fixtures';
 import { nameScore, nameTokens, plain, splitEvent } from '../results/market';
 import { nbaTeams, searchPlayers, teamRoster, type NbaPlayer } from './espn-nba';
 import type { PlayerProp, PropMarket } from './model';
 import { parsePropParts, type PropParts } from './parse';
 
-export type LinkInput = { text: string; event?: string | null; day: string; odds?: number | null; strict?: boolean; market?: PropMarket | null };
+export type LinkInput = { text: string; event?: string | null; day: string; odds?: number | null; strict?: boolean; market?: PropMarket | null;
+  /** Horário informado e hora do registro da aposta (ISO): sem eles, vale qualquer jogo do time perto do dia. */ kickoff?: string | null; made?: string | null };
 export type LinkResult = { ok: true; prop: PlayerProp } | { ok: false; reason: 'mercado' | 'jogador' | 'jogo' | 'fonte'; note: string };
 
 const shift = (day: string, n: number) => new Date(new Date(day + 'T12:00:00-03:00').getTime() + n * 86_400_000).toISOString().slice(0, 10);
@@ -71,6 +73,16 @@ async function rosterFallback(name: string, teamAbbr: string | null | undefined,
 const playsIn = (f: Fixture, teamName: string) => [f.home, ...f.homeNames].some(n => plain(n) === plain(teamName)) ? 'home'
   : [f.away, ...f.awayNames].some(n => plain(n) === plain(teamName)) ? 'away' : null;
 
+/** O evento diz contra quem é: o jogo tem de ser contra esse adversário. Evento sem os dois times não filtra. */
+function rightOpponent(f: Fixture, teamName: string, event?: string | null) {
+  const teams = event ? splitEvent(event) : null;
+  if (!teams) return true;
+  const home = playsIn(f, teamName) === 'home', mine = home ? [f.home, ...f.homeNames] : [f.away, ...f.awayNames], other = home ? [f.away, ...f.awayNames] : [f.home, ...f.homeNames];
+  const is = (t: string, names: string[]) => names.some(n => sameAbbr(t, n)) || (teamScore(t, names) >= 0.6 && !otherTeam(t, names));
+  const rival = is(teams[0], mine) ? teams[1] : is(teams[1], mine) ? teams[0] : null;
+  return rival === null || is(rival, other);
+}
+
 /** Acha jogador e jogo. day é o dia de Brasília do jogo (ou do registro, quando não há horário). */
 export async function linkPropBet(input: LinkInput): Promise<LinkResult> {
   const parts = parsePropParts(input.text);
@@ -94,11 +106,16 @@ export async function linkPropBet(input: LinkInput): Promise<LinkResult> {
   // Dois jogadores empatados e nenhum time no jogo para desempatar: melhor não chutar.
   if (ranked.length > 1 && ranked[0].s === ranked[1].s && ranked[0].s < 1.5) return { ok: false, reason: 'jogador', note: `Mais de um jogador combina com "${name}".` };
   const player = ranked[0].p;
+  const typed = input.kickoff ? new Date(input.kickoff) : null;
+  const terms = typed || input.made ? { sport: 'Basquete', date: new Date(input.made ?? NaN), tipKickoff: typed ? brKickoff(typed) : null } : null;
+  let refused: Fixture | null = null;
   for (const day of [input.day, shift(input.day, 1), shift(input.day, -1)]) {
     const feed = await espnDay(day, 'basketball').catch(() => null);
     if (!feed) continue;
-    const f = feed.fixtures.find(x => playsIn(x, player.teamName));
-    if (!f) continue;
+    // O time joga dia sim, dia não: não vale o jogo que acabou antes do registro, nem contra outro adversário.
+    const games = feed.fixtures.filter(x => playsIn(x, player.teamName));
+    const f = games.filter(x => (!terms || gameFits(terms, x.kickoff)) && rightOpponent(x, player.teamName, input.event)).sort((a, b) => a.kickoff.localeCompare(b.kickoff))[0];
+    if (!f) { refused ??= games[0] ?? null; continue; }
     const home = playsIn(f, player.teamName) === 'home';
     return {
       ok: true,
@@ -110,5 +127,6 @@ export async function linkPropBet(input: LinkInput): Promise<LinkResult> {
       },
     };
   }
+  if (refused) return { ok: false, reason: 'jogo', note: `Só achei ${refused.home} x ${refused.away}, ${brKickoff(new Date(refused.kickoff)).replace(/^\d{4}-(\d\d)-(\d\d)T/, '$2/$1 às ')}, que não parece ser o jogo desta aposta. Informe o horário do seu jogo.` };
   return { ok: false, reason: 'jogo', note: `Não achei jogo do ${player.teamName} perto de ${input.day.split('-').reverse().join('/')}.` };
 }

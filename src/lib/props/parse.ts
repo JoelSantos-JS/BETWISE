@@ -104,7 +104,8 @@ const NOT_BASKETBALL = /tenis|volei|americano|american|mma|ufc|e-?sports?|beiseb
 const MARKET_SET: Record<PropMarket, true> = { points: true, rebounds: true, assists: true, threes: true, steals: true, blocks: true, turnovers: true, pra: true, pr: true, pa: true, ra: true, dd: true, td: true };
 const BASKETBALL_ONLY: PropMarket[] = ['points', 'rebounds', 'threes', 'blocks', 'pra', 'pr', 'pa', 'ra', 'dd', 'td'];
 
-export type PropCandidate = { text: string; event: string; day: string; odds: number | null; strict: boolean; terms: string; market: PropMarket | null };
+export type PropCandidate = { text: string; event: string; day: string; odds: number | null; strict: boolean; terms: string; market: PropMarket | null;
+  /** Horário informado na aposta (ISO). */ kickoff: string | null; /** Quando a aposta foi registrada (ISO). */ made: string | null };
 
 /** Dia de Brasília (YYYY-MM-DD), igual ao da conferência. */
 const brDay = (d: Date) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(d);
@@ -132,11 +133,14 @@ export function propCandidate(bet: { type?: string; status?: string; sport?: str
   const day = /^\d{4}-\d{2}-\d{2}/.test(bet.tipKickoff ?? '') ? bet.tipKickoff!.slice(0, 10) : bet.date instanceof Date && !isNaN(bet.date.getTime()) ? brDay(bet.date) : null;
   if (!day) return null;
   const odds = Number(bet.odds);
+  const typed = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(bet.tipKickoff ?? '') ? new Date(bet.tipKickoff + ':00-03:00') : null;
+  const kickoff = typed && !isNaN(typed.getTime()) ? typed.toISOString() : null;
   return {
     text: bet.betType, event: bet.event ?? '', day, odds: Number.isFinite(odds) && odds > 1 ? odds : null,
     strict: !basketball && !parts.teamAbbr && !picked && !!parsed.market && !BASKETBALL_ONLY.includes(parsed.market),
-    // v4: "3pt conseguidos" e nome com grafia diferente (elenco do time); muda os termos para tentar de novo as que falharam antes.
-    terms: `${bet.betType}|${bet.event ?? ''}|${day}|${parsed.market ?? ''}|v4`, market: parsed.market,
+    // v5: com o horário informado, para procurar de novo quando ele muda. v4: "3pt conseguidos" e nome com grafia diferente (elenco do time); muda os termos para tentar de novo as que falharam antes.
+    terms: `${bet.betType}|${bet.event ?? ''}|${day}|${parsed.market ?? ''}|v5${kickoff ? '|' + kickoff : ''}`, market: parsed.market,
+    kickoff, made: bet.date instanceof Date && !isNaN(bet.date.getTime()) ? bet.date.toISOString() : null,
   };
 }
 

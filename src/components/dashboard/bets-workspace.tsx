@@ -1,6 +1,7 @@
 "use client";
 
 import { LiveBoard } from '@/components/results/live-board';
+import { WrongGameReview } from '@/components/results/wrong-game-review';
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import type { Bet, Bookmaker as BookmakerType, FreeSpin } from '@/lib/types';
 import { Button } from '@/components/ui/button';
@@ -1536,6 +1537,7 @@ export function BetsWorkspace({ view }: { view: 'overview' | 'register' | 'histo
                 </div>
             </section>
 
+            {view === 'history' && <WrongGameReview className="mb-6" />}
             {view === 'overview' && <>
             <QuickEntry className="mb-8" uid={uid} houses={null} loadHouses={loadHouses} onSave={handleSaveBet} />
             <LiveBoard className="mb-8" />

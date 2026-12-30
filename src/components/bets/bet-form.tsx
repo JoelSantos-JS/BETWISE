@@ -248,7 +248,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     },
   });
 
-  const { control, handleSubmit, watch, formState: { isSubmitting }, setValue, getValues } = form;
+  const { control, handleSubmit, watch, formState: { isSubmitting, dirtyFields }, setValue, getValues } = form;
   const anotherRef = useRef(false);
   const { fields, append, remove, replace } = useFieldArray({ control, name: "subBets" as never});
 
@@ -709,6 +709,10 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
         finalData.guaranteedProfit = guaranteedProfit;
         finalData.profitPercentage = profitPercentage;
     }
+    // Aposta nova de hoje: guarda a hora em que foi salva (o calendário dá meia-noite, e a tela pode ter ficado aberta desde ontem).
+    // A conferência usa essa hora para não pegar um jogo que acabou antes.
+    const savedAt = new Date();
+    if (!betToEdit && (!dirtyFields.date || finalData.date.toDateString() === savedAt.toDateString())) finalData.date = savedAt;
     finalData.earnedFreebetValue = finalData.earnedFreebetValue || null;
     finalData.isBoostedBet = finalData.type === 'single' ? Boolean(finalData.isBoostedBet) : null;
 
@@ -937,7 +941,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                                 <FormItem className="sm:col-span-2">
                                     <FormLabel>Horário do jogo (Brasília, opcional)</FormLabel>
                                     <FormControl><Input className="h-11" type="datetime-local" {...field} value={field.value ?? ''} /></FormControl>
-                                    <p className="text-xs text-muted-foreground">Com o horário, a conferência automática acha o jogo mais rápido. Sem ele, o app procura no dia da aposta e no seguinte.</p>
+                                    <p className="text-xs text-muted-foreground">Com o horário, a conferência automática acha o jogo mais rápido. Sem ele, o app procura no dia da aposta e no seguinte, sem contar jogo que já acabou.</p>
                                     <FormMessage />
                                 </FormItem>
                             )} />

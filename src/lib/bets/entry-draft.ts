@@ -4,6 +4,7 @@ import type { ExtractBetFromImageOutput } from '@/ai/flows/extract-bet-from-imag
 import { exactHouse } from '../bankroll';
 import { settleBetProfit } from '../bet-settlement';
 import { needsLayConfirmation } from '../recorded-lay';
+import { FIRST_CHECK_AFTER } from '../results/auto-check';
 import { matchFixture, teamScore, type Fixture } from '../results/fixtures';
 import { splitEvent } from '../results/market';
 import { calculateSurebet } from '../surebet-calculator';
@@ -44,14 +45,16 @@ const legOf = (l: ReadLeg, houses: Bookmaker[]): DraftLeg => ({
   cashbackValue: l.cashbackValue, cashbackMode: l.cashbackMode, ticketId: l.ticketId ?? '',
 });
 
-export function toDraft(e: ReadEntry, houses: Bookmaker[], from: EntryDraft['from']): EntryDraft {
+export function toDraft(e: ReadEntry, houses: Bookmaker[], from: EntryDraft['from'], now = new Date()): EntryDraft {
+  // No print, a hora mais à vista costuma ser a do bilhete, não a do jogo: horário de jogo que já acabou não entra sozinho.
+  const past = from === 'print' && e.status === 'pending' && !!e.kickoff && Date.parse(e.kickoff + ':00-03:00') + FIRST_CHECK_AFTER < now.getTime();
   const legs = e.legs.map(l => legOf(l, houses));
   // Cash out precisa do valor recebido e surebet fechada precisa da perna que pagou: entram pendentes, para finalizar depois.
   const settled = e.status === 'cashed_out' || (legs.length > 1 && e.status !== 'pending');
   return {
-    id: uid(), type: e.type, sport: SPORTS.includes(e.sport ?? '') ? e.sport! : 'Futebol', event: e.event ?? '', team: e.team, kickoff: e.kickoff ?? '', day: e.day,
+    id: uid(), type: e.type, sport: SPORTS.includes(e.sport ?? '') ? e.sport! : 'Futebol', event: e.event ?? '', team: e.team, kickoff: past ? '' : e.kickoff ?? '', day: e.day,
     status: settled || e.status === 'cashed_out' ? 'pending' : e.status as EntryDraft['status'], isBoostedBet: e.isBoostedBet && legs.length === 1, earnedFreebetValue: e.earnedFreebetValue,
-    legs, from, said: e.said, notes: [...e.notes, ...(settled ? ['O bilhete já aparece encerrado. Entra como pendente; finalize em Minhas apostas.'] : [])],
+    legs, from, said: e.said, notes: [...e.notes, ...(past ? ['O horário lido no print já passou. Informe o horário do jogo.'] : []), ...(settled ? ['O bilhete já aparece encerrado. Entra como pendente; finalize em Minhas apostas.'] : [])],
   };
 }
 
