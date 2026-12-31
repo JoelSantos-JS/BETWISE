@@ -26,7 +26,11 @@ function open(): Promise<IDBDatabase | null> {
     } catch { resolve(null); }
   });
 }
+// O que ainda não foi gravado no aparelho: vale antes do que está lá.
+const pending = new Map<string, Saved<unknown>>();
 async function load<T>(key: string): Promise<Saved<T> | null> {
+  const waiting = pending.get(key);
+  if (waiting) return waiting as Saved<T>;
   const db = await open();
   if (!db) return null;
   return new Promise(resolve => {
@@ -37,10 +41,16 @@ async function load<T>(key: string): Promise<Saved<T> | null> {
     } catch { resolve(null); }
   });
 }
-async function save<T>(key: string, value: Saved<T>) {
+async function write(key: string, value: Saved<unknown>) {
   const db = await open();
-  if (!db) return;
-  try { db.transaction('rows', 'readwrite').objectStore('rows').put(value, key); } catch { /* fica sem cache */ }
+  try { db?.transaction('rows', 'readwrite').objectStore('rows').put(value, key); } catch { /* fica sem cache */ }
+  if (pending.get(key) === value) pending.delete(key);
+}
+/** Gravar milhares de apostas trava o celular por um instante: espera a tela desenhar primeiro. */
+function save<T>(key: string, value: Saved<T>) {
+  pending.set(key, value);
+  const go = () => void write(key, value);
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(go, { timeout: 2000 }); else setTimeout(go, 200);
 }
 
 // Timestamp vira Date: o IndexedDB guarda Date, mas perde os métodos do Timestamp.
@@ -60,13 +70,14 @@ export async function readAllRows<T extends { id: string; date: Date }>(uid: str
     const fresh = await readDatedRows<T>(ref, { start, end });
     const recent = (d: Date) => d instanceof Date && d >= start && d < end;
     const ids = new Set(fresh.map(r => r.id));
-    const rows = [...saved.rows.filter(r => !ids.has(r.id) && !recent(r.date)), ...fresh]
-      .sort((a, b) => b.date.getTime() - a.date.getTime());
-    void save(key, { at: saved.at, rows: plain(rows) as T[] });
-    return rows;
+    const byDate = (a: T, b: T) => b.date.getTime() - a.date.getTime();
+    const old = saved.rows.filter(r => !ids.has(r.id) && !recent(r.date));
+    // As guardadas já estão no formato do IndexedDB; só as novas precisam de conversão.
+    save(key, { at: saved.at, rows: [...old, ...plain(fresh) as T[]].sort(byDate) });
+    return [...old, ...fresh].sort(byDate);
   }
   const rows = await readDatedRows<T>(ref);
-  void save(key, { at: now.getTime(), rows: plain(rows) as T[] });
+  save(key, { at: now.getTime(), rows: plain(rows) as T[] });
   if (dirty) { try { localStorage.removeItem(dirtyKey(uid)); } catch { /* nada */ } }
   return rows;
 }

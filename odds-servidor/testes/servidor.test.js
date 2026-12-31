@@ -55,3 +55,19 @@ test('conferir-casas não pede nada sem a confirmação, e aponta a casa que fal
   const r = roda({ ODDS_CONFERIR: 'vps' }, 'bettou');
   assert.equal(r.status, 1); assert.match(r.stdout, /^FALHA +Bettou: 0 jogos/);
 });
+
+test('respostas grandes saem comprimidas para quem aceita, e iguais às normais', async t => {
+  const pasta = copia(t), porta = await portaLivre();
+  const arquivo = path.join(pasta, 'casas.json'), cfg = JSON.parse(fs.readFileSync(arquivo, 'utf8'));
+  for (let i = 0; i < 40; i++) cfg.casas.push({ id: `extra${i}`, nome: `Casa extra ${i}`, site: 'https://exemplo.invalid', coleta: null });
+  fs.writeFileSync(arquivo, JSON.stringify(cfg));
+  t.servidor = spawn(process.execPath, ['--require', './sem-rede.js', 'server.js'], { cwd: pasta, env: ambiente({ PORT: String(porta), ODDS_API_TOKEN: senha }), stdio: 'ignore' });
+  const ler = codificacao => new Promise((ok, erro) => require('node:http').get({ host: '127.0.0.1', port: porta, path: '/api/v1/estado', headers: { Authorization: `Bearer ${senha}`, ...(codificacao && { 'Accept-Encoding': codificacao }) } }, r => {
+    const partes = []; r.on('data', d => partes.push(d)); r.on('end', () => ok({ tipo: r.headers['content-encoding'], corpo: Buffer.concat(partes) }));
+  }).on('error', erro));
+  for (let i = 0; ; i++) { try { await ler(); break; } catch (e) { if (i > 50) throw e; await new Promise(r => setTimeout(r, 100)); } }
+  const normal = await ler(), menor = await ler('gzip, deflate, br');
+  assert.equal(normal.tipo, undefined); assert.equal(menor.tipo, 'gzip');
+  assert.ok(menor.corpo.length < normal.corpo.length / 3);
+  assert.deepEqual(JSON.parse(require('node:zlib').gunzipSync(menor.corpo)).casas.map(c => c.id), JSON.parse(normal.corpo).casas.map(c => c.id));
+});

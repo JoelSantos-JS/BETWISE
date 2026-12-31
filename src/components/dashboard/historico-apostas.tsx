@@ -1,5 +1,6 @@
 "use client";
 
+import { memo, startTransition, useDeferredValue, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
@@ -28,7 +29,32 @@ import { WrongGameReview } from "@/components/results/wrong-game-review";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { recordedLegs } from "@/lib/bankroll";
+import type { Bet } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+const semAcento = (texto: string) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+// Só redesenha o cartão da aposta que mudou.
+const CartaoHistorico = memo(function CartaoHistorico({ bet, editar, excluir, finalizar }: {
+  bet: Bet; editar: (bet: Bet) => void; excluir: (bet: Bet) => void; finalizar: (bet: Bet) => void;
+}) {
+  return (
+    <BetCard
+      bet={bet}
+      onEdit={() => editar(bet)}
+      onDelete={() => excluir(bet)}
+      onResolve={() => finalizar(bet)}
+    />
+  );
+});
+
+const PRIMEIROS = 8;
+/** Desenha primeiro o que cabe na tela; o resto da página da lista entra logo em seguida, sem travar o toque. */
+function CartoesHistorico({ bets, ...acoes }: { bets: Bet[] } & Omit<React.ComponentProps<typeof CartaoHistorico>, 'bet'>) {
+  const [todos, setTodos] = useState(false);
+  useEffect(() => { startTransition(() => setTodos(true)); }, []);
+  return <>{(todos ? bets : bets.slice(0, PRIMEIROS)).map(bet => <CartaoHistorico key={bet.id} bet={bet} {...acoes} />)}</>;
+}
 
 export function HistoricoApostas() {
   const estado = useBetsWorkspace('history');
@@ -60,6 +86,19 @@ export function HistoricoApostas() {
     setBetToResolve,
   } = estado;
 
+  // O texto de busca de cada aposta é montado uma vez, não a cada letra digitada.
+  const buscaveis = useMemo(() => {
+    const casas = new Map(bookmakers.map(h => [h.id, h.name]));
+    return filteredBets.map(bet => {
+      const labels = recordedLegs(bet).flatMap(leg => [leg.bookmaker, leg.bookmakerId ? casas.get(leg.bookmakerId) : undefined]);
+      return { bet, texto: semAcento([bet.event, bet.sport, bet.betType, ...labels].filter(Boolean).join(' ')) };
+    });
+  }, [filteredBets, bookmakers]);
+  // O campo responde na hora; a lista acompanha assim que der.
+  const query = semAcento(useDeferredValue(historyQuery).trim());
+  const list = useMemo(() => buscaveis.filter(x => x.texto.includes(query)).map(x => x.bet), [buscaveis, query]);
+  const naTela = useMemo(() => list.slice(0, listLimit), [list, listLimit]);
+
   if (authLoading) {
     return (
       <Carregando
@@ -88,12 +127,6 @@ export function HistoricoApostas() {
   }
 
   const renderBetList = () => {
-    const query = historyQuery.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const list = filteredBets.filter(bet => {
-        const labels = recordedLegs(bet).flatMap(leg => [leg.bookmaker, bookmakers.find(h => h.id === leg.bookmakerId)?.name]);
-        return [bet.event, bet.sport, bet.betType, ...labels].filter(Boolean).join(' ')
-            .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(query);
-    });
     if (list.length > 0) {
       return (
         <>
@@ -115,15 +148,12 @@ export function HistoricoApostas() {
                 : "grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3"
             )}
           >
-            {list.slice(0, listLimit).map(bet => (
-              <BetCard
-                key={bet.id}
-                bet={bet}
-                onEdit={() => setBetToEdit(bet)}
-                onDelete={() => setBetToDelete(bet)}
-                onResolve={() => setBetToResolve(bet)}
-              />
-            ))}
+            <CartoesHistorico
+              bets={naTela}
+              editar={setBetToEdit}
+              excluir={setBetToDelete}
+              finalizar={setBetToResolve}
+            />
           </div>
 
           {list.length > listLimit && (

@@ -2,13 +2,13 @@ import Link from 'next/link';
 import { Brand } from '@/components/layout/brand';
 import { MainNav } from '@/components/main-nav';
 import { UserNav } from '@/components/user-nav';
-import { AutoSettleRunner } from '@/components/results/auto-settle-runner';
+import { Conferencia } from '@/components/results/conferencia';
 import { SettledBanners } from '@/components/results/settled-banners';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
-      <AutoSettleRunner />
+      <Conferencia />
       <a
         href="#dashboard-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"

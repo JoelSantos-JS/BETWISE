@@ -1,13 +1,14 @@
 "use client";
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import type { Bet, Bookmaker as BookmakerType, FreeSpin } from '@/lib/types';
 
 import { Filter } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { Dialog } from '@/components/ui/dialog';
 
-import { type BetPrefill } from '@/components/bets/bet-form';
-import { takePrefill, type SaveOptions } from '@/components/bets/quick-entry';
+import type { BetPrefill } from '@/components/bets/bet-form';
+import type { SaveOptions } from '@/components/bets/quick-entry';
+import { calcBetNet, calcBetStake, isSurebetType } from '@/lib/bets/net';
 import { findTicketDuplicate } from '@/lib/bets/ticket-duplicates';
 
 import { normalizedHouse } from '@/lib/bankroll';
@@ -24,54 +25,9 @@ import { calculateSurebet } from '@/lib/surebet-calculator';
 import { toValidDate } from '@/lib/utils';
 import { BETS_CHANGED_EVENT, BET_SAVED_EVENT } from '@/lib/results/settings';
 import { manualResolution } from '@/lib/bet-resolution';
+import { useSobDemanda } from '@/hooks/use-sob-demanda';
 
-export const isSurebetType = (type: Bet['type'] | string | null | undefined) => {
-    if (!type) return false;
-    if (type === 'surebet' || type === 'pa_surebet') return true;
-    if (typeof type === 'string') return type.toLowerCase().includes('surebet');
-    return false;
-};
-
-export const calcBetNet = (bet: Bet) => {
-    if (bet.status === 'pending' || bet.status === 'void') return 0;
-    if (bet.realizedProfit !== null && bet.realizedProfit !== undefined) return bet.realizedProfit;
-
-    if (bet.type === 'single') {
-        const stake = bet.stake ?? 0;
-        const odds = bet.odds ?? 0;
-        if (bet.status === 'won') return (stake * odds) - stake;
-        if (bet.status === 'lost') return -stake;
-        return 0;
-    }
-
-    if (isSurebetType(bet.type)) {
-        const recalculated = bet.subBets ? calculateSurebet(bet.subBets) : null;
-        const guaranteedProfit = bet.guaranteedProfit ?? recalculated?.guaranteedProfit ?? 0;
-        const combinedPaidStake = recalculated?.totalStake ?? (bet.subBets
-            ? (bet.subBets.reduce((s, sb) => s + ((sb.isFreebet ? 0 : (sb.stake ?? 0))), 0) ?? 0)
-            : (bet.totalStake ?? 0));
-
-        if (bet.status === 'lost') return -combinedPaidStake;
-
-        if (bet.status === 'won') return guaranteedProfit;
-        return 0;
-    }
-
-    return 0;
-};
-
-export const calcBetStake = (bet: Bet) => {
-    if (bet.type === 'single') return bet.stake ?? 0;
-    if (isSurebetType(bet.type)) {
-        // Use recalculated stake to ensure consistency
-        const recalculated = bet.subBets ? calculateSurebet(bet.subBets) : null;
-        const combinedPaidStake = recalculated?.totalStake ?? (bet.subBets
-            ? (bet.subBets.reduce((s, sb) => s + ((sb.isFreebet ? 0 : (sb.stake ?? 0))), 0) ?? 0)
-            : (bet.totalStake ?? 0));
-        return combinedPaidStake;
-    }
-    return 0;
-};
+export { calcBetNet, calcBetStake, isSurebetType };
 
 export type BetsView = 'overview' | 'register' | 'history';
 
@@ -127,9 +83,20 @@ export function useBetsWorkspace(view: BetsView) {
     const [statsLimit, setStatsLimit] = useState(40);
     const [isHouseRegistryOpen, setIsHouseRegistryOpen] = useState(false);
     // Entrada da fila que a pessoa preferiu terminar no formulário completo.
-    const [prefill, setPrefill] = useState<BetPrefill | null>(() => view === 'register' ? takePrefill() : null);
+    const [prefill, setPrefill] = useState<BetPrefill | null>(null);
+    useEffect(() => {
+        // Só a tela de registro usa a entrada rápida: as outras não carregam o código dela por causa disto.
+        if (view !== 'register') return;
+        let active = true;
+        void import('@/components/bets/quick-entry').then(({ takePrefill }) => {
+            const waiting = active ? takePrefill() : null;
+            if (waiting) setPrefill(waiting);
+        });
+        return () => { active = false; };
+    }, [view]);
 
     const { toast } = useToast();
+    const savedWhileLoading = useRef<Bet[]>([]);
 
     const uid = user?.uid;
     const storageKey = uid ? `betwise:history-filters:v1:${uid}` : null;
@@ -173,6 +140,7 @@ export function useBetsWorkspace(view: BetsView) {
             return;
         }
         let active = true;
+        savedWhileLoading.current = [];
         setIsLoading(true);
 
         const loadView = async () => {
@@ -188,7 +156,9 @@ export function useBetsWorkspace(view: BetsView) {
                         }),
                     ]);
                     if (!active) return;
-                    setBets(betRows);
+                    // A entrada rápida já funciona durante a leitura: a aposta salva nesse meio tempo não pode sumir da tela.
+                    const lidas = new Set(betRows.map(b => b.id));
+                    setBets([...savedWhileLoading.current.filter(b => !lidas.has(b.id)), ...betRows]);
                     setFreeSpins(spinRows);
                     const data = settings?.data();
                     setShowForecast(data?.showDailyForecast === true);
@@ -380,7 +350,7 @@ export function useBetsWorkspace(view: BetsView) {
         }
     };
 
-    const monthlyProfitSummary = useMemo(() => {
+    const monthlyProfitSummary = useSobDemanda(() => {
         const now = new Date();
         const currentYear = now.getFullYear();
         const currentMonth = now.getMonth();
@@ -441,7 +411,7 @@ export function useBetsWorkspace(view: BetsView) {
         }, 0);
     }, [bets, freeSpins]);
 
-    const todayForecast = useMemo(() => {
+    const todayForecast = useSobDemanda(() => {
         const start = startOfDay(new Date());
         const end = endOfDay(start);
         return bets.reduce((sum, bet) => {
@@ -558,7 +528,7 @@ export function useBetsWorkspace(view: BetsView) {
     }, [freeSpins, profitFilter, minProfit, maxProfit, dayFilter]);
 
     // Filtered statistics
-    const filteredStats = useMemo(() => {
+    const filteredStats = useSobDemanda(() => {
         const filteredFreeSpinsProfit = filteredFreeSpins.reduce((acc, fs) => acc + (fs.wonAmount ?? 0), 0);
         const filteredProfit = filteredBets.reduce((acc, bet) => acc + calcBetNet(bet), 0) + filteredFreeSpinsProfit;
 
@@ -645,7 +615,7 @@ export function useBetsWorkspace(view: BetsView) {
         };
     }, [filteredBets, filteredFreeSpins]);
 
-    const boostedBetStats = useMemo(() => {
+    const boostedBetStats = useSobDemanda(() => {
         const boostedBets = filteredBets.filter((bet) => bet.type === 'single' && bet.isBoostedBet);
         const totalStaked = boostedBets.reduce((sum, bet) => sum + (bet.stake ?? 0), 0);
         const totalNet = boostedBets.reduce((sum, bet) => sum + calcBetNet(bet), 0);
@@ -682,7 +652,7 @@ export function useBetsWorkspace(view: BetsView) {
         };
     }, [filteredBets]);
 
-    const allBetsStats = useMemo(() => {
+    const allBetsStats = useSobDemanda(() => {
         const rows = bets.map(bet => {
             const staked = calcBetStake(bet);
             const net = calcBetNet(bet);
@@ -736,7 +706,7 @@ export function useBetsWorkspace(view: BetsView) {
         };
     }, [bets]);
 
-    const statsOptions = useMemo(() => {
+    const statsOptions = useSobDemanda(() => {
         const sports = Array.from(new Set(bets.map(b => b.sport).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
         const bookmakerSet = new Set<string>();
         for (const bet of bets) {
@@ -749,9 +719,9 @@ export function useBetsWorkspace(view: BetsView) {
         return { sports, bookmakers: bookmakersList };
     }, [bets]);
 
-    const statsRowsFiltered = useMemo(() => {
+    const statsRowsFiltered = useSobDemanda(() => {
         const normalizedType = (value: string) => value.trim().toLowerCase();
-        let rows = allBetsStats.rows.slice();
+        let rows = allBetsStats().rows.slice();
 
         if (statsTypeFilter !== 'all') {
             rows = rows.filter(({ bet }) => {
@@ -797,10 +767,10 @@ export function useBetsWorkspace(view: BetsView) {
 
         rows.sort(sorters[statsSort] ?? sorters.date_desc);
         return rows;
-    }, [allBetsStats.rows, statsTypeFilter, statsStatusFilter, statsSportFilter, statsBookmakerFilter, statsRoiMin, statsRoiMax, statsSort]);
+    }, [allBetsStats, statsTypeFilter, statsStatusFilter, statsSportFilter, statsBookmakerFilter, statsRoiMin, statsRoiMax, statsSort]);
 
-    const statsSummary = useMemo(() => {
-        const rows = statsRowsFiltered;
+    const statsSummary = useSobDemanda(() => {
+        const rows = statsRowsFiltered();
         const totalStaked = rows.reduce((sum, row) => sum + row.staked, 0);
         const totalNet = rows.reduce((sum, row) => sum + row.net, 0);
         const totalProfit = rows.reduce((sum, row) => sum + (row.net > 0 ? row.net : 0), 0);
@@ -846,7 +816,7 @@ export function useBetsWorkspace(view: BetsView) {
         };
     }, [statsRowsFiltered]);
 
-    const cpfStats = useMemo(() => {
+    const cpfStats = useSobDemanda(() => {
         const ensureBucket = (byCpf: Record<string, { key: string; cpf: string; accountName: string; profit: number; betsCount: number }>, rawCpf: string, rawAccountName: string) => {
             const cleanCpf = rawCpf.trim();
             const key = cleanCpf || 'SEM_CPF';
@@ -922,7 +892,7 @@ export function useBetsWorkspace(view: BetsView) {
     }, [filteredBets]);
 
     // Daily breakdown (apostas por dia)
-    const dailyStats = useMemo(() => {
+    const dailyStats = useSobDemanda(() => {
         const labels = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
         const byDay = Array.from({ length: 7 }, (_, i) => ({
             day: i,
@@ -1006,7 +976,7 @@ export function useBetsWorkspace(view: BetsView) {
         return byDay.filter(d => daysToShow.includes(d.day));
     }, [filteredBets, dayFilter]);
 
-    const dailyMonthResultChart = useMemo(() => {
+    const dailyMonthResultChart = useSobDemanda(() => {
         const now = new Date();
         const base = new Date(`${chartMonth}-01T00:00:00`);
         const month = Number.isFinite(base.getTime()) ? base : now;
@@ -1019,7 +989,7 @@ export function useBetsWorkspace(view: BetsView) {
         };
     }, [bets, freeSpins, chartMonth]);
 
-    const monthlyStats = useMemo(() => {
+    const monthlyStats = useSobDemanda(() => {
         const byMonth: Record<string, {
             key: string;
             year: number;
@@ -1250,7 +1220,11 @@ export function useBetsWorkspace(view: BetsView) {
                 setBetToEdit(null);
             } else {
                 const added = await addDoc(betsCollectionRef, betToSave);
-                if (view === 'overview') setBets(prev => [{ ...betData, id: added.id } as Bet, ...prev]);
+                if (view === 'overview') {
+                    const saved = { ...betData, id: added.id } as Bet;
+                    savedWhileLoading.current.unshift(saved);
+                    setBets(prev => [saved, ...prev]);
+                }
                 if (options?.quiet) {
                     // Várias de uma vez: a fila avisa no fim, com o total.
                 } else if (options?.another) {
@@ -1386,8 +1360,21 @@ export function useBetsWorkspace(view: BetsView) {
     };
 
 
+    // As contas abaixo só rodam se a tela aberta usar o resultado.
     return {
-        user, authLoading, bets, setBets, bookmakers, setBookmakers, freeSpins, setFreeSpins, isLoading, setIsLoading, isExporting, setIsExporting, betToEdit, setBetToEdit, betToDelete, setBetToDelete, betToResolve, setBetToResolve, dailyGoal, setDailyGoal, showForecast, setShowForecast, savingForecast, setSavingForecast, historyQuery, setHistoryQuery, historyLayout, setHistoryLayout, isBookmakerFormOpen, setIsBookmakerFormOpen, bookmakerToEdit, setBookmakerToEdit, filterStatus, setFilterStatus, dateFilter, setDateFilter, chartMonth, setChartMonth, dayFilter, setDayFilter, customDateStart, setCustomDateStart, customDateEnd, setCustomDateEnd, selectedMonth, setSelectedMonth, profitFilter, setProfitFilter, minProfit, setMinProfit, maxProfit, setMaxProfit, statsTypeFilter, setStatsTypeFilter, statsStatusFilter, setStatsStatusFilter, statsSportFilter, setStatsSportFilter, statsBookmakerFilter, setStatsBookmakerFilter, statsRoiMin, setStatsRoiMin, statsRoiMax, setStatsRoiMax, statsSort, setStatsSort, filtersOwner, setFiltersOwner, historyLoadedKey, setHistoryLoadedKey, historyErrorKey, setHistoryErrorKey, historyRefresh, setHistoryRefresh, listLimit, setListLimit, statsLimit, setStatsLimit, isHouseRegistryOpen, setIsHouseRegistryOpen, prefill, setPrefill, uid, period, historyReady, historyFailed, periodLabel, betTypeLabels, getBetTypeLabel, betStatusLabels, betTypeLabel, formatCurrency, betToRow, exportBets, monthlyProfitSummary, todayBets, todayProfit, todayForecast, filteredBets, filteredFreeSpins, filteredStats, boostedBetStats, allBetsStats, statsOptions, statsRowsFiltered, statsSummary, cpfStats, dailyStats, dailyMonthResultChart, monthlyStats, handleQuickResolve, handleSaveForecast, handleSaveDailyGoal, activeHouses, loadHouses, handleSaveBet, handleDeleteBet, handleOpenBookmakerForm, handleSaveBookmaker, handleExport,
+        get monthlyProfitSummary() { return monthlyProfitSummary(); },
+        get todayForecast() { return todayForecast(); },
+        get filteredStats() { return filteredStats(); },
+        get boostedBetStats() { return boostedBetStats(); },
+        get allBetsStats() { return allBetsStats(); },
+        get statsOptions() { return statsOptions(); },
+        get statsRowsFiltered() { return statsRowsFiltered(); },
+        get statsSummary() { return statsSummary(); },
+        get cpfStats() { return cpfStats(); },
+        get dailyStats() { return dailyStats(); },
+        get dailyMonthResultChart() { return dailyMonthResultChart(); },
+        get monthlyStats() { return monthlyStats(); },
+        user, authLoading, bets, setBets, bookmakers, setBookmakers, freeSpins, setFreeSpins, isLoading, setIsLoading, isExporting, setIsExporting, betToEdit, setBetToEdit, betToDelete, setBetToDelete, betToResolve, setBetToResolve, dailyGoal, setDailyGoal, showForecast, setShowForecast, savingForecast, setSavingForecast, historyQuery, setHistoryQuery, historyLayout, setHistoryLayout, isBookmakerFormOpen, setIsBookmakerFormOpen, bookmakerToEdit, setBookmakerToEdit, filterStatus, setFilterStatus, dateFilter, setDateFilter, chartMonth, setChartMonth, dayFilter, setDayFilter, customDateStart, setCustomDateStart, customDateEnd, setCustomDateEnd, selectedMonth, setSelectedMonth, profitFilter, setProfitFilter, minProfit, setMinProfit, maxProfit, setMaxProfit, statsTypeFilter, setStatsTypeFilter, statsStatusFilter, setStatsStatusFilter, statsSportFilter, setStatsSportFilter, statsBookmakerFilter, setStatsBookmakerFilter, statsRoiMin, setStatsRoiMin, statsRoiMax, setStatsRoiMax, statsSort, setStatsSort, filtersOwner, setFiltersOwner, historyLoadedKey, setHistoryLoadedKey, historyErrorKey, setHistoryErrorKey, historyRefresh, setHistoryRefresh, listLimit, setListLimit, statsLimit, setStatsLimit, isHouseRegistryOpen, setIsHouseRegistryOpen, prefill, setPrefill, uid, period, historyReady, historyFailed, periodLabel, betTypeLabels, getBetTypeLabel, betStatusLabels, betTypeLabel, formatCurrency, betToRow, exportBets, todayBets, todayProfit, filteredBets, filteredFreeSpins, handleQuickResolve, handleSaveForecast, handleSaveDailyGoal, activeHouses, loadHouses, handleSaveBet, handleDeleteBet, handleOpenBookmakerForm, handleSaveBookmaker, handleExport,
     };
 }
 

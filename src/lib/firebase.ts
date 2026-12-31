@@ -2,7 +2,6 @@ import { initializeApp, getApps, getApp } from "firebase/app";
 import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
 import {
   browserLocalPersistence,
-  browserPopupRedirectResolver,
   browserSessionPersistence,
   connectAuthEmulator,
   getAuth,
@@ -20,14 +19,15 @@ const firebaseConfig = {
 };
 
 // Teste local: com NEXT_PUBLIC_FIREBASE_TESTE=1 usa o Firebase de mentira (emulador), nunca o projeto de verdade.
-const teste = process.env.NEXT_PUBLIC_FIREBASE_TESTE === '1' && process.env.NODE_ENV !== 'production';
+export const teste = process.env.NEXT_PUBLIC_FIREBASE_TESTE === '1' && process.env.NODE_ENV !== 'production';
 const novo = !getApps().length;
 const app = novo ? initializeApp(teste ? { apiKey: 'demo', projectId: 'demo-betwise' } : firebaseConfig) : getApp();
 const db = getFirestore(app);
 const auth = typeof window === "undefined"
   ? getAuth(app)
   : initializeAuth(app, {
-      popupRedirectResolver: browserPopupRedirectResolver,
+      // Sem popupRedirectResolver: o login é só por e-mail e senha. Com ele, o celular baixava uma página
+      // do Google e esperava por ela antes de restaurar a sessão, em toda abertura.
       // Use the same first choice on login and on cold reload. Firebase can
       // still restore and migrate existing IndexedDB sessions.
       persistence: [

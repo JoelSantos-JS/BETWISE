@@ -1,5 +1,6 @@
 'use strict';
 const http = require('node:http');
+const zlib = require('node:zlib');
 const fs = require('node:fs');
 const path = require('node:path');
 const { URL } = require('node:url');
@@ -86,7 +87,14 @@ function send(res, status, body, type = 'text/html; charset=utf-8') {
 }
 
 function sendJSON(res, status, obj) {
-  send(res, status, JSON.stringify(obj), 'application/json; charset=utf-8');
+  const corpo = JSON.stringify(obj);
+  // As listas têm centenas de KB e muito texto repetido: comprimidas, chegam bem menores ao site
+  if (corpo.length < 2048 || !/\bgzip\b/.test((res.req && res.req.headers['accept-encoding']) || '')) return send(res, status, corpo, 'application/json; charset=utf-8');
+  zlib.gzip(corpo, { level: 4 }, (erro, dados) => {
+    if (erro) return send(res, status, corpo, 'application/json; charset=utf-8');
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' });
+    res.end(dados);
+  });
 }
 
 function serveStatic(req, res, pathname) {
