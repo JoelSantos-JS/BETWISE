@@ -6,16 +6,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { doc, getDoc } from 'firebase/firestore';
 import { Camera, Check, Loader2, Merge, Mic, Pencil, Save, Send, Split, Square, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useSpeech } from '@/hooks/use-speech';
 import { useToast } from '@/hooks/use-toast';
-import { db } from '@/lib/firebase';
 import { cn, formatBRL } from '@/lib/utils';
-import { fromAi, fromSlip, joinDrafts, missingOf, needsForm, numberOf, repeatedIds, splitDraft, SPORTS, surebetGroups, toBet, toDraft, vagueMarket, wantsGame, withGame,
-  type AiBet, type DraftLeg, type EntryDraft } from '@/lib/bets/entry-draft';
+import { doubtsOf, joinDrafts, missingOf, needsForm, numberOf, repeatedIds, splitDraft, SPORTS, surebetGroups, toBet, toDraft, vagueMarket, wantsGame, withGame,
+  type DraftLeg, type EntryDraft } from '@/lib/bets/entry-draft';
+import { savedAiKey } from '@/lib/bets/ai-key';
+import { askGemini, readPrint } from '@/lib/bets/print-reading';
 import { takeShared } from '@/lib/bets/entry-shared';
 import { readEntries, type ReadEntry } from '@/lib/bets/entry-text';
 import { splitEvent } from '@/lib/results/market';
@@ -23,13 +23,14 @@ import type { Fixture } from '@/lib/results/fixtures';
 import { calculateSurebet } from '@/lib/surebet-calculator';
 import type { Bet, Bookmaker } from '@/lib/types';
 import type { BetPrefill } from './bet-form';
+import { BetEvaluationButton } from './bet-evaluation-button';
 
 export type SaveOptions = { another?: boolean; quiet?: boolean; onProblem?: (text: string) => void };
 type Props = {
   uid: string | null | undefined; /** null = ainda não lidas (Visão geral). */ houses: Bookmaker[] | null; loadHouses: () => Promise<Bookmaker[]>;
   onSave: (bet: Omit<Bet, 'id'>, options?: SaveOptions) => void | boolean | Promise<void | boolean>;
   /** Na tela do formulário: preenche ali mesmo. Sem ele, vai para "Registrar aposta". */
-  onOpenForm?: (prefill: BetPrefill) => void; className?: string;
+  onOpenForm?: (prefill: BetPrefill) => void; /** O formulário tem uma aposta começada e não salva. */ formBusy?: () => boolean; className?: string;
 };
 
 const MAX_PRINTS = 20;
@@ -55,13 +56,6 @@ function gamesOf(day: string, sport: string): Promise<Fixture[]> {
   return list;
 }
 
-const toDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(reader.result as string);
-  reader.onerror = () => reject(new Error('Falha ao abrir a imagem.'));
-  reader.readAsDataURL(file);
-});
-
 const field = 'h-11 w-full rounded-md border border-input bg-background px-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 const EXAMPLES = [
   ['Uma aposta', 'Flamengo x Palmeiras, mais de 2,5 gols, odd 1,85, 50 reais na Betano'],
@@ -70,7 +64,7 @@ const EXAMPLES = [
   ['Surebet', 'surebet Arsenal x Chelsea, Betano mais de 2,5 gols odd 2,10 100 reais, bet365 menos de 2,5 gols odd 2,05 102 reais'],
 ];
 
-export function QuickEntry({ uid, houses: given, loadHouses, onSave, onOpenForm, className }: Props) {
+export function QuickEntry({ uid, houses: given, loadHouses, onSave, onOpenForm, formBusy, className }: Props) {
   const router = useRouter();
   const { toast } = useToast();
   const [loaded, setLoaded] = useState<Bookmaker[] | null>(null);
@@ -79,6 +73,7 @@ export function QuickEntry({ uid, houses: given, loadHouses, onSave, onOpenForm,
   const [drafts, setDrafts] = useState<EntryDraft[]>([]);
   const [owner, setOwner] = useState<string | null>(null);
   const [shots, setShots] = useState<Record<string, string>>({});
+  const sources = useRef<Record<string, File>>({});
   const [editing, setEditing] = useState<Set<string>>(new Set());
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -111,38 +106,33 @@ export function QuickEntry({ uid, houses: given, loadHouses, onSave, onOpenForm,
   // Fila guardada de antes: precisa das casas para mostrar.
   useEffect(() => { if (uid && drafts.length && !houses) void needHouses().catch(() => setMessage('Não consegui carregar suas casas. Confira a internet e recarregue a página.')); }, [uid, drafts.length, houses, needHouses]);
 
-  const geminiKey = useCallback(async () => {
-    if (!uid) return null;
-    try {
-      const data = (await getDoc(doc(db, 'users', uid, 'settings', 'ai'))).data();
-      return typeof data?.geminiApiKey === 'string' && data.geminiApiKey ? { apiKey: data.geminiApiKey as string, model: (data.geminiModel as string) ?? '' } : null;
-    } catch { return null; }
-  }, [uid]);
-
-  const askGemini = async (key: { apiKey: string; model: string }, input: { text?: string; image?: string }, list: Bookmaker[]) => {
-    const res = await fetch('/api/genkit/extractEntriesFlow', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...input, ...key, bookmakers: list.map(h => h.name), today: brDay(new Date()) }) });
-    if (!res.ok) throw new Error(await res.text());
-    return fromAi(((await res.json())?.bets ?? []) as AiBet[]);
+  /** Procura o jogo do dia para completar o adversário e o horário e arrumar nome lido errado. */
+  const findGame = (d: EntryDraft): Promise<EntryDraft> => {
+    if (!wantsGame(d)) return Promise.resolve(d);
+    const today = brDay(new Date()), tomorrow = brDay(new Date(Date.now() + 86_400_000));
+    const sport = d.sport === 'Basquete' ? 'basketball' : 'football';
+    return Promise.all((d.day ? [d.day] : [today, tomorrow]).map(day => gamesOf(day, sport))).then(days => withGame(d, days.flat()));
   };
 
   /** Entra na fila e, por trás, procura o jogo do dia para completar o adversário e o horário. */
   const enqueue = (entries: ReadEntry[], list: Bookmaker[], from: EntryDraft['from']) => {
     const added = entries.map(e => toDraft(e, list, from));
     setDrafts(prev => [...prev, ...added]);
-    for (const d of added) if (wantsGame(d)) {
-      const today = brDay(new Date()), tomorrow = brDay(new Date(Date.now() + 86_400_000));
-      const sport = d.sport === 'Basquete' ? 'basketball' : 'football';
-      void Promise.all((d.day ? [d.day] : [today, tomorrow]).map(day => gamesOf(day, sport))).then(days => {
-        const found = withGame(d, days.flat());
-        if (found === d) return;
-        // Se a pessoa já mexeu no jogo enquanto procurava, vale o que ela escreveu.
-        setDrafts(prev => prev.map(x => x.id !== d.id || x.event !== d.event || x.kickoff || x.legs[0]?.betType !== d.legs[0]?.betType || x.legs.length !== d.legs.length ? x
-          : { ...x, event: found.event, kickoff: found.kickoff, notes: found.notes, legs: x.legs.map((l, i) => ({ ...l, betType: found.legs[i].betType })) }));
-      });
-    }
+    for (const d of added) void findGame(d).then(found => {
+      if (found === d) return;
+      // Se a pessoa já mexeu no jogo enquanto procurava, vale o que ela escreveu.
+      setDrafts(prev => prev.map(x => x.id !== d.id || x.event !== d.event || x.kickoff || x.legs[0]?.betType !== d.legs[0]?.betType || x.legs.length !== d.legs.length ? x
+        : { ...x, event: found.event, kickoff: found.kickoff, notes: found.notes, doubts: found.doubts, legs: x.legs.map((l, i) => ({ ...l, betType: found.legs[i].betType })) }));
+    });
     return added;
   };
+
+  /** Uma aposta só vai direto para o formulário, já com o jogo procurado (sem esperar demais por ele). */
+  const fillForm = async (d: EntryDraft, shot?: File) => {
+    const ready = await Promise.race([findGame(d), new Promise<EntryDraft>(done => setTimeout(() => done(d), 2500))]);
+    toForm({ key: ready.id, draft: ready, shot });
+  };
+  const toForm = (prefill: BetPrefill) => { if (onOpenForm) onOpenForm(prefill); else { waiting = prefill; router.push('/dashboard/add-bet'); } };
 
   const readText = async (raw: string, from: 'fala' | 'texto') => {
     const said = raw.trim();
@@ -151,10 +141,10 @@ export function QuickEntry({ uid, houses: given, loadHouses, onSave, onOpenForm,
     setMessage(null);
     setBusy('Lendo a entrada…');
     try {
-      const list = await needHouses(), key = await geminiKey();
+      const list = await needHouses(), key = await savedAiKey(uid);
       let entries: ReadEntry[] = [], note: string | null = null;
       if (key) {
-        try { entries = (await askGemini(key, { text: said }, list)).map((e, _, all) => ({ ...e, said: all.length === 1 ? said : '' })); }
+        try { entries = (await askGemini(key, { text: said }, list.map(h => h.name), brDay(new Date()))).map((e, _, all) => ({ ...e, said: all.length === 1 ? said : '' })); }
         catch (e) { console.error('Gemini não leu o texto', e); note = 'O Gemini não respondeu, então li no seu aparelho. Confira os campos.'; }
       }
       if (!entries.length) entries = readEntries(said, list.map(h => h.name));
@@ -175,33 +165,42 @@ export function QuickEntry({ uid, houses: given, loadHouses, onSave, onOpenForm,
     if (lock.current) { setMessage('Espere terminar a leitura de agora e mande de novo.'); return; }
     lock.current = true;
     const batch = images.slice(0, MAX_PRINTS), failed: number[] = [];
-    let total = 0, fellBack = false;
+    const noAi: number[] = [];
+    let total = 0, kept = false;
     setMessage(null);
     setBusy('Preparando a leitura…');
     try {
       const list = await needHouses();
-      let key = await geminiKey();
+      let key = await savedAiKey(uid);
       for (const [i, file] of batch.entries()) {
-        setBusy(batch.length > 1 ? `Lendo print ${i + 1} de ${batch.length}…` : 'Lendo o print…');
+        const where = batch.length > 1 ? `print ${i + 1} de ${batch.length}` : 'o print';
+        setBusy(`Lendo ${where}…`);
         let entries: ReadEntry[] = [];
-        if (key) {
-          try { entries = await askGemini(key, { image: await toDataUrl(file) }, list); }
-          catch (e) { console.error('Gemini não leu o print', e); key = null; fellBack = true; }
-        }
-        if (!entries.length) {
-          try {
-            const { readSlipImage } = await import('@/lib/bets/slip-ocr');
-            entries = fromSlip(await readSlipImage(file, list.map(h => h.name)));
-          } catch (e) { console.error('Leitura do print no aparelho falhou', e); }
-        }
+        try {
+          const r = await readPrint(file, list.map(h => h.name), key, brDay(new Date()), () => setBusy(`Faltou algo n${batch.length > 1 ? 'o ' : ''}${where}. Conferindo com o Gemini…`));
+          entries = r.entries;
+          // Uma falha não tira a IA dos outros prints; cota estourada ou chave recusada, sim.
+          if (r.ai === 'falhou') { noAi.push(i + 1); if (r.stopAi) key = null; }
+        } catch (e) { console.error('Leitura do print falhou', e); }
         if (!entries.length) { failed.push(i + 1); continue; }
+        if (batch.length === 1 && entries.length === 1) {
+          if (!formBusy?.()) {
+            setBusy('Preenchendo o formulário…');
+            await fillForm(toDraft(entries[0], list, 'print'), file);
+            setMessage([noAi.length ? 'O Gemini não respondeu, então ficou a leitura do seu aparelho.' : null, images.length > 1 ? null : 'Preenchi o formulário abaixo com o print.'].filter(Boolean).join(' '));
+            return;
+          }
+          kept = true;
+        }
         const added = enqueue(entries, list, 'print'), url = URL.createObjectURL(file);
         urls.current.push(url);
         total += added.length;
+        for (const d of added) sources.current[d.id] = file;
         setShots(prev => ({ ...prev, ...Object.fromEntries(added.map(d => [d.id, url])) }));
       }
       setMessage([
-        fellBack ? 'O Gemini não respondeu, então li no seu aparelho.' : null,
+        kept ? 'O formulário ainda tem uma aposta sem salvar. Deixei esta aqui na fila.' : null,
+        noAi.length ? `O Gemini não respondeu${batch.length > 1 ? ` ${noAi.length === 1 ? `no print ${noAi[0]}` : `nos prints ${noAi.join(', ')}`}` : ''}, então ficou a leitura do seu aparelho.` : null,
         failed.length ? (batch.length === 1 ? 'Não achei uma aposta nesse print. Tente recortar só o bilhete.' : `Não achei aposta ${failed.length === 1 ? `no print ${failed[0]}` : `nos prints ${failed.join(', ')}`}. Tente recortar só o bilhete.`) : null,
         images.length > MAX_PRINTS ? `Li os primeiros ${MAX_PRINTS}. Mande o resto depois.` : null,
         total && batch.length > 1 ? `Achei ${total} ${total === 1 ? 'aposta' : 'apostas'}.` : null,
@@ -247,17 +246,17 @@ export function QuickEntry({ uid, houses: given, loadHouses, onSave, onOpenForm,
   // ---------- Fila ----------
 
   const change = (id: string, patch: Partial<EntryDraft>) => {
-    setDrafts(prev => prev.map(d => d.id === id ? { ...d, ...patch } : d));
+    setDrafts(prev => prev.map(d => d.id === id ? { ...d, ...patch, ...('event' in patch ? { doubts: undefined } : {}) } : d));
     setProblems(({ [id]: _, ...rest }) => rest);
     // Continua aberta enquanto a pessoa digita, mesmo que já esteja completa.
     setEditing(prev => prev.has(id) ? prev : new Set(prev).add(id));
   };
-  const changeLeg = (d: EntryDraft, legId: string, patch: Partial<DraftLeg>) => change(d.id, { legs: d.legs.map(l => l.id === legId ? { ...l, ...patch } : l) });
+  const changeLeg = (d: EntryDraft, legId: string, patch: Partial<DraftLeg>) => change(d.id, { legs: d.legs.map(l => l.id === legId ? { ...l, ...patch, doubts: l.doubts?.filter(x => !(x === 'mercado' && 'betType' in patch) && !(x === 'casa' && 'house' in patch)) } : l) });
   const remove = (id: string) => setDrafts(prev => prev.filter(d => d.id !== id));
 
   const repeated = useMemo(() => repeatedIds(drafts, houses ?? []), [drafts, houses]);
   const groups = useMemo(() => surebetGroups(drafts), [drafts]);
-  const ready = houses ? drafts.filter(d => !missingOf(d, houses).length && !needsForm(d) && !repeated.has(d.id)) : [];
+  const ready = houses ? drafts.filter(d => !missingOf(d, houses).length && !needsForm(d) && !repeated.has(d.id) && !doubtsOf(d).length) : [];
   const noHouse = houses ? drafts.filter(d => d.legs.some(l => !houses.some(h => h.id === l.house))) : [];
 
   const save = async (list: EntryDraft[]) => {
@@ -280,16 +279,10 @@ export function QuickEntry({ uid, houses: given, loadHouses, onSave, onOpenForm,
   };
 
   const openForm = (d: EntryDraft) => {
-    const name = (id: string) => houses?.find(h => h.id === id)?.name ?? null, leg = d.legs[0], one = d.legs.length === 1;
-    const prefill: BetPrefill = { key: d.id, kickoff: d.kickoff, bet: {
-      local: true, type: d.type, sport: d.sport, event: d.event, betType: one ? leg.betType : null, bookmaker: one ? name(leg.house) : null, stake: one ? numberOf(leg.stake) : null,
-      odds: one ? numberOf(leg.odds) : null, status: d.status, earnedFreebetValue: d.earnedFreebetValue, isBoostedBet: d.isBoostedBet, ticketId: one ? leg.ticketId : null,
-      subBets: one ? [] : d.legs.map(l => ({ bookmaker: name(l.house), betType: l.betType, odds: numberOf(l.odds), stake: numberOf(l.stake), isFreebet: l.isFreebet, hasPa: l.hasPa,
-        cashbackValue: l.cashbackValue, cashbackMode: l.cashbackMode, ticketId: l.ticketId })),
-    } };
+    if (formBusy?.() && !window.confirm('O formulário tem uma aposta sem salvar. Trocar por esta?')) return;
     remove(d.id);
-    if (onOpenForm) onOpenForm(prefill);
-    else { waiting = prefill; try { localStorage.setItem(queueKey(uid!), JSON.stringify(drafts.filter(x => x.id !== d.id))); } catch { /* ok */ } router.push('/dashboard/add-bet'); }
+    if (!onOpenForm) try { localStorage.setItem(queueKey(uid!), JSON.stringify(drafts.filter(x => x.id !== d.id))); } catch { /* ok */ }
+    toForm({ key: d.id + Date.now(), draft: d, shot: sources.current[d.id] });
   };
 
   const mic = () => {
@@ -488,6 +481,7 @@ export function QuickEntry({ uid, houses: given, loadHouses, onSave, onOpenForm,
             {drafts.map(d => (
               <DraftCard
                 key={d.id}
+                uid={uid}
                 draft={d}
                 houses={houses}
                 shot={shots[d.id]}
@@ -532,12 +526,12 @@ function HouseOptions({ houses }: { houses: Bookmaker[] }) {
 
 const STATUS: Record<EntryDraft['status'], string> = { pending: 'Pendente', won: 'Ganha', lost: 'Perdida', void: 'Anulada' };
 
-function DraftCard({ draft: d, houses, shot, open, repeated, problem, saving, onToggle, onChange, onLeg, onRemove, onSave, onOpenForm, onSplit }: {
-  draft: EntryDraft; houses: Bookmaker[]; shot?: string; open: boolean; repeated: boolean; problem?: string; saving: boolean;
+function DraftCard({ uid, draft: d, houses, shot, open, repeated, problem, saving, onToggle, onChange, onLeg, onRemove, onSave, onOpenForm, onSplit }: {
+  uid: string | null | undefined; draft: EntryDraft; houses: Bookmaker[]; shot?: string; open: boolean; repeated: boolean; problem?: string; saving: boolean;
   onToggle: () => void; onChange: (patch: Partial<EntryDraft>) => void; onLeg: (id: string, patch: Partial<DraftLeg>) => void;
   onRemove: () => void; onSave: () => void; onOpenForm: () => void; onSplit: () => void;
 }) {
-  const missing = missingOf(d, houses), lay = needsForm(d), complete = !missing.length && !lay, showFields = open || !complete, many = d.legs.length > 1;
+  const missing = missingOf(d, houses), lay = needsForm(d), complete = !missing.length && !lay, doubts = doubtsOf(d), showFields = open || !complete || doubts.length > 0, many = d.legs.length > 1;
   const teams = splitEvent(d.event), house = (id: string) => houses.find(h => h.id === id)?.name ?? '';
   const money = (raw: string) => { const n = numberOf(raw); return n === null ? '' : formatBRL(n).replace(' ', '\u00a0'); };
   const sure = many && complete ? calculateSurebet(d.legs.map(l => ({ betType: l.betType, odds: numberOf(l.odds)!, stake: numberOf(l.stake)!, isFreebet: l.isFreebet, cashbackValue: l.cashbackValue, cashbackMode: l.cashbackMode }))) : null;
@@ -593,6 +587,7 @@ function DraftCard({ draft: d, houses, shot, open, repeated, problem, saving, on
       )}
 
       {missing.length > 0 && <p className="text-sm leading-6 text-aviso">Falta: {missing.join(', ')}.</p>}
+      {doubts.length > 0 && <p className="text-sm leading-6 text-aviso">Li com dúvida: {doubts.join(', ')}. Confira no print; se estiver certo, é só salvar.</p>}
       {lay && <p className="text-sm leading-6 text-aviso">Lay precisa da responsabilidade. Termine no formulário.</p>}
       {repeated && <p className="text-sm leading-6 text-aviso">Parece repetida nesta fila. Só salva se você tocar em Salvar nela.</p>}
       {problem && <p role="alert" className="text-sm leading-6 text-perda">{problem}</p>}
@@ -727,6 +722,8 @@ function DraftCard({ draft: d, houses, shot, open, repeated, problem, saving, on
         </fieldset>
       )}
 
+      {!many && !lay && d.status === 'pending' && <BetEvaluationButton uid={uid} fields={{ sport: d.sport, event: d.event, betType: d.legs[0].betType, odds: numberOf(d.legs[0].odds), tipKickoff: d.kickoff, date: null }} />}
+
       <div className="flex min-w-0 flex-wrap items-center gap-1.5 pt-1">
         <Button
           type="button"
@@ -738,7 +735,7 @@ function DraftCard({ draft: d, houses, shot, open, repeated, problem, saving, on
           <Check aria-hidden="true" /> Salvar
         </Button>
 
-        {complete && (
+        {complete && !doubts.length && (
           <Button
             type="button"
             variant="ghost"

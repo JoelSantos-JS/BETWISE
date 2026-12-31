@@ -1,7 +1,6 @@
 // Fila de apostas lidas (voz, texto ou prints) antes de salvar: junta os três jeitos de ler num formato só,
 // diz o que falta em cada uma, acha o jogo quando só um time foi dito e monta o registro do mesmo jeito que o formulário.
 import type { ExtractBetFromImageOutput } from '@/ai/flows/extract-bet-from-image';
-import { exactHouse } from '../bankroll';
 import { settleBetProfit } from '../bet-settlement';
 import { needsLayConfirmation } from '../recorded-lay';
 import { FIRST_CHECK_AFTER } from '../results/auto-check';
@@ -11,18 +10,19 @@ import { calculateSurebet } from '../surebet-calculator';
 import type { Bet, Bookmaker } from '../types';
 import { bareWin, type ReadEntry, type ReadLeg } from './entry-text';
 import { fold } from './entry-numbers';
+import { matchHouse } from './known-houses';
 import { bareLine } from './market-text';
 import { sameEvent, type SlipBet, type SlipReading } from './slip-text';
 import { dropRepeatedLegs, ticketKeysOf } from './ticket';
 
 export type DraftLeg = {
   id: string; /** Id da casa no cadastro; vazio = falta escolher. */ house: string; betType: string; odds: string; stake: string;
-  isFreebet: boolean; hasPa: boolean; cashbackValue: number | null; cashbackMode: 'percent' | 'fixed' | null; ticketId: string;
+  isFreebet: boolean; hasPa: boolean; cashbackValue: number | null; cashbackMode: 'percent' | 'fixed' | null; ticketId: string; /** Lidos com dúvida no print; some quando a pessoa mexe no campo. */ doubts?: string[];
 };
 export type EntryDraft = {
   id: string; type: Bet['type']; sport: string; event: string; team: string | null; kickoff: string; day: string | null;
   status: 'pending' | 'won' | 'lost' | 'void'; isBoostedBet: boolean; earnedFreebetValue: number | null;
-  legs: DraftLeg[]; notes: string[]; from: 'fala' | 'texto' | 'print'; said: string;
+  legs: DraftLeg[]; notes: string[]; doubts?: string[]; from: 'fala' | 'texto' | 'print'; said: string;
 };
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -40,10 +40,16 @@ export function emptyLeg(): DraftLeg {
   return { id: uid(), house: '', betType: '', odds: '', stake: '', isFreebet: false, hasPa: false, cashbackValue: null, cashbackMode: null, ticketId: '' };
 }
 const legOf = (l: ReadLeg, houses: Bookmaker[]): DraftLeg => ({
-  id: uid(), house: (l.bookmaker && exactHouse(houses, l.bookmaker)?.id) || (houses.length === 1 ? houses[0].id : ''), betType: l.betType ?? '',
+  id: uid(), house: matchHouse(houses, l.bookmaker)?.id || (houses.length === 1 && !l.unknownHouse && !l.bookmaker ? houses[0].id : ''), betType: l.betType ?? '',
   odds: l.odds && l.odds > 1 ? shown(l.odds) : '', stake: l.stake ? shown(l.stake) : '', isFreebet: l.isFreebet, hasPa: l.hasPa,
-  cashbackValue: l.cashbackValue, cashbackMode: l.cashbackMode, ticketId: l.ticketId ?? '',
+  cashbackValue: l.cashbackValue, cashbackMode: l.cashbackMode, ticketId: l.ticketId ?? '', ...(l.doubts?.length ? { doubts: l.doubts } : {}),
 });
+
+/** A casa do print existe, mas não está no cadastro: diz qual é, para a pessoa cadastrar ou escolher outra. */
+const strange = (e: ReadEntry, houses: Bookmaker[], from: EntryDraft['from']) => from !== 'print' ? [] : [...new Set(e.legs.flatMap(l => {
+  const name = l.unknownHouse ?? (l.bookmaker && !matchHouse(houses, l.bookmaker) ? l.bookmaker : null);
+  return name ? [`No print a casa é ${name}, que não está no seu cadastro.`] : [];
+}))];
 
 export function toDraft(e: ReadEntry, houses: Bookmaker[], from: EntryDraft['from'], now = new Date()): EntryDraft {
   // No print, a hora mais à vista costuma ser a do bilhete, não a do jogo: horário de jogo que já acabou não entra sozinho.
@@ -54,11 +60,12 @@ export function toDraft(e: ReadEntry, houses: Bookmaker[], from: EntryDraft['fro
   return {
     id: uid(), type: e.type, sport: SPORTS.includes(e.sport ?? '') ? e.sport! : 'Futebol', event: e.event ?? '', team: e.team, kickoff: past ? '' : e.kickoff ?? '', day: e.day,
     status: settled || e.status === 'cashed_out' ? 'pending' : e.status as EntryDraft['status'], isBoostedBet: e.isBoostedBet && legs.length === 1, earnedFreebetValue: e.earnedFreebetValue,
-    legs, from, said: e.said, notes: [...e.notes, ...(past ? ['O horário lido no print já passou. Informe o horário do jogo.'] : []), ...(settled ? ['O bilhete já aparece encerrado. Entra como pendente; finalize em Minhas apostas.'] : [])],
+    legs, from, said: e.said, ...(e.doubts?.length ? { doubts: e.doubts } : {}), notes: [...e.notes, ...strange(e, houses, from), ...(past ? ['O horário lido no print já passou. Informe o horário do jogo.'] : []), ...(settled ? ['O bilhete já aparece encerrado. Entra como pendente; finalize em Minhas apostas.'] : [])],
   };
 }
 
-const slipLeg = (b: SlipBet): ReadLeg => ({ bookmaker: b.bookmaker, betType: b.betType, odds: b.odds, stake: b.stake, isFreebet: b.isFreebet, hasPa: b.hasPa, cashbackValue: null, cashbackMode: null, ticketId: b.ticketId });
+const slipLeg = (b: SlipBet): ReadLeg => ({ bookmaker: b.bookmaker, betType: b.betType, odds: b.odds, stake: b.stake, isFreebet: b.isFreebet, hasPa: b.hasPa, cashbackValue: null, cashbackMode: null, ticketId: b.ticketId,
+  doubts: b.doubts.filter(d => d !== 'jogo'), unknownHouse: b.unknownHouse });
 const slipEmpty = (b: SlipBet) => !b.event && !b.betType && b.stake === null && b.odds === null;
 
 /** O que o leitor do aparelho achou no print: a aposta (ou as pernas da surebet) e as outras do mesmo print. */
@@ -66,6 +73,7 @@ export function fromSlip(r: SlipReading): ReadEntry[] {
   const entry = (bets: SlipBet[], type: Bet['type']): ReadEntry => ({
     type, sport: bets.find(b => b.sport)?.sport ?? null, event: bets.find(b => b.event)?.event ?? null, team: null, kickoff: null, day: null,
     status: bets.length === 1 ? bets[0].status : 'pending', isBoostedBet: bets[0].isBoostedBet, earnedFreebetValue: null, legs: bets.map(slipLeg), said: '',
+    doubts: bets.find(b => b.event)?.doubts.includes('jogo') ? ['jogo'] : [],
     notes: bets.length === 1 && bets[0].isFreebet ? ['Freebet em aposta simples: o app conta o valor como dinheiro seu.'] : [],
   });
   return [...(r.bets.every(slipEmpty) ? [] : [entry(r.bets, r.type)]), ...r.others.filter(b => !slipEmpty(b)).map(b => entry([b], 'single'))];
@@ -110,6 +118,9 @@ export function missingOf(d: EntryDraft, houses: Bookmaker[]): string[] {
   });
   return out;
 }
+/** Campos preenchidos que o leitor não garantiu. */
+export const doubtsOf = (d: EntryDraft): string[] => [...(d.doubts ?? []), ...d.legs.flatMap((l, i) => (l.doubts ?? []).map(x => d.legs.length > 1 ? `${x} da perna ${i + 1}` : x))];
+
 /** Lay precisa da responsabilidade ou da stake confirmada: só no formulário completo. */
 export const needsForm = (d: EntryDraft) => d.legs.some(l => needsLayConfirmation({ betType: l.betType }));
 
@@ -168,6 +179,22 @@ export function splitDraft(d: EntryDraft): EntryDraft[] {
 const brTime = (iso: string) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso)).replace(' ', 'T');
 export const wantsGame = (d: EntryDraft) => d.status === 'pending' && ['Futebol', 'Basquete'].includes(d.sport) && !d.kickoff && Boolean(splitEvent(d.event) || (!d.event && d.team));
 
+const bare = (s: string) => fold(s).replace(/[^a-z0-9]/g, '');
+/** Uma ou duas letras trocadas pelo leitor de imagem ("Penaro!l" e "Peñarol"). */
+function nearName(a: string, b: string) {
+  const [x, y] = [bare(a), bare(b)];
+  if (Math.min(x.length, y.length) < 4) return false;
+  let row = Array.from({ length: y.length + 1 }, (_, i) => i);
+  for (let i = 0; i < x.length; i++) { const prev = row; row = [i + 1]; for (let j = 0; j < y.length; j++) row.push(Math.min(row[j] + 1, prev[j + 1] + 1, prev[j] + (x[i] !== y[j] ? 1 : 0))); }
+  return row[y.length] <= (Math.max(x.length, y.length) >= 8 ? 2 : 1);
+}
+/** Nenhum jogo bateu pelo nome: aceita um só em que os dois times batem com letras trocadas. */
+function misread(teams: readonly string[], open: Fixture[]) {
+  const same = (t: string, names: string[]) => names.some(n => nearName(t, n)) || teamScore(t, names) >= 0.95;
+  const hits = open.flatMap(f => same(teams[0], f.homeNames) && same(teams[1], f.awayNames) ? [{ fixture: f, swapped: false }] : same(teams[0], f.awayNames) && same(teams[1], f.homeNames) ? [{ fixture: f, swapped: true }] : []);
+  return hits.length === 1 ? hits[0] : null;
+}
+
 /**
  * Completa com os jogos do dia: "Flamengo vence" vira "Flamengo x Palmeiras" com o horário.
  * Só com um time, exige um jogo só que bata bem; com dois candidatos parecidos, não mexe.
@@ -177,8 +204,14 @@ export function withGame(d: EntryDraft, fixtures: Fixture[], now = new Date()): 
   const at = (f: Fixture) => f.timeKnown === false ? '' : brTime(f.kickoff);
   const teams = splitEvent(d.event);
   if (teams) {
-    const hit = matchFixture(d.event, open, now);
+    const hit = matchFixture(d.event, open, now) ?? (d.from === 'print' ? misread(teams, open) : null);
     if (!hit) return d;
+    if (d.from === 'print') {
+      // O jogo existe: o nome lido errado ("Penaro!l") fica como está na ESPN e a dúvida acaba.
+      const real = hit.swapped ? [hit.fixture.away, hit.fixture.home] : [hit.fixture.home, hit.fixture.away];
+      const fixed = teams.map((t, i) => fold(t) !== fold(real[i]) && nearName(t, real[i]) ? real[i] : t), changed = fixed.filter((t, i) => t !== teams[i]);
+      return { ...d, kickoff: at(hit.fixture), doubts: undefined, ...(changed.length ? { event: fixed.join(' x '), notes: [...d.notes, `Arrumei o nome pelo jogo da ESPN: ${changed.join(' e ')}.`] } : {}) };
+    }
     const names = hit.swapped ? hit.fixture.homeNames : hit.fixture.awayNames, second = hit.swapped ? hit.fixture.home : hit.fixture.away;
     const doubt = d.notes.findIndex(n => n.startsWith('Confira o jogo:'));
     if (doubt >= 0) {
@@ -200,6 +233,22 @@ export function withGame(d: EntryDraft, fixtures: Fixture[], now = new Date()): 
   if (best.length !== 1) return d;
   const { f } = best[0];
   return { ...d, event: `${f.home} x ${f.away}`, kickoff: at(f), notes: [...d.notes, `Achei o jogo: ${f.home} x ${f.away}${f.competition ? ` (${f.competition})` : ''}.`] };
+}
+
+// ---------- Para o formulário ----------
+
+/** A aposta lida no formato que o formulário completo recebe. */
+export type ExtractedBet = Omit<ExtractBetFromImageOutput, 'type' | 'status' | 'market' | 'date' | 'accountName' | 'accountCpf' | 'subBets'> & {
+  type: Bet['type']; status: EntryDraft['status']; subBets: (Omit<ExtractBetFromImageOutput['subBets'][number], 'market' | 'accountName' | 'accountCpf'> & { houseId: string })[]; houseId: string;
+};
+export function toForm(d: EntryDraft, houses: Bookmaker[]): ExtractedBet {
+  const name = (id: string) => houses.find(h => h.id === id)?.name ?? null, leg = d.legs[0], one = d.legs.length === 1;
+  return {
+    type: d.type, sport: d.sport, event: d.event || (d.team ?? ''), betType: one ? leg.betType : null, bookmaker: one ? name(leg.house) : null, houseId: one ? leg.house : '', stake: one ? numberOf(leg.stake) : null,
+    odds: one ? numberOf(leg.odds) : null, status: d.status, earnedFreebetValue: d.earnedFreebetValue, isBoostedBet: d.isBoostedBet, ticketId: one ? leg.ticketId : null,
+    subBets: one ? [] : d.legs.map(l => ({ bookmaker: name(l.house), houseId: l.house, betType: l.betType, odds: numberOf(l.odds), stake: numberOf(l.stake), isFreebet: l.isFreebet, hasPa: l.hasPa,
+      cashbackValue: l.cashbackValue, cashbackMode: l.cashbackMode, ticketId: l.ticketId })),
+  };
 }
 
 // ---------- Salvar ----------

@@ -3,10 +3,14 @@
 // Regra da casa: o que não dá para confirmar fica vazio, nunca chutado.
 import { nameScore, splitEvent } from '../results/market';
 import { fold, spokenNumbers } from './entry-numbers';
+import { KNOWN_HOUSES } from './known-houses';
+import { NBA as NBA_TEAM, NBA_THEN } from './nba-names';
 
 export type ReadLeg = {
   bookmaker: string | null; betType: string | null; odds: number | null; stake: number | null;
   isFreebet: boolean; hasPa: boolean; cashbackValue: number | null; cashbackMode: 'percent' | 'fixed' | null; ticketId: string | null;
+  /** Só do print: o que foi lido com dúvida, e a casa impressa que não está no cadastro. */
+  doubts?: string[]; unknownHouse?: string | null;
 };
 export type ReadEntry = {
   type: 'single' | 'surebet' | 'pa_surebet'; sport: string | null; event: string | null;
@@ -15,14 +19,10 @@ export type ReadEntry = {
   /** Horário de Brasília, YYYY-MM-DDTHH:mm. */
   kickoff: string | null; day: string | null;
   status: 'pending' | 'won' | 'lost' | 'cashed_out' | 'void'; isBoostedBet: boolean; earnedFreebetValue: number | null;
-  legs: ReadLeg[]; notes: string[];
+  legs: ReadLeg[]; notes: string[]; doubts?: string[];
   /** Trecho que virou esta aposta. */
   said: string;
 };
-
-/** Casas conhecidas que podem não estar no cadastro: o nome não pode virar parte do mercado. */
-const KNOWN_HOUSES = ['Betano', 'bet365', 'Superbet', 'Sportingbet', 'KTO', 'Novibet', 'Betfair', 'Pixbet', 'EstrelaBet', 'Betnacional', 'Vaidebet',
-  'Esportes da Sorte', 'Betsson', 'Parimatch', '1xBet', 'Pinnacle', 'Br4bet', 'BetMGM', 'Rivalo', 'Galera Bet', 'Betway', 'Bet7k', 'Multibet', 'Betesporte', 'Bolsa de Aposta'];
 
 const MARKET = new RegExp('(?<![\\p{L}\\d])(?:' + [
   '(?:mais|menos|acima|abaixo)(?: de| do que)?\\s*[+-]?\\d+(?:[.,]\\d+)?', '(?:over|under)(?:\\s*\\d+(?:[.,]\\d+)?)?', '[+-]\\s?\\d+(?:[.,]\\d+)?', '\\d+(?:[.,]\\d+)?\\+',
@@ -281,6 +281,9 @@ export function readEntries(raw: string, houses: string[] = [], now = new Date()
           if (it.kind === 'text') {
             const f = it.free;
             if (starts(f)) next();
+            // "Pacers x Heat Haliburton": depois do apelido do time da NBA vem o jogador.
+            const pair = f.doubt && f.event ? splitEvent(f.event) : null, nba = pair && NBA_TEAM.test(fold(pair[0])) ? NBA_THEN.exec(pair[1]) : null;
+            if (nba && f.market) { f.event = `${pair![0]} x ${nba[1]}`; f.market = `${nba[2]} ${f.market.replace(/^\p{Lu}(?=\p{Ll})/u, c => c.toLowerCase())}`; f.doubt = undefined; }
             if (f.event) cur.event = f.event;
             if (f.market) cur.market = cur.market ? `${cur.market} - ${f.market}` : f.market;
             cur.team ??= f.team;

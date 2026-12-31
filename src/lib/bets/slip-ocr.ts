@@ -1,7 +1,7 @@
 // Leitor de print grátis: roda dentro do navegador de quem usa (Tesseract, licença Apache 2.0).
 // A imagem não sai do aparelho e não precisa de chave. Os arquivos ficam em public/ocr.
 import type { PSM, Worker } from 'tesseract.js';
-import { agree, columnCut, readSlip, type SlipReading, type SlipWord } from './slip-text';
+import { agree, columnCut, houseMarks, readSlip, withMarks, type SlipReading, type SlipWord } from './slip-text';
 
 /** Largura boa para o leitor: print pequeno é ampliado até aqui. */
 const TARGET_WIDTH = 1400;
@@ -98,6 +98,29 @@ function prepare(img: ImageBitmap, x0: number, x1: number): HTMLCanvasElement {
   return canvas;
 }
 
+/** O print como ele é, só no tamanho pedido: para o logotipo da casa, que o reforço de contraste acima estraga. */
+function untouched(img: ImageBitmap, width: number, lowest = false): HTMLCanvasElement {
+  const scale = Math.min(2, width / img.width, Math.sqrt(MAX_PIXELS / (img.width * img.height)));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(img.width * scale));
+  canvas.height = Math.max(1, Math.round(img.height * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Este navegador não deixou abrir a imagem.');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  if (lowest) {
+    // Só a cor mais fraca de cada ponto: fundo azul, vermelho ou laranja vira preto e a letra branca do logotipo salta.
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height), px = data.data;
+    for (let i = 0; i < px.length; i += 4) px[i] = px[i + 1] = px[i + 2] = Math.min(px[i], px[i + 1], px[i + 2]);
+    ctx.putImageData(data, 0, 0);
+  }
+  return canvas;
+}
+/** Larguras em que o logotipo costuma ficar do tamanho que o leitor entende. */
+const LOGO_PASSES = [[500, false], [800, false], [800, true]] as const;
+
 type Pass = 'block' | 'loose';
 async function wordsOf(worker: Worker, canvas: HTMLCanvasElement, pass: Pass): Promise<SlipWord[]> {
   // "block" lê linha por linha; "loose" procura texto solto e acha o que a outra pula (e vice-versa).
@@ -115,16 +138,39 @@ export async function readSlipImage(file: Blob, houses: string[]): Promise<SlipR
     const canvas = prepare(img, 0, img.width);
     const loose = await wordsOf(worker, canvas, 'loose');
     let words: SlipWord[];
+    // Do ponto da imagem para o ponto em que as palavras de cada leitura ficaram.
+    const scale = canvas.width / img.width;
+    const looseAt = (w: SlipWord) => ({ ...w, x0: w.x0 * scale, x1: w.x1 * scale, y0: w.y0 * scale, y1: w.y1 * scale });
+    let blockAt = looseAt;
     const cut = columnCut(loose, canvas.width);
     if (cut) {
       const at = Math.round(cut * img.width / canvas.width);
       const left = prepare(img, 0, at), right = prepare(img, at, img.width);
       const one = await wordsOf(worker, left, 'block'), two = await wordsOf(worker, right, 'block');
       // A coluna da direita vai para o lado da outra, na mesma escala.
-      const k = (left.width / at) / (right.width / (img.width - at)), shift = left.width + 200;
+      const own = left.width / at, k = own / (right.width / (img.width - at)), shift = left.width + 200;
       words = [...one, ...two.map(w => ({ ...w, x0: w.x0 * k + shift, x1: w.x1 * k + shift, y0: w.y0 * k, y1: w.y1 * k }))];
+      blockAt = w => { const dx = w.x0 >= at ? shift - at * own : 0; return { ...w, x0: w.x0 * own + dx, x1: w.x1 * own + dx, y0: w.y0 * own, y1: w.y1 * own }; };
     } else words = await wordsOf(worker, canvas, 'block');
-    return agree(readSlip(words, houses), readSlip(loose, houses));
+    const read = (marks: SlipWord[]) => agree(readSlip(withMarks(words, marks.map(blockAt)), houses), readSlip(withMarks(loose, marks.map(looseAt)), houses));
+    let best = read([]);
+    const noHouse = (r: SlipReading) => [...r.bets, ...r.others].some(b => !b.bookmaker);
+    // Sem o nome da casa: ela costuma estar só no logotipo. Lê o print de novo sem mexer nas cores.
+    if (houses.length && noHouse(best)) {
+      const raw: SlipWord[][] = [], marks: SlipWord[] = [];
+      for (const near of [false, true]) for (const [i, [width, lowest]] of LOGO_PASSES.entries()) {
+        if (!raw[i]) {
+          const plain = untouched(img, width, lowest), k = img.width / plain.width;
+          raw[i] = (await wordsOf(worker, plain, 'loose')).map(w => ({ ...w, x0: w.x0 * k, x1: w.x1 * k, y0: w.y0 * k, y1: w.y1 * k }));
+        }
+        const found = houseMarks(raw[i], houses, near).filter(m => !marks.some(o => Math.min(o.x1, m.x1) > Math.max(o.x0, m.x0) && Math.min(o.y1, m.y1) > Math.max(o.y0, m.y0)));
+        if (!found.length) continue;
+        marks.push(...found);
+        best = read(marks);
+        if (!noHouse(best)) return best;
+      }
+    }
+    return best;
   } finally {
     img.close();
   }

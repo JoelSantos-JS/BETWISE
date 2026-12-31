@@ -303,7 +303,7 @@ export const extractEntriesFlow = ai.defineFlow(
       `3. "event" no formato "Time A x Time B". Se só um time foi citado, escreva só esse time.\n` +
       `4. Em "betType" escreva o mercado junto com a seleção: "Total de cartões - Mais de 3,5", "Escanteios - Mais de 9,5", "Total de gols - Mais de 2,5", "Vitória Flamengo". ` +
       `Nunca só a linha ("Mais de 3,5") quando o nome do mercado foi informado, e só diga "gols" se isso foi informado. Repita o nome do mercado em "market".\n` +
-      `5. Casas: use exatamente um nome da lista quando for a mesma casa. Lista: ${input.bookmakers?.length ? input.bookmakers.join(' | ') : 'nenhuma'}. Casa fora da lista: null.\n` +
+      `5. Casas: use exatamente um nome da lista quando for a mesma casa. Lista: ${input.bookmakers?.length ? input.bookmakers.join(' | ') : 'nenhuma'}. Se aparecer uma casa que não está na lista (o logotipo conta), escreva o nome dela como está ${input.image ? 'na imagem' : 'no texto'}. Sem casa visível: null.\n` +
       `6. Valores em reais, sem símbolo. Stake em unidades ("1u", "2%") não é valor: null. Retorno e lucro não são o valor apostado. Odds decimais ("um oitenta e cinco" = 1.85).\n` +
       `7. Valor ou casa ditos para todas ("50 em cada", "tudo na Betano") valem para cada aposta.\n` +
       `8. Esporte: um destes: ${SPORT_OPTIONS.join(', ')}.\n` +

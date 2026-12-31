@@ -1,14 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, deleteDoc, doc, getDocs, query, runTransaction, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
-import { ChevronDown, Plus, X } from 'lucide-react';
+import { collection, deleteDoc, doc, getDocs, query, runTransaction, updateDoc, where } from 'firebase/firestore';
+import Link from 'next/link';
+import { ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Carregando, EstadoErro, EstadoVazio, Secao } from '@/components/base';
-import { useBets } from '@/context/bet-provider';
 import { db } from '@/lib/firebase';
 import { liveQuery } from '@/lib/live-query';
-import { brDay, brKickoff, shiftBrDay } from '@/lib/results/auto-check';
+import { shiftBrDay } from '@/lib/results/auto-check';
 import { parseMarket } from '@/lib/results/market';
 import { BETS_CHANGED_EVENT, withoutUndefined } from '@/lib/results/settings';
 import { lineDecided, PROP_MARKETS, propText, settleProp, type BoxScore, type PlayerProp, type PropMarket } from '@/lib/props/model';
@@ -19,21 +19,17 @@ import type { FickleMarks } from '@/lib/bets/fickle';
 import { PushCard } from '@/components/pwa/push-card';
 import { linkBet, loadBox } from './data';
 import { PropCard, type PropRow } from './prop-card';
-import { PropForm, type NewProp } from './prop-form';
 import { PropsStrip } from './props-strip';
 import { visibleProps } from '@/lib/props/visible';
 import { wakeServer } from '@/lib/results/wake';
 import { storedDate } from '@/lib/stored-date';
 
 const MIN = 60_000;
-const PICKS: PropMarket[] = ['points', 'rebounds', 'assists', 'threes', 'pr', 'pa', 'ra', 'pra', 'steals', 'blocks', 'dd', 'td'];
-const eventName = (p: PlayerProp) => p.home ? `${p.teamName} x ${p.opponentName}` : `${p.opponentName} x ${p.teamName}`;
-
+const PICKS: PropMarket[] = ['points', 'rebounds', 'assists', 'threes', 'pr', 'pa', 'ra', 'pra', 'steals', 'blocks', 'turnovers', 'dd', 'td'];
 /** Props de jogador da NBA na Operação: cadastro com leitura, progresso ao vivo e conferência pelo box score. */
 export function PropsPanel({ uid, day, today, marks = null }: { uid: string; day: string; today: string; marks?: FickleMarks | null }) {
-  const { bookmakers } = useBets();
   const [rows, setRows] = useState<PropRow[] | null>(null), [error, setError] = useState('');
-  const [adding, setAdding] = useState(false), [busy, setBusy] = useState(false), [feedback, setFeedback] = useState('');
+  const [busy, setBusy] = useState(false), [feedback, setFeedback] = useState('');
   const [boxes, setBoxes] = useState<Record<string, BoxScore>>({});
   const [now, setNow] = useState(() => new Date());
   const [openRows, setOpenRows] = useState<PropRow[]>([]);
@@ -162,33 +158,6 @@ export function PropsPanel({ uid, day, today, marks = null }: { uid: string; day
     finally { setBusy(false); }
   }
 
-  async function save({ prop, bookmaker, stake }: NewProp) {
-    setBusy(true); setFeedback('');
-    try {
-      const propRef = doc(collection(db, 'users', uid, 'playerProps'));
-      const batch = writeBatch(db);
-      let betId: string | null = null;
-      if (bookmaker && stake) {
-        const betRef = doc(collection(db, 'users', uid, 'bets'));
-        betId = betRef.id;
-        const bet: Omit<Bet, 'id' | 'date'> = {
-          type: 'single', sport: 'Basquete', event: eventName(prop), betType: propText(prop), bookmaker: bookmaker.name, bookmakerId: bookmaker.id,
-          stake, odds: prop.odds ?? null, status: 'pending', tipKickoff: brKickoff(new Date(prop.gameDate)), cashbackValue: 0, cashbackMode: 'percent',
-          prop: { ...prop, trackerId: propRef.id },
-        };
-        batch.set(betRef, withoutUndefined({ ...bet, date: Timestamp.fromDate(new Date()) }));
-      }
-      batch.set(propRef, withoutUndefined({ ...prop, day: brDay(new Date(prop.gameDate)), betId, bookmaker: bookmaker?.name ?? null, stake: betId ? stake : null, result: null, createdAt: new Date().toISOString() }));
-      await batch.commit();
-      wakeServer(uid);
-      if (betId) window.dispatchEvent(new Event(BETS_CHANGED_EVENT));
-      setFeedback(betId ? 'Prop no painel e aposta registrada como pendente.' : 'Prop no painel.');
-      setAdding(false);
-      return true;
-    } catch { setFeedback('Não consegui salvar o prop.'); return false; }
-    finally { setBusy(false); }
-  }
-
   async function edit(row: PropRow, values: Pick<PlayerProp, 'market' | 'dir' | 'line' | 'odds'>) {
     setBusy(true); setFeedback('');
     try {
@@ -238,29 +207,15 @@ export function PropsPanel({ uid, day, today, marks = null }: { uid: string; day
           </span> : ''}
         </span>
       }
-      acoes={
-        <Button
-          type="button"
-          variant={adding ? 'ghost' : 'default'}
-          className="min-h-11 gap-2 px-4 text-[15px] font-semibold"
-          aria-expanded={adding}
-          onClick={() => setAdding(x => !x)}
-        >
-          {adding ? <><X className="size-4" aria-hidden="true" />Fechar</> : <><Plus className="size-4" aria-hidden="true" />Novo prop</>}
-        </Button>
-      }
       conteudoClassName="min-w-0"
     >
       <p role="status" aria-live="polite" className={feedback ? 'mb-4 text-sm leading-5 text-foreground' : 'sr-only'}>{feedback}</p>
-
-      {adding && <div className="superficie mb-6 mt-4 px-4 py-5 sm:px-6 sm:py-6">
-        <PropForm bookmakers={bookmakers} busy={busy} onSave={save} />
-      </div>}
 
       {error ? <EstadoErro titulo={error} className="mt-4" />
         : !rows ? <Carregando rotulo="Carregando os props…" linhas={2} className="mt-5" />
         : !shown.length ? <EstadoVazio
           titulo={`Nenhum prop ${day === today ? 'aberto ou de hoje' : 'neste dia'}.`}
+          descricao={day === today ? <>Aposta de jogador da NBA feita em <Link className="link-acao" href="/dashboard/add-bet">Registrar aposta</Link> entra aqui sozinha.</> : undefined}
           className="min-h-0 items-start px-0 py-4 text-left"
         />
         : <>

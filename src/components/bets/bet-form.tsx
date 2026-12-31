@@ -11,8 +11,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { Bet, Bookmaker } from "@/lib/types";
 import { CURRENCIES, currencySymbol, toBrl, type Currency } from "@/lib/fx";
 import { getFxRates, useFxRates } from "@/hooks/use-fx";
-import type { ExtractBetFromImageOutput } from "@/ai/flows/extract-bet-from-image";
-import type { SlipReading } from "@/lib/bets/slip-text";
+import { doubtsOf, missingOf, toDraft, toForm, type EntryDraft, type ExtractedBet } from "@/lib/bets/entry-draft";
+import { matchHouse } from "@/lib/bets/known-houses";
+import { savedAiKey } from "@/lib/bets/ai-key";
+import { readPrint } from "@/lib/bets/print-reading";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -29,8 +31,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useBets } from "@/context/bet-provider";
 import { useAuth } from "@/context/auth-context";
 import { useToast } from "@/hooks/use-toast";
-import { db } from "@/lib/firebase";
-import { doc, getDoc } from "firebase/firestore";
 import { HousePicker, legacyHousePrefix } from "@/components/bookmakers/house-picker";
 import { SettlementWinner } from "./settlement-winner";
 import { exactHouse } from "@/lib/bankroll";
@@ -40,7 +40,7 @@ import { recordedLayAmounts, hasRecordedLay, needsLayConfirmation } from "@/lib/
 import { calculateSurebet } from "@/lib/surebet-calculator";
 import { dropRepeatedLegs, ticketKeysOf } from "@/lib/bets/ticket";
 import { findTicketDuplicate, type TicketDuplicate } from "@/lib/bets/ticket-duplicates";
-import { BetEvaluation } from "./bet-evaluation";
+import { BetEvaluationButton } from "./bet-evaluation-button";
  
 
 
@@ -137,17 +137,15 @@ const sportOptions = ["Futebol", "Basquete", "Tênis", "Vôlei", "Futebol Americ
 const statusOptions: Record<Bet['status'], string> = { pending: 'Pendente', won: 'Ganha', lost: 'Perdida', cashed_out: 'Cash Out', void: 'Anulada' };
 
 
-/** O que os dois leitores (Gemini e o do aparelho) entregam ao formulário. */
 /** O que já está marcado na perna, para aparecer mesmo com o bloco fechado (muda o valor da aposta). */
 const marcadosDaPerna = (leg?: { cashbackValue?: number | null; isFreebet?: boolean; hasPa?: boolean; lay?: unknown }) =>
   [Number(leg?.cashbackValue) > 0 && 'Cashback', leg?.isFreebet && !leg.lay && 'Freebet', leg?.hasPa && 'P.A.'].filter(Boolean).join(' · ');
 
-type ExtractedLeg = Pick<ExtractBetFromImageOutput['subBets'][number], 'bookmaker' | 'betType' | 'odds' | 'stake' | 'isFreebet' | 'hasPa' | 'cashbackValue' | 'cashbackMode' | 'ticketId'>;
-type ExtractedBet = Pick<ExtractBetFromImageOutput, 'type' | 'sport' | 'event' | 'betType' | 'bookmaker' | 'stake' | 'odds' | 'status' | 'earnedFreebetValue' | 'isBoostedBet' | 'ticketId'>
-  & { subBets: ExtractedLeg[]; local?: boolean };
+/** Aposta lida na entrada rápida (print, voz ou texto) para terminar aqui. `key` muda a cada pedido. */
+export type BetPrefill = { key: string; draft: EntryDraft; shot?: Blob | null };
 
-/** Entrada da fila rápida para terminar aqui. `key` muda a cada pedido. */
-export type BetPrefill = { key: string; bet: ExtractedBet; kickoff: string };
+/** O campo veio do print com dúvida ou não deu para ler: o aviso some quando a pessoa mexe nele. */
+const AvisoLeitura = ({ texto }: { texto: string | null }) => texto ? <p className="text-xs leading-5 text-aviso">{texto}</p> : null;
 
 interface BetFormProps {
   prefill?: BetPrefill | null;
@@ -158,10 +156,12 @@ interface BetFormProps {
   onSpinsSaved?: () => Promise<void> | void;
   bookmakers: Bookmaker[];
   presentation?: 'dialog' | 'page';
+  /** Preenchida com uma função que diz se há uma aposta começada e ainda não salva. */
+  busyRef?: React.MutableRefObject<(() => boolean) | null>;
 }
 
 
-export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved, prefill, presentation = 'dialog' }: BetFormProps) {
+export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved, prefill, presentation = 'dialog', busyRef }: BetFormProps) {
   const [winners, setWinners] = useState<number[]>([]);
   const initialHouse = (id?: string | null, name?: string | null) => {
     if (id && bookmakers.some(h => h.id === id)) return id;
@@ -307,22 +307,11 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     return alias ? alias[1] : raw;
   };
 
-  const matchBookmaker = (name: string | null, list: Bookmaker[]): string =>
-    name ? exactHouse(list, name)?.id ?? '' : '';
-
   // O modelo às vezes devolve a palavra "null" como texto em vez de null de verdade.
   const clean = (value: string | null | undefined): string => {
     const v = (value ?? '').trim();
     return /^(null|undefined|n\/a|-|--)$/i.test(v) ? '' : v;
   };
-
-  const fileToDataUrl = (file: File) =>
-    new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = () => reject(new Error("Falha ao ler a imagem."));
-      reader.readAsDataURL(file);
-    });
 
   // Mesmo bilhete (casa + ID) já registrado: avisa aqui e o salvar recusa.
   const [ticketDuplicate, setTicketDuplicate] = useState<TicketDuplicate | null>(null);
@@ -343,8 +332,8 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     // 3 pernas ou mais é sempre P.A. Surebet, independente do que o modelo classificou.
     const type = legs.length >= 3 ? 'pa_surebet' : (result.type || 'single');
     const sport = normalizeSport(result.sport);
-    // No leitor do aparelho o número não confirmado fica em branco: assim não dá para salvar sem preencher.
-    const unread = (fallback: number) => result.local ? ('' as unknown as number) : fallback;
+    // Número não confirmado fica em branco: assim não dá para salvar sem preencher.
+    const unread = '' as unknown as number;
 
     setValue('type', type);
     setValue('sport', sport || 'Futebol');
@@ -358,20 +347,20 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
 
     if (type === 'single') {
       // Print sem o nome da casa não apaga a casa que a pessoa já escolheu.
-      setValue('bookmaker', matchBookmaker(clean(result.bookmaker), bookmakers) || (result.local ? getValues('bookmaker') : '') || '');
+      setValue('bookmaker', result.houseId || matchHouse(bookmakers, clean(result.bookmaker))?.id || getValues('bookmaker') || '');
       setValue('betType', clean(result.betType));
-      setValue('stake', result.stake ?? unread(0));
-      setValue('odds', result.odds ?? unread(1.01));
+      setValue('stake', result.stake ?? unread);
+      setValue('odds', result.odds ?? unread);
       setValue('isBoostedBet', Boolean(result.isBoostedBet));
       setValue('ticketId', clean(result.ticketId));
     } else {
       const subBets = legs.map((sb) => {
         return {
           id: new Date().toISOString() + Math.random().toString(36).slice(2, 8),
-          bookmaker: matchBookmaker(clean(sb.bookmaker), bookmakers),
+          bookmaker: sb.houseId || matchHouse(bookmakers, clean(sb.bookmaker))?.id || '',
           betType: clean(sb.betType),
-          odds: sb.odds ?? unread(1.01),
-          stake: sb.stake ?? unread(0),
+          odds: sb.odds ?? unread,
+          stake: sb.stake ?? unread,
           isFreebet: Boolean(sb.isFreebet),
           hasPa: Boolean(sb.hasPa),
           accountName: '',
@@ -385,49 +374,42 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     }
     void checkTicketDuplicate();
     setActiveTab(type);
-    if (!result.local) toast({ title: "Dados extraídos!", description: "Revise os campos e salve a aposta." });
   };
 
-  // Veio da fila rápida: preenche o formulário e leva a pessoa até ele.
-  const applyRef = useRef(applyExtraction);
-  applyRef.current = applyExtraction;
+  // O que foi lido, para avisar no campo até a pessoa mexer nele.
+  const [read, setRead] = useState<{ event: string; betType: string; bookmaker: string; doubts: string[] } | null>(null);
+  /** Preenche o formulário com uma aposta lida e diz o que falta e o que conferir. */
+  const showDraft = (draft: EntryDraft, shot?: Blob | null, extra?: string | null) => {
+    applyExtraction(toForm(draft, bookmakers));
+    setValue('tipKickoff', draft.kickoff);
+    setExtractError(null);
+    if (shot) void fileToDataUrl(shot).then(setExtractPreview).catch(() => setExtractPreview(null)); else setExtractPreview(null);
+    const missing = missingOf(draft, bookmakers).filter(m => !(m === 'casa' && getValues('bookmaker'))), doubts = doubtsOf(draft);
+    setRead({ event: getValues('event') ?? '', betType: getValues('betType') ?? '', bookmaker: getValues('bookmaker') ?? '', doubts });
+    setExtractNote([
+      missing.length ? `Falta você colocar: ${missing.join(', ')}.` : null,
+      doubts.length ? `Li com dúvida: ${doubts.join(', ')}.` : null,
+      !missing.length && !doubts.length ? 'Preenchi tudo. Confira antes de salvar.' : null,
+      ...draft.notes, extra,
+    ].filter(Boolean).join(' '));
+  };
+  const fileToDataUrl = (file: Blob) =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(new Error("Falha ao ler a imagem."));
+      reader.readAsDataURL(file);
+    });
+
+  // Veio da entrada rápida: preenche o formulário e leva a pessoa até ele.
+  const showRef = useRef(showDraft);
+  showRef.current = showDraft;
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!prefill) return;
-    applyRef.current(prefill.bet);
-    setValue('tipKickoff', prefill.kickoff);
+    showRef.current(prefill.draft, prefill.shot);
     rootRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [prefill, setValue]);
-
-  /** Leitura grátis, no aparelho da pessoa: a imagem não é enviada a lugar nenhum. */
-  const extractOnDevice = async (file: File, why?: string) => {
-    let reading: SlipReading;
-    try {
-      const { readSlipImage } = await import('@/lib/bets/slip-ocr');
-      reading = await readSlipImage(file, bookmakers.map((bk) => bk.name));
-    } catch (e) {
-      console.error('Leitura do print no aparelho falhou', e);
-      throw new Error([why, 'Não consegui abrir o leitor de print neste aparelho. Confira a internet e tente de novo.'].filter(Boolean).join(' '));
-    }
-    const { bets, type, otherBets } = reading;
-    if (bets.every((b) => !b.event && !b.betType && b.stake === null && b.odds === null)) {
-      throw new Error([why, 'Não achei uma aposta nesse print. Tente recortar só o bilhete ou um print maior.'].filter(Boolean).join(' '));
-    }
-    const first = bets[0];
-    applyExtraction({
-      local: true, type, sport: first.sport, event: first.event ?? bets.find((b) => b.event)?.event ?? null, betType: first.betType, bookmaker: first.bookmaker,
-      stake: first.stake, odds: first.odds, status: type === 'single' ? first.status : 'pending', earnedFreebetValue: null, isBoostedBet: first.isBoostedBet, ticketId: first.ticketId,
-      subBets: type === 'single' ? [] : bets.map((b) => ({
-        bookmaker: b.bookmaker, betType: b.betType, odds: b.odds, stake: b.stake, isFreebet: b.isFreebet, hasPa: b.hasPa, cashbackValue: null, cashbackMode: null, ticketId: b.ticketId,
-      })),
-    });
-    const missing = reading.missing.filter((m) => !(m === 'casa' && getValues('bookmaker')));
-    setExtractNote([
-      why,
-      missing.length ? `Preenchi o que deu para confirmar. Falta você colocar: ${missing.join(', ')}.` : 'Preenchi tudo. Confira antes de salvar.',
-      otherBets > 0 ? 'Tinha mais de uma aposta no print e usei só a primeira.' : null,
-    ].filter(Boolean).join(' '));
-  };
+  }, [prefill]);
 
   const handleExtractFromImage = async (file: File) => {
     if (!file.type.startsWith('image/')) {
@@ -438,46 +420,16 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
     setExtractNote(null);
     setIsExtracting(true);
     try {
-      const dataUrl = await fileToDataUrl(file);
-      setExtractPreview(dataUrl);
-
-      let apiKey = '';
-      let model = '';
-      if (user) {
-        try {
-          const settingsSnap = await getDoc(doc(db, 'users', user.uid, 'settings', 'ai'));
-          apiKey = (settingsSnap.data()?.geminiApiKey as string) ?? '';
-          model = (settingsSnap.data()?.geminiModel as string) ?? '';
-        } catch {
-          apiKey = '';
-        }
-      }
-
-      // Sem chave própria a leitura é feita no aparelho da pessoa, de graça.
-      if (!apiKey) return await extractOnDevice(file);
-
-      let result: ExtractBetFromImageOutput;
-      try {
-        const response = await fetch('/api/genkit/extractBetFromImageFlow', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            image: dataUrl,
-            bookmakers: bookmakers.map((bk) => bk.name),
-            apiKey,
-            model,
-          }),
-        });
-        if (!response.ok) throw new Error(await response.text());
-        result = await response.json();
-      } catch (e) {
-        console.error('Gemini não leu o print', e);
-        const quota = /cota/i.test(e instanceof Error ? e.message : '');
-        return await extractOnDevice(file, quota ? 'A cota do Gemini acabou, então li no seu aparelho.' : 'O Gemini não respondeu, então li no seu aparelho.');
-      }
-      applyExtraction(result);
+      setExtractPreview(await fileToDataUrl(file));
+      const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+      const { entries, ai } = await readPrint(file, bookmakers.map(h => h.name), await savedAiKey(user?.uid), today);
+      if (!entries.length) throw new Error('Não achei uma aposta nesse print. Tente recortar só o bilhete ou um print maior.');
+      showDraft(toDraft(entries[0], bookmakers, 'print'), file, [
+        ai === 'falhou' ? 'O Gemini não respondeu, então ficou a leitura do seu aparelho.' : null,
+        entries.length > 1 ? 'Tinha mais de uma aposta no print e usei só a primeira.' : null,
+      ].filter(Boolean).join(' '));
     } catch (err: any) {
-      setExtractError(err?.message || 'Não foi possível extrair os dados da imagem.');
+      setExtractError(err?.message || 'Não consegui abrir o leitor de print. Confira a internet e tente de novo.');
     } finally {
       setIsExtracting(false);
     }
@@ -774,7 +726,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
           ...emptyLeg(i), bookmaker: l.bookmaker, hasPa: l.hasPa ?? false,
         })),
       } as BetFormValues);
-      setWinners([]); setApplyGainDiscount(false); setExtractPreview(null); setExtractError(null);
+      setWinners([]); setApplyGainDiscount(false); setExtractPreview(null); setExtractError(null); setExtractNote(null); setRead(null);
       window.setTimeout(() => form.setFocus('event'), 0);
     }
   };
@@ -818,6 +770,15 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
 
 
   const inline = presentation === 'page';
+  const aviso = (name: 'event' | 'betType' | 'bookmaker', what: string) => {
+    if (!read) return null;
+    const now = String(watch(name) ?? '');
+    return !now ? 'Não deu para ler no print.' : read.doubts.includes(what) && now === read[name] ? 'Li com dúvida. Confira.' : null;
+  };
+  if (busyRef) busyRef.current = () => {
+    const v = getValues();
+    return Boolean(v.event?.trim() || v.betType?.trim() || Number(v.stake) || v.subBets?.some(l => l?.betType?.trim() || Number(l?.stake)));
+  };
   const FormBody = inline ? 'div' : ScrollArea;
 
   return (
@@ -844,7 +805,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
           onPaste={(event) => {
             // Ctrl+V de um print em qualquer parte do formulário, fora dos campos de texto.
             const target = event.target as HTMLElement;
-            if (event.defaultPrevented || activeTab === 'free_spins' || target.closest('input, textarea, [contenteditable="true"]')) return;
+            if (inline || event.defaultPrevented || activeTab === 'free_spins' || target.closest('input, textarea, [contenteditable="true"]')) return;
             if (consumeClipboardData(event.clipboardData)) { event.preventDefault(); setExtractError(null); }
           }}
           onSubmit={(event) => {
@@ -875,13 +836,14 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                 inline && "[&_input]:scroll-mb-52 [&_textarea]:scroll-mb-52 [&_button]:scroll-mb-52"
               )}
             >
-              {activeTab !== 'free_spins' && (
+              {/* Na página, o print entra pela caixa de cima; aqui só na janela de editar. */}
+              {!inline && activeTab !== 'free_spins' && (
                 <details
-                  open={(!betToEdit && !inline) || undefined}
+                  open={!betToEdit || undefined}
                   className="mb-2 min-w-0"
                 >
                   <summary>
-                    {inline ? 'Preencher este formulário com um print' : 'Preencher a partir de um print'}
+                    Preencher a partir de um print
                   </summary>
 
                   <div
@@ -948,7 +910,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                     </div>
 
                     <p className="max-w-2xl text-xs leading-5 text-muted-foreground">
-                      Tire o print, aperte <kbd className="rounded bg-background px-1.5 py-0.5 font-code text-xs">Ctrl</kbd>+<kbd className="rounded bg-background px-1.5 py-0.5 font-code text-xs">V</kbd> aqui (ou arraste a imagem) e os campos são preenchidos sozinhos. Funciona sem chave: a leitura é feita no seu aparelho.
+                      Tire o print, aperte <kbd className="rounded bg-background px-1.5 py-0.5 font-code text-xs">Ctrl</kbd>+<kbd className="rounded bg-background px-1.5 py-0.5 font-code text-xs">V</kbd> aqui (ou arraste a imagem) e os campos são preenchidos sozinhos. A leitura é feita no seu aparelho; o Gemini só entra se faltar algo e você tiver chave salva.
                     </p>
 
                     {extractPreview && (
@@ -991,9 +953,17 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                   )}
 
                   {extractNote && (
-                    <p role="status" className="mb-4 text-sm leading-6 text-foreground">
-                      {extractNote}
-                    </p>
+                    <div className="mb-4 flex min-w-0 items-start gap-3">
+                      {inline && extractPreview && (
+                        <a href={extractPreview} download="print-da-aposta" aria-label="Abrir o print desta aposta" className="shrink-0 rounded-lg">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={extractPreview} alt="Print desta aposta" className="size-14 rounded-lg object-cover object-top" />
+                        </a>
+                      )}
+                      <p role="status" className="min-w-0 text-sm leading-6 text-foreground">
+                        {extractNote}
+                      </p>
+                    </div>
                   )}
 
                   {ticketDuplicate && (
@@ -1064,6 +1034,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                               placeholder="Ex: Time A vs Time B"
                             />
                           </FormControl>
+                          <AvisoLeitura texto={aviso('event', 'jogo')} />
                           <FormMessage />
                         </FormItem>
                       )} />
@@ -1117,6 +1088,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                             placeholder="Ex: Vitória Time A"
                           />
                         </FormControl>
+                        <AvisoLeitura texto={aviso('betType', 'mercado')} />
                         <FormMessage />
                       </FormItem>
                     )} />
@@ -1266,7 +1238,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                     </div>
 
                     <div className="mt-3 min-w-0">
-                      <BetEvaluation uid={user?.uid} fields={{ sport: watch('sport'), event: watch('event'), betType: watch('betType'), odds: watchedOdds, tipKickoff: watch('tipKickoff'), date: watch('date') }} />
+                      <BetEvaluationButton uid={user?.uid} fields={{ sport: watch('sport'), event: watch('event'), betType: watch('betType'), odds: watchedOdds, tipKickoff: watch('tipKickoff'), date: watch('date') }} />
                     </div>
                   </section>
 
@@ -1279,6 +1251,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                           Casa de Apostas
                         </FormLabel>
                         <HousePicker houses={bookmakers} value={field.value} onChange={field.onChange} label="Casa de Apostas" />
+                        <AvisoLeitura texto={aviso('bookmaker', 'casa')} />
                         <FormMessage />
                       </FormItem>
                     )} />

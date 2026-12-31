@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Building } from "lucide-react";
@@ -18,6 +19,7 @@ import { useBetsWorkspace } from "@/components/dashboard/use-bets-workspace";
 
 export function RegistrarAposta() {
   const router = useRouter();
+  const formBusy = useRef<(() => boolean) | null>(null);
   const estado = useBetsWorkspace('register');
 
   const {
@@ -68,8 +70,8 @@ export function RegistrarAposta() {
             descricao={
               <>
                 <span className="sr-only">Diário de apostas. </span>
-                Fale, digite, mande prints
-                ou preencha o formulário.
+                Um print preenche o formulário abaixo.
+                Vários prints, fala ou texto viram uma fila para conferir.
               </>
             }
             acoes={
@@ -94,6 +96,7 @@ export function RegistrarAposta() {
                 loadHouses={loadHouses}
                 onSave={handleSaveBet}
                 onOpenForm={setPrefill}
+                formBusy={() => formBusy.current?.() ?? false}
               />
             </section>
           )}
@@ -129,12 +132,13 @@ export function RegistrarAposta() {
             )}
 
             <Secao
-              titulo="Registro manual"
+              titulo="Dados da aposta"
               conteudoClassName="superficie"
             >
               <BetForm
                 presentation="page"
                 prefill={prefill}
+                busyRef={formBusy}
                 onSave={handleSaveBet}
                 bookmakers={activeHouses}
                 onCancel={() => router.push('/dashboard/minhas-apostas')}

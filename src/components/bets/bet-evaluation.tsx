@@ -3,7 +3,7 @@
 // Botão "Avaliar aposta" do formulário: busca os últimos jogos e os desfalques na ESPN, junta com o histórico,
 // mostra quem deve ganhar e se a odd paga a chance estimada. Só com o evento, mostra a comparação dos times. Não trava o salvar: é só uma leitura antes de apostar.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { collection } from 'firebase/firestore';
 import { Loader2, Scale } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -28,7 +28,7 @@ const TONE: Record<Evaluation['verdict'], string> = {
   sem_dados: 'border-muted-foreground/30 bg-muted/40 text-muted-foreground',
 };
 
-export function BetEvaluation({ fields, uid }: { fields: EvalFields; uid: string | null | undefined }) {
+export function BetEvaluation({ fields, uid, autoRun = false }: { fields: EvalFields; uid: string | null | undefined; /** Aberta pelo toque em "Avaliar aposta": já começa. */ autoRun?: boolean }) {
   const [state, setState] = useState<{ key: string; result: Evaluation | null; matchup: Matchup | null } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +65,14 @@ export function BetEvaluation({ fields, uid }: { fields: EvalFields; uid: string
       setLoading(false);
     }
   };
+
+  const started = useRef(false);
+  useEffect(() => {
+    if (!autoRun || started.current) return;
+    started.current = true;
+    void run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoRun]);
 
   return (
     <div className="min-w-0 space-y-3 [overflow-wrap:anywhere]">

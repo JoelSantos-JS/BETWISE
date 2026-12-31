@@ -90,7 +90,8 @@ export function parsePropParts(raw: string | null | undefined): PropParts | null
   const market = marketOf(t), side = sideOf(t);
   if (!side || !(side.line >= 0) || side.line > 200) return null;
   // "Pts-Reb", "Pts/Ast", "Reb+Ast": separa as siglas para não virarem parte do nome.
-  const words = t.replace(MARKET_JOIN, '$1 ').replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9.'\- ]/g, ' ').replace(/\b\d+(?:\.\d+)?\b/g, ' ').split(/\s+/).map(w => w.replace(/^[.'-]+|[.'-]+$/g, '')).filter(Boolean);
+  // "Duplo-duplo" com traço é o mercado, não um sobrenome.
+  const words = t.replace(/\b(?:duplo|triplo|double|triple)-(?:duplo|double)\b/g, ' ').replace(MARKET_JOIN, '$1 ').replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9.'\- ]/g, ' ').replace(/\b\d+(?:\.\d+)?\b/g, ' ').split(/\s+/).map(w => w.replace(/^[.'-]+|[.'-]+$/g, '')).filter(Boolean);
   // "3pt", "2pts": começa com número, é o mercado e não parte do nome.
   const keep = words.filter(w => !NOISE.has(w) && /[a-z]/.test(w) && !/^\d/.test(w));
   // "K. Durant": a inicial ajuda a escolher entre jogadores de mesmo sobrenome.

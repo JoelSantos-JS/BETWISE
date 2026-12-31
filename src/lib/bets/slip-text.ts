@@ -1,22 +1,27 @@
 // Leitura do comprovante sem IA: recebe as palavras que o leitor de texto achou na imagem (com a posição de cada uma)
 // e monta os campos da aposta. Regra da casa: o que não dá para confirmar fica vazio, nunca chutado.
+import { brandKey, KNOWN_HOUSES } from './known-houses';
+import { NBA } from './nba-names';
 import { normalizeTicketId } from './ticket';
 
-export type SlipWord = { text: string; conf: number; x0: number; y0: number; x1: number; y1: number };
-type Cell = { text: string; x0: number; x1: number; conf: number };
+export type SlipWord = { text: string; conf: number; x0: number; y0: number; x1: number; y1: number; /** Nome da casa lido por aproximação. */ guess?: boolean };
+type Cell = { text: string; x0: number; x1: number; conf: number; guess?: boolean };
 type Row = { cells: Cell[]; y0: number; y1: number };
 
+/** Campo preenchido que merece uma segunda olhada (ou a leitura com IA, quando há chave). */
+export type SlipDoubt = 'jogo' | 'mercado' | 'casa';
 export type SlipBet = {
   event: string | null; betType: string | null; bookmaker: string | null; stake: number | null; odds: number | null;
   ticketId: string | null; status: 'pending' | 'won' | 'lost' | 'cashed_out' | 'void';
   oddsPrinted: boolean; /** Valor, odd e retorno fecharam a conta. */ checked: boolean; isBoostedBet: boolean; isFreebet: boolean; hasPa: boolean; sport: string | null; multiple: boolean;
+  doubts: SlipDoubt[]; /** O print mostra uma casa conhecida que não está no cadastro. */ unknownHouse: string | null;
 };
 export type SlipReading = { type: 'single' | 'surebet' | 'pa_surebet'; bets: SlipBet[]; otherBets: number; /** As outras apostas do mesmo print, de outros jogos. */ others: SlipBet[]; missing: string[] };
 
 const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 const letters = (s: string) => (s.match(/\p{L}/gu) ?? []).length;
 
-const MARKET = /resultado|\b1 ?x ?2\b|total de|total asi|\bgols?\b|\bgoals?\b|escanteio|\bcantos?\b|corner|\bcartao|\bcartoes|\bcards?\b|chute|finaliza|remate|\bshots?\b|handicap|ambas|ambos|chance dupla|dupla chance|dupla hipotese|empate anula|empate nao tem|intervalo|vencedor|\bmarcar\b|marcador|defesas|\bfaltas?\b|impedimento|desarme|\bpontos\b|rebote|assistencia|mais\/menos|over\/under|classifica|qualifica|moneyline|placar (exato|correto)|para vencer|\bsets?\b|\bgames\b|corrida aos/;
+const MARKET = /resultado|\b1 ?x ?2\b|total de|total asi|\bgols?\b|\bgoals?\b|escanteio|\bcantos?\b|corner|\bcartao|\bcartoes|\bcards?\b|chute|finaliza|remate|\bshots?\b|handicap|multi ?-?gols|ambas|ambos|chance dupla|dupla chance|dupla hipotese|empate anula|empate nao tem|intervalo|vencedor|\bmarcar\b|marcador|defesas|\bfaltas?\b|impedimento|desarme|\bpontos\b|rebote|assistencia|mais\/menos|over\/under|classifica|qualifica|moneyline|placar (exato|correto)|para vencer|\bsets?\b|\bgames\b|corrida aos|cestas? de (?:3|tres)|roubos?|roubadas|tocos|bloqueios|turnover|duplo.?duplo|triplo.?duplo/;
 const LINE = /^(?:(?:mais|menos|acima|abaixo)(?: de| do que)?|over|under)\s*\(?[+-]?\d+(?:[.,]\d+)?\)?$|^\d{1,2}\+$|^\d{1,2} ou mais$|^[+-]\d+(?:[.,]\d+)?$/;
 const PICK = /^(?:sim|nao|empate|x|[12]|1x|x2|12|x1)$/;
 const STAKE = /^(?:(?:valor|total|montante|quantia)(?: total)?(?: d[ae] aposta| apostad[oa]| da entrada)?|aposta(?: total| feita)?|valor apostado|stake|investi(?:do|mento)(?: total)?|entrada|importancia|total apostado|total investido)$/;
@@ -24,7 +29,7 @@ const RETURN = /^(?:(?:retornos?|ganhos?|premios?|pagamentos?)(?: total| potenci
 const ODDS = /^(?:odds?(?: totais| total| final| finais)?|total (?:de |das )?odds?|cota(?:cao|coes)?(?: total| totais| final)?|coeficiente(?: total)?)$/;
 const TICKET = /^(?:id|(?:n[uº°o]?m?e?r?o?\.?|cod(?:igo)?|id|ref(?:erencia)?|recibo)\.?(?: d[aoe])?(?: (?:aposta|bilhete|cupom|boletim|bet))?|bilhete(?: n[º°o]?\.?)?|bet id|cupom|protocolo)$/;
 /** Textos da tela que não fazem parte da aposta. */
-const NOISE = /cash ?out|encerrar|saldo|bonus|informac|nao se aplica|compartilh|copiar|fazer aposta|aposte agora|finalizar|deposit|minhas apostas|criar aposta|preco|detalhes|repetir|se um jogador|anulad[ao]s?\.|recalcul|probabilidade|confere sozinha|cenario|turbinad|aumentad|resumo do|regulamento|termos/;
+const NOISE = /cash ?out|encerrar|saldo|bonus|informac|nao se aplica|compartilh|copiar|fazer aposta|aposte agora|finalizar|deposit|minhas apostas|criar aposta|preco|detalhes|repetir|se um jogador|anulad[ao]s?\.|recalcul|probabilidade|confere sozinha|cenario|turbinad|aumentad|resumo do|regulamento|termos|aposta (?:confirmada|realizada|feita|aceita)|comprovante|sucesso/;
 const LEAGUE = /\bcopa\b|\bserie\b|\bliga\b|league|divis[ai]|campeonato|brasileir|\bcup\b|\bgrupo\b|premier|libertadores|sul-americana|eliminatoria|amistoso|^futebol|^basquete|^tenis|^volei|\bnba\b/;
 const DATE = /\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|\d{1,2}\.\d{1,2}\.\d{2,4}|\d{1,2}[:h]\d{2}|\b(?:hoje|amanha|esta noite|ontem)\b|\b\d{1,2} (?:de )?(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)/;
 
@@ -58,7 +63,7 @@ function rowsOf(words: SlipWord[]): Row[] {
     const close = () => {
       if (!run.length) return;
       const text = tidy(run.map(w => w.text).join(' '));
-      if (text) cells.push({ text, x0: run[0].x0, x1: run[run.length - 1].x1, conf: Math.min(...run.map(w => w.conf)) });
+      if (text) cells.push({ text, x0: run[0].x0, x1: run[run.length - 1].x1, conf: Math.min(...run.map(w => w.conf)), ...(run.some(w => w.guess) ? { guess: true } : {}) });
       run = [];
     };
     for (const w of g) {
@@ -75,6 +80,9 @@ function tidy(raw: string): string {
   let t = raw.replace(/[|•●○◦©®»«›‹>_~=]+/g, ' ').replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim();
   // Ícone no começo: um caractere solto que não é número nem 1/X/2 da aposta.
   t = t.replace(/^(?:[^\p{L}\d+\-@R(]+\s*)+/u, '').replace(/^\d\)\s+/, '').replace(/\bFina$/, 'Final');
+  // Escudo redondo com as iniciais do time ("(PT) Portland", "&, Los"): não é do nome.
+  t = t.replace(/^(?:(?:[([/]{0,2}[\p{L}\d]{1,3}[)\]”]|[\p{L}\d]?[&,;:”([/]+)\s+)+(?=\p{Lu}\p{L}{2})/u, '');
+  t = t.replace(/^(\p{L}{2,3})\s+(?=\p{Lu}\p{L}{2})/u, (m, a: string) => t.slice(m.length).split(' ').slice(0, a.length).map(w => w[0]).join('').toLowerCase() === a.toLowerCase() ? '' : m);
   t = t.replace(/^\(?[A-Za-zÀ-ú]{1,2}\)?\s+(?=\p{Lu}\p{L}{2})/u, m => /[()]/.test(raw.slice(0, m.length + 2)) ? '' : m);
   t = t.replace(/^(?:[oOõÕQ0&€£*]|[A-Za-zÀ-ú]{1,2}\))\s+(?=\p{L}{2}|\d+[+H])/u, '').replace(/^\S\s+(?=\d{1,2}\+)/, '');
   t = t.replace(/^(\d{1,2}[+H])\s+\S{1,3}$/, '$1').replace(/^(\d{1,2})H$/, '$1+');
@@ -194,41 +202,48 @@ const teamLike = (s: string) => {
     && !STAKE.test(label(s)) && !RETURN.test(label(s)) && !ODDS.test(label(s)) && !TICKET.test(label(s)) && !MONEY.test(s)
     && !/^(?:simples|multipla|dupla|tripla|unico|pendente|em aberto|aberta|aberto|resolvid[ao]s?|ganha|ganhou|perdida|perdeu|ao vivo|sistema|popular)$/.test(t);
 };
-type Found = { name: string; teams: [string, string]; rows: number[] };
+type Found = { name: string; teams: [string, string]; rows: number[]; conf: number };
 
 function eventsOf(rows: Row[], houses: string[]): Found[] {
   const out: Found[] = [];
-  const add = (a: string, b: string, at: number[]) => {
+  const add = (a: string, b: string, at: number[], conf: number) => {
     const [t1, t2] = [cleanTeam(a), cleanTeam(b)];
-    if (!teamLike(t1) || !teamLike(t2) || plain(t1) === plain(t2)) return;
+    // "Stephen Curry mais de 4,5" embaixo de um time é a escolha, não o adversário.
+    const line = /\b(?:mais|menos|over|under|acima|abaixo)(?: de)?\s*\d|\d[.,]\d|\d\+/;
+    if (!teamLike(t1) || !teamLike(t2) || plain(t1) === plain(t2) || line.test(plain(t1)) || line.test(plain(t2))) return;
     const same = out.find(e => plain(e.teams[0]) === plain(t1) && plain(e.teams[1]) === plain(t2));
-    if (same) same.rows.push(...at); else out.push({ name: `${t1} x ${t2}`, teams: [t1, t2], rows: at });
+    if (same) same.rows.push(...at); else out.push({ name: `${t1} x ${t2}`, teams: [t1, t2], rows: at, conf });
   };
   rows.forEach((r, i) => r.cells.forEach(c => {
     const t = c.text.replace(/\s*[-–(]?\s*\d{1,2}[/.]\d{1,2}.*$/, '').replace(/\s+\d{1,2}[:h]\d{2}.*$/, '');
     const m = /^(.+?)\s+(?:v|vs\.?|x|X|×|versus)\s+(.+)$/.exec(t);
-    if (m) add(m[1], m[2], [i]);
+    // Nome comprido quebra a linha: "Time A x" / "Time B", ou "Minnesota Timberwolves x Houston" / "Rockets".
+    const next = rows[i + 1]?.cells.find(b => overlap(c, b)), under = next && rows[i + 1].y0 - r.y1 < r.y1 - r.y0 ? next.text : '';
+    const open = m || !under ? null : /^(.+?)\s+(?:vs?\.?|x|X|×|versus)$/.exec(t);
+    if (open) return add(open[1], under, [i, i + 1], Math.min(c.conf, next!.conf));
+    if (m && under && under.split(' ').length <= 2 && NBA.test(plain(under)) && !NBA.test(plain(m[2])) && NBA.test(plain(m[1]))) return add(m[1], `${m[2]} ${under}`, [i, i + 1], Math.min(c.conf, next!.conf));
+    if (m) add(m[1], m[2], [i], c.conf);
   }));
   if (out.length) return out;
   rows.forEach((r, i) => r.cells.forEach(c => {
     const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(c.text.replace(/\s+\d{1,2}[/:.]\d{2}.*$/, ''));
-    if (m && !/\s[-–—]\s/.test(m[2])) add(m[1], m[2], [i]);
+    if (m && !/\s[-–—]\s/.test(m[2])) add(m[1], m[2], [i], c.conf);
   }));
   if (out.length) return out;
   // Um time em cada linha, alinhados e colados.
   const house = (s: string) => houses.some(h => key(h) === key(s));
   // Horário, bandeira e placar mal lido ao lado dos times não contam.
-  const lean = rows.map((r, at) => ({ ...r, at, cells: r.cells.filter(c => !DATE.test(plain(c.text)) && !(c.conf < 55 && letters(c.text) <= 3)) })).filter(r => r.cells.length);
+  const lean = rows.map((r, at) => ({ ...r, at, cells: r.cells.filter((c, j) => !(j === 0 && r.cells.length > 1 && /^[([]?[\p{L}\d&]{1,3}[)\]”]?[,;:]?$/u.test(c.text) && letters(r.cells[1].text) > 3) && !DATE.test(plain(c.text)) && !(c.conf < 55 && letters(c.text) <= 3)) })).filter(r => r.cells.length);
   for (let i = 0; i + 1 < lean.length; i++) {
     const a = lean[i].cells[0], b = lean[i + 1].cells[0], h = lean[i].y1 - lean[i].y0;
-    if (Math.abs(a.x0 - b.x0) > 2.5 * h || lean[i + 1].y0 - lean[i].y1 > 1.6 * h) continue;
+    if (Math.abs(a.x0 - b.x0) > 2.5 * h || lean[i + 1].y0 - lean[i].y1 > 2.2 * h) continue;
     // Placar ou horário ao lado: a linha é de time mesmo. Odd ou dinheiro ao lado: é a escolha.
     const side = (r: Row) => r.cells.slice(1).every(c => /^\d{1,3}$/.test(c.text) || DATE.test(plain(c.text)) || letters(c.text) <= 1);
     if (house(a.text) || house(b.text) || !side(lean[i]) || !side(lean[i + 1])) continue;
     const before = out.length;
     // Bandeira ou ícone lido como uma letra solta antes do nome.
-    const bare = (s: string) => s.replace(/^[A-Z\d]\s+(?=\p{Lu}\p{L}{2})/u, '');
-    add(bare(a.text), bare(b.text), [lean[i].at, lean[i + 1].at]);
+    const bare = (s: string) => s.replace(/^(?:[A-Z\d]|\p{Ll}{1,2})\s+(?=\p{Lu}\p{L}{2})/u, '');
+    add(bare(a.text), bare(b.text), [lean[i].at, lean[i + 1].at], 100);
     if (out.length > before) i++;
   }
   // Mais de um par empilhado sem "x": não dá para saber qual é o jogo.
@@ -246,7 +261,7 @@ function pickText(raw: string, event: Found | undefined): string {
 }
 const sameTeam = (a: string, b: string) => { const x = key(a), y = key(b); return x.length >= 3 && y.length >= 3 && (x === y || x.startsWith(y) || y.startsWith(x)); };
 
-function selectionsOf(rows: Row[], events: Found[]): string[] {
+function selectionsOf(rows: Row[], events: Found[], houses: string[] = [], doubt: () => void = () => {}): string[] {
   const used = new Set(events.flatMap(e => e.rows));
   type Item = { row: number; text: string; kind: 'market' | 'pick' | 'whole'; x0: number };
   const items: Item[] = [];
@@ -270,6 +285,11 @@ function selectionsOf(rows: Row[], events: Found[]): string[] {
   // Escolha com outro texto junto e a linha de "mais de" ("10:00 - 19:59 Mais de 0.5").
   rows.forEach((r, i) => r.cells.forEach(c => {
     if (/\S.*\b(?:mais|menos) de \d+(?:[.,]\d+)?$/.test(plain(c.text)) && !items.some(x => x.row === i) && !used.has(i) && !NOISE.test(plain(c.text))) items.push({ row: i, text: c.text, kind: 'pick', x0: c.x0 });
+  }));
+  // "Multi gols" com a faixa na outra linha ("1-3"). Fora desse mercado, "1-3" é placar.
+  const range = items.find(i => i.kind === 'market' && /multi ?-?gols/.test(plain(i.text)));
+  if (range) rows.forEach((r, i) => r.cells.forEach(c => {
+    if (Math.abs(i - range.row) <= 1 && /^\d{1,2}\s?[-–]\s?\d{1,2}(?: gols)?$/.test(plain(c.text))) items.push({ row: i, text: c.text, kind: 'pick', x0: c.x0 });
   }));
   items.sort((a, b) => a.row - b.row || a.x0 - b.x0);
 
@@ -301,30 +321,84 @@ function selectionsOf(rows: Row[], events: Found[]): string[] {
     const text = m ? m[1] : beside ? c.text : '';
     return text && teamLike(text) ? [text] : [];
   });
-  return side.length === 1 ? [`${market.text} - ${side[0]}`] : [];
+  if (side.length === 1) return [`${market.text} - ${side[0]}`];
+  if (side.length) return [];
+  // A odd está em outro canto. Duas linhas de mercado coladas são uma escolha só ("Joelinton receber cartão" / "Jogador - Cartões").
+  const names = items.filter(i => i.kind === 'market');
+  const close = (a: number, b: number) => { const [p, q] = [rows[a], rows[b]].sort((x, y) => x.y0 - y.y0); return q.y0 - p.y1 < 1.3 * (p.y1 - p.y0); };
+  if (names.length === 2 && names[1].row - names[0].row === 1 && close(names[0].row, names[1].row)) { doubt(); return [`${names[1].text} - ${names[0].text}`]; }
+  // Ou o nome do jogador sozinho na linha colada ao mercado.
+  if (names.length !== 1) return [];
+  const free = [market.row - 1, market.row + 1].flatMap(i => {
+    const r = rows[i], text = r?.cells.length === 1 ? r.cells[0].text : '';
+    return text && !used.has(i) && letters(text) >= 5 && teamLike(text) && close(i, market.row) && !houses.some(h => key(h) === key(text)) ? [text] : [];
+  });
+  if (free.length !== 1) return [];
+  doubt();
+  return [`${market.text} - ${free[0]}`];
 }
 
 // ---------- Casa, bilhete e situação ----------
 
 const key = (s: string) => plain(s).replace(/[^a-z0-9]/g, '');
 
-function houseOf(rows: Row[], houses: string[]): string | null {
-  // "Stake" é casa e também o rótulo do valor: com algo ao lado, é rótulo.
-  const texts = rows.flatMap(r => r.cells.filter(c => r.cells.length === 1 || !STAKE.test(label(c.text))).map(c => plain(c.text)));
-  const hits = houses.filter(h => {
-    const k = key(h);
-    if (k.length < 3) return false;
-    return texts.some(t => {
-      if (key(t) === k) return true;
-      const parts = t.split(/[^a-z0-9]+/);
-      for (let i = 0; i < parts.length; i++) { let acc = ''; for (let j = i; j < Math.min(i + 3, parts.length); j++) { acc += parts[j]; if (acc === k) return true; } }
-      return false;
-    });
-  });
-  // "Betano" e "Betano 2" na lista: fica o nome mais longo que apareceu.
-  const top = hits.filter(h => !hits.some(o => o !== h && key(o).includes(key(h))));
-  return top.length === 1 ? top[0] : null;
+type House = { name: string | null; unknown: string | null; guess: boolean };
+/** Casas do cadastro, com o nome inteiro e sem ".bet.br"/"Brasil"; as conhecidas que não estão nele vêm à parte. */
+const keysOf = (h: string) => [...new Set([key(h), brandKey(h)])].filter(k => k.length >= 3);
+const strangers = (houses: string[]) => { const mine = new Set(houses.flatMap(keysOf)); return KNOWN_HOUSES.filter(k => !keysOf(k).some(x => mine.has(x))); };
+
+function named(text: string, list: string[]): string[] {
+  const t = plain(text), parts = t.split(/[^a-z0-9]+/), seen = new Set([key(t)]);
+  for (let i = 0; i < parts.length; i++) { let acc = ''; for (let j = i; j < Math.min(i + 3, parts.length); j++) seen.add(acc += parts[j]); }
+  return list.filter(h => keysOf(h).some(k => seen.has(k)));
 }
+function houseOf(rows: Row[], houses: string[]): House {
+  // "Stake" é casa e também o rótulo do valor: com algo ao lado, é rótulo.
+  const cells = rows.flatMap(r => r.cells.filter(c => r.cells.length === 1 || !STAKE.test(label(c.text))));
+  const find = (list: string[]) => {
+    const hits = [...new Set(cells.flatMap(c => named(c.text, list)))];
+    // "Betano" e "Betano 2" na lista: fica o nome mais longo que apareceu; igual ao impresso ganha do parecido.
+    const top = hits.filter(h => !hits.some(o => o !== h && key(o).includes(key(h))));
+    const full = top.filter(h => cells.some(c => key(c.text) === key(h)));
+    return top.length === 1 ? top[0] : full.length === 1 ? full[0] : null;
+  };
+  const name = find(houses);
+  if (name) return { name, unknown: null, guess: cells.some(c => c.guess && named(c.text, [name]).length) };
+  return { name: null, unknown: houses.length ? find(strangers(houses)) : null, guess: false };
+}
+
+function distance(a: string, b: string) {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 0; i < a.length; i++) { const prev = row; row = [i + 1]; for (let j = 0; j < b.length; j++) row.push(Math.min(row[j] + 1, prev[j + 1] + 1, prev[j] + (a[i] !== b[j] ? 1 : 0))); }
+  return row[b.length];
+}
+/** Palavras de todo bilhete que passam perto do nome de alguma casa. */
+const COMMON = /^(?:apostas?|apostad[oa]|simples|multipla|bilhetes?|retornos?|possivel|potencial|valor|total|minhas|aberto|escanteios|resultado)$/;
+
+/** Onde o nome (ou o logotipo) da casa aparece. O logotipo é lido num passe à parte, sem o reforço de contraste que estraga letra grande colorida. */
+export function houseMarks(words: SlipWord[], houses: string[], near = false): SlipWord[] {
+  const list = [...houses, ...strangers(houses)], out: SlipWord[] = [];
+  for (let i = 0; i < words.length; i++) for (let n = 3; n > 0; n--) {
+    const run = words.slice(i, i + n), first = run[0], h = first.y1 - first.y0;
+    if (run.length < n || run.some((w, j) => j > 0 && (w.x0 - run[j - 1].x1 > h || w.x0 < run[j - 1].x0 || Math.abs(w.y0 - first.y0) > h * 0.6))) continue;
+    const text = run.map(w => w.text).join(' '), k = key(text);
+    if (k.length < 3) continue;
+    // "7K.bet.br" e "Betano.betbr." (o ponto do endereço se perde na leitura).
+    const read = new Set([k, brandKey(text), k.replace(/br$/, ''), k.replace(/(?:bet|com)br$/, '')]);
+    let hit = list.filter(o => keysOf(o).some(x => read.has(x))), guess = false;
+    // Uma letra trocada num nome comprido ainda é a casa, desde que só uma do cadastro fique perto.
+    if (!hit.length && near && n === 1 && k.length >= 6 && !COMMON.test(k)) { hit = houses.filter(o => keysOf(o).some(x => x.length >= 6 && distance(x, k) <= (x.length >= 9 ? 2 : 1))); guess = true; }
+    if (hit.length > 1) hit = hit.filter(o => key(o) === k);
+    if (hit.length !== 1) continue;
+    out.push({ text: hit[0], conf: 90, x0: first.x0, y0: Math.min(...run.map(w => w.y0)), x1: run[n - 1].x1, y1: Math.max(...run.map(w => w.y1)), ...(guess ? { guess } : {}) });
+    i += n - 1;
+    break;
+  }
+  return out;
+}
+/** Põe o nome da casa no lugar do que o leitor entendeu ali. */
+export const withMarks = (words: SlipWord[], marks: SlipWord[]) => !marks.length ? words
+  : [...words.filter(w => !marks.some(m => Math.min(w.x1, m.x1) - Math.max(w.x0, m.x0) > 0 && Math.min(w.y1, m.y1) - Math.max(w.y0, m.y0) > 0.3 * Math.min(w.y1 - w.y0, m.y1 - m.y0))), ...marks];
 
 function ticketOf(rows: Row[]): string | null {
   return labelled(rows, TICKET, (raw, conf) => {
@@ -346,22 +420,30 @@ function statusOf(rows: Row[]): SlipBet['status'] {
   return labelled(rows, /^retorno obtido$/, s => moneyIn(s)?.value || null) ? 'won' : 'pending';
 }
 
+/** Os dois times são da NBA: o bilhete de lá quase nunca escreve "basquete". */
+const nbaGame = (events: Found[]) => events.length > 0 && events.every(e => e.teams.every(t => NBA.test(plain(t))));
+
 function parseSlip(rows: Row[], houses: string[]): SlipBet {
   const all = rows.flatMap(r => r.cells.map(c => plain(c.text))).join('\n');
   const isFreebet = /free ?bet|aposta gratis|credito de aposta|aposta gratuita/.test(all);
   const events = eventsOf(rows, houses);
   // Página do jogo cheia de odds, e não um bilhete: as escolhas não são da aposta.
   const board = events.length === 1 && new Set(oddsIn(rows).filter(o => o.sure).map(o => o.value)).size >= 3;
-  const found = selectionsOf(rows, events), picks = board && found.length > 1 ? [] : found;
+  const doubts = new Set<SlipDoubt>();
+  const found = selectionsOf(rows, events, houses, () => { doubts.add('mercado'); }), picks = board && found.length > 1 ? [] : found;
   const multiple = events.length > 1 || /\b(?:multipla|dupla|tripla|acumulada)\b(?! chance| hipotese)/.test(all.replace(/chance dupla/g, ''));
   const { stake, odds, printed, checked } = amounts(rows, isFreebet);
+  const house = houseOf(rows, houses);
+  if (house.guess) doubts.add('casa');
+  if (events.length === 1 && (events[0].conf < 82 || /[^\p{L}\d\s.'’()/&-]|\p{L}\d|\d\p{L}{2}/u.test(events[0].name.replace(/\b76ers\b/, '')))) doubts.add('jogo');
+  if (!picks.length) doubts.delete('mercado');
   return {
     event: events.length === 1 ? events[0].name : null,
     betType: picks.length ? picks.join(' + ') : null,
-    bookmaker: houseOf(rows, houses), stake, odds, oddsPrinted: printed, checked, ticketId: ticketOf(rows), status: statusOf(rows), multiple, isFreebet,
+    bookmaker: house.name, unknownHouse: house.unknown, doubts: [...doubts], stake, odds, oddsPrinted: printed, checked, ticketId: ticketOf(rows), status: statusOf(rows), multiple, isFreebet,
     isBoostedBet: /turbinad|odds? aumentad|cota aumentada|super ?odd|super ?cotac/.test(all) || /^aumentada$/m.test(all),
     hasPa: /pagamento antecipado(?!.*nao se aplica)/.test(all),
-    sport: /\bnba\b|basquete|rebotes|\bpontos\b.*\bassist/.test(all) ? 'Basquete' : /\btenis\b|total de games|\bsets\b/.test(all) ? 'Tênis'
+    sport: /\bnba\b|\bnbb\b|basquete|rebotes|\bpontos\b.*\bassist|cestas? de (?:3|tres)/.test(all) || nbaGame(events) ? 'Basquete' : /\btenis\b|total de games|\bsets\b/.test(all) ? 'Tênis'
       : /\bvolei\b/.test(all) ? 'Vôlei' : /futebol(?! americano)|escanteio|cartoes|\bgols?\b/.test(all) ? 'Futebol' : null,
   };
 }
@@ -370,7 +452,7 @@ function parseSlip(rows: Row[], houses: string[]): SlipBet {
 const whole = (b: SlipBet) => b.stake !== null && b.odds !== null && b.oddsPrinted && (b.event !== null || b.betType !== null);
 
 /** Mais de um bilhete na mesma imagem (lado a lado ou empilhados): corta onde os dois pedaços se sustentam. */
-function split(words: SlipWord[], houses: string[], depth = 0): SlipBet[] {
+function split(words: SlipWord[], houses: string[], cut: { side: boolean }, depth = 0): SlipBet[] {
   const rows = rowsOf(words);
   if (depth < 3 && rows.length >= 4) {
     for (const axis of ['x', 'y'] as const) {
@@ -384,7 +466,7 @@ function split(words: SlipWord[], houses: string[], depth = 0): SlipBet[] {
         if (one.length < 6 || two.length < 6) continue;
         const p = parseSlip(rowsOf(one), houses), q = parseSlip(rowsOf(two), houses);
         // Mesmo valor e mesma odd dos dois lados é o resumo do próprio bilhete, não outro.
-        if (whole(p) && whole(q) && !(p.stake === q.stake && p.odds === q.odds)) return [...split(one, houses, depth + 1), ...split(two, houses, depth + 1)];
+        if (whole(p) && whole(q) && !(p.stake === q.stake && p.odds === q.odds)) { if (axis === 'x') cut.side = true; return [...split(one, houses, cut, depth + 1), ...split(two, houses, cut, depth + 1)]; }
       }
     }
   }
@@ -399,7 +481,11 @@ export const sameEvent = (a: string | null, b: string | null) => {
 };
 
 export function readSlip(words: SlipWord[], houses: string[] = []): SlipReading {
-  const found = words.length ? split(words, houses) : [];
+  const cut = { side: false }, found = words.length ? split(words, houses, cut) : [];
+  // "Minhas apostas" com o logotipo só no topo: a casa vale para a lista toda. Do mesmo jogo pode ser surebet, com outra casa embaixo.
+  const [top, ...rest] = found;
+  if (top && rest.length && !cut.side && (top.bookmaker || top.unknownHouse) && rest.every(b => !b.bookmaker && !b.unknownHouse && b.event && !sameEvent(b.event, top.event)))
+    for (const b of rest) { b.bookmaker = top.bookmaker; b.unknownHouse = top.unknownHouse; b.doubts = [...new Set<SlipDoubt>([...b.doubts, ...(b.bookmaker ? ['casa' as const] : [])])]; }
   const first = found[0] ?? parseSlip([], houses);
   const legs = [first, ...found.slice(1).filter(b => sameEvent(b.event, first.event))];
   return reading(legs, found.slice(1).filter(b => !legs.includes(b)));
@@ -426,9 +512,14 @@ export function agree(a: SlipReading, b: SlipReading): SlipReading {
   const both = (x: SlipBet, y: SlipBet): SlipBet => {
     const sum = x.checked ? x : y.checked ? y : null;
     const number = (k: 'stake' | 'odds') => sum && !(x.checked && y.checked && x[k] !== y[k]) ? sum[k] : x[k] === null || y[k] === null ? x[k] ?? y[k] : x[k] === y[k] ? x[k] : null;
+    // As duas leituras escreveram diferente: vale uma delas, mas com aviso. Iguais, o aviso só fica se as duas tinham.
+    const doubt = (d: SlipDoubt, a: string | null, b: string | null) => a && b ? key(a) !== key(b) || (x.doubts.includes(d) && y.doubts.includes(d)) : (a ? x : y).doubts.includes(d);
+    const bookmaker = x.bookmaker ?? y.bookmaker;
     return {
-      ...x, event: !x.event || !y.event ? x.event ?? y.event : /\d/.test(x.event) && !/\d/.test(y.event) ? y.event : x.event,
-      betType: text(x.betType, y.betType), bookmaker: x.bookmaker ?? y.bookmaker, stake: number('stake'), odds: number('odds'),
+      ...x, unknownHouse: bookmaker ? null : x.unknownHouse ?? y.unknownHouse,
+      doubts: [...(doubt('jogo', x.event, y.event) ? ['jogo' as const] : []), ...(doubt('mercado', x.betType, y.betType) ? ['mercado' as const] : []), ...(doubt('casa', x.bookmaker, y.bookmaker) ? ['casa' as const] : [])],
+      event: !x.event || !y.event ? x.event ?? y.event : /\d/.test(x.event) && !/\d/.test(y.event) ? y.event : x.event,
+      betType: text(x.betType, y.betType), bookmaker, stake: number('stake'), odds: number('odds'),
       ticketId: x.ticketId && y.ticketId && normalizeTicketId(x.ticketId) !== normalizeTicketId(y.ticketId) ? null : x.ticketId ?? y.ticketId,
       status: x.status !== 'pending' ? x.status : y.status, checked: x.checked || y.checked, sport: x.sport ?? y.sport,
       isBoostedBet: x.isBoostedBet || y.isBoostedBet, isFreebet: x.isFreebet || y.isFreebet, hasPa: x.hasPa || y.hasPa, multiple: x.multiple || y.multiple,
