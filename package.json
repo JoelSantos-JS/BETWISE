@@ -9,7 +9,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "dev:teste": "node testes/dev.mjs",
+    "teste:odds": "node --test --test-timeout=30000 odds-servidor/testes/*.test.js"
   },
   "eslintConfig": {
     "extends": [

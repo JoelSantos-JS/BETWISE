@@ -67,69 +67,124 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
 
   return (
     <Dialog open={!!bet} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92svh] max-w-md overflow-y-auto" onInteractOutside={(e) => e.preventDefault()}>
-        <DialogHeader>
-          <DialogTitle className="line-clamp-2">{correcting ? "Corrigir resultado" : "Finalizar aposta"}</DialogTitle>
-          <DialogDescription className="line-clamp-2">
+      <DialogContent
+        className="max-h-[92svh] w-[calc(100vw-1.5rem)] max-w-md gap-6 overflow-y-auto overscroll-contain rounded-xl border-border bg-card p-5 sm:p-6 [&>button:last-child]:grid [&>button:last-child]:size-10 [&>button:last-child]:place-items-center"
+        onInteractOutside={(e) => e.preventDefault()}
+      >
+        <DialogHeader className="min-w-0 space-y-2 pr-8 text-left">
+          <DialogTitle className="text-xl font-semibold tracking-[-0.03em]">
+            {correcting ? "Corrigir resultado" : "Finalizar aposta"}
+          </DialogTitle>
+          <DialogDescription className="text-sm leading-6">
             {bet.event}{correcting ? ` · hoje está como ${currentLabel}` : ""}
           </DialogDescription>
         </DialogHeader>
 
         {legacyLay && (
-          <p role="status" className="rounded-lg border p-3 text-sm">
+          <p role="status" className="rounded-lg bg-aviso/10 p-3 text-sm leading-6 text-aviso">
             Esta aposta pode ter uma perna Lay lançada no formato antigo. Abra <strong>Editar</strong> e confirme o tipo e o valor antes de apurar o resultado.
           </p>
         )}
+
         {status === null ? (
-          <div className="grid grid-cols-2 gap-3 py-2">
+          <div
+            role="group"
+            aria-label="Escolha o resultado da aposta"
+            className="grid min-w-0 grid-cols-2 gap-2.5"
+          >
             <Button
-              variant="outline"
-              className="h-16 flex-col gap-1 border-green-500/40 text-green-600 hover:bg-green-500/10 hover:text-green-600"
+              variant="secondary"
+              className="h-auto min-h-16 min-w-0 flex-col gap-1.5 whitespace-normal px-2 py-3 text-foreground"
               disabled={legacyLay} onClick={() => handlePickStatus("won")}
             >
-              <TrendingUp className="h-5 w-5" /> {hasLay ? "Pagou alguma" : "Ganha"}
+              <TrendingUp aria-hidden="true" className="size-5 text-ganho" />
+              {hasLay ? "Pagou alguma" : "Ganha"}
             </Button>
             <Button
-              variant="outline"
-              className="h-16 flex-col gap-1 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              variant="secondary"
+              className="h-auto min-h-16 min-w-0 flex-col gap-1.5 whitespace-normal px-2 py-3 text-foreground"
               disabled={legacyLay} onClick={() => handlePickStatus("lost")}
             >
-              <TrendingDown className="h-5 w-5" /> {hasLay ? "Nenhuma pagou" : "Perdida"}
+              <TrendingDown aria-hidden="true" className="size-5 text-perda" />
+              {hasLay ? "Nenhuma pagou" : "Perdida"}
             </Button>
             <Button
-              variant="outline"
-              className="h-16 flex-col gap-1 border-blue-500/40 text-blue-600 hover:bg-blue-500/10 hover:text-blue-600"
+              variant="secondary"
+              className="h-auto min-h-16 min-w-0 flex-col gap-1.5 whitespace-normal px-2 py-3 text-foreground"
               disabled={legacyLay} onClick={() => handlePickStatus("cashed_out")}
             >
-              <DollarSign className="h-5 w-5" /> Cash Out
+              <DollarSign aria-hidden="true" className="size-5 text-muted-foreground" />
+              Cash Out
             </Button>
             <Button
-              variant="outline"
-              className="h-16 flex-col gap-1 text-muted-foreground"
+              variant="secondary"
+              className="h-auto min-h-16 min-w-0 flex-col gap-1.5 whitespace-normal px-2 py-3 text-foreground"
               onClick={() => handlePickStatus("void")}
             >
-              <GitCommitHorizontal className="h-5 w-5" /> Anular
+              <GitCommitHorizontal aria-hidden="true" className="size-5 text-muted-foreground" />
+              Anular
             </Button>
             {correcting && (
-              <Button variant="outline" className="col-span-2 h-12 gap-2 text-muted-foreground" onClick={() => handlePickStatus("pending")}>
-                <Clock className="h-5 w-5" /> Voltar para pendente
+              <Button
+                variant="ghost"
+                className="col-span-2 mt-1 min-h-11 gap-2 whitespace-normal text-muted-foreground"
+                onClick={() => handlePickStatus("pending")}
+              >
+                <Clock aria-hidden="true" className="size-4" />
+                Voltar para pendente
               </Button>
             )}
           </div>
         ) : (
-          <div className="space-y-4 py-2">
+          <div className="min-w-0 space-y-5">
+            <p className="text-sm font-medium">
+              {status === "won" ? (hasLay ? "Pagou alguma" : "Ganha")
+                : status === "lost" ? (hasLay ? "Nenhuma pagou" : "Perdida")
+                : status === "cashed_out" ? "Cash Out"
+                : status === "void" ? "Anular"
+                : "Voltar para pendente"}
+            </p>
+
             {needsWinner && <SettlementWinner prefix="resolve" legs={bet.subBets ?? []} multiple={bet.type === "pa_surebet" || hasLay}
               winners={winners} onChange={setWinners} profit={result} />}
+
             {isCashOut && (
-              <div className="space-y-2">
-                <Label htmlFor="quick-resolve-profit">Lucro ou prejuízo do Cash Out (R$)</Label>
-                <Input id="quick-resolve-profit" type="number" inputMode="decimal" step="0.01" className="h-11"
-                  value={realizedProfit} onChange={(e) => setRealizedProfit(e.target.value)} />
-                <p className="text-xs text-muted-foreground">Informe só o resultado líquido total. Use valor negativo se perdeu dinheiro.</p>
+              <div className="min-w-0 space-y-2">
+                <Label htmlFor="quick-resolve-profit" className="leading-5">
+                  Lucro ou prejuízo do Cash Out (R$)
+                </Label>
+                <Input
+                  id="quick-resolve-profit"
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  aria-describedby="quick-resolve-profit-help"
+                  className="h-12 w-full bg-background text-base font-medium tabular-nums"
+                  value={realizedProfit}
+                  onChange={(e) => setRealizedProfit(e.target.value)}
+                />
+                <p
+                  id="quick-resolve-profit-help"
+                  className="text-xs leading-5 text-muted-foreground"
+                >
+                  Informe só o resultado líquido total. Use valor negativo se perdeu dinheiro.
+                </p>
               </div>
             )}
+
             {!needsWinner && !isCashOut && (
-              <p className={cn("text-sm", status === "lost" ? "text-destructive" : "text-muted-foreground")}>
+              <p
+                role="status"
+                className={cn(
+                  "text-sm leading-6",
+                  status === "lost" ? "text-perda" : "text-muted-foreground",
+                  result != null && status !== "pending" && status !== "void" &&
+                    "numero text-lg font-semibold leading-7",
+                  result != null && result > 0 && status !== "pending" && status !== "void" &&
+                    "text-ganho",
+                  result != null && result < 0 && "text-perda"
+                )}
+              >
                 {status === "pending" ? "A aposta volta para pendente e o resultado gravado é apagado."
                   : status === "void" ? "A aposta será marcada como anulada, sem lucro ou prejuízo."
                   : result != null ? `Resultado calculado: ${formatBRL(result)}` : "Confira o valor apostado e a odd antes de finalizar."}
@@ -138,17 +193,35 @@ export function QuickResolveDialog({ bet, onOpenChange, onConfirm }: QuickResolv
           </div>
         )}
 
-        <DialogFooter className="flex-row items-center justify-between gap-2 sm:justify-between">
+        <DialogFooter className="flex-row flex-wrap items-center justify-between gap-2 border-t pt-4 sm:justify-between sm:space-x-0">
           {status !== null ? (
-            <Button variant="ghost" onClick={() => setStatus(null)} disabled={isSaving}>
-              <ArrowLeft className="mr-2 h-4 w-4" /> Voltar
+            <Button
+              variant="ghost"
+              className="min-h-11 gap-2 px-3"
+              onClick={() => setStatus(null)}
+              disabled={isSaving}
+            >
+              <ArrowLeft aria-hidden="true" className="size-4" />
+              Voltar
             </Button>
           ) : (
-            <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancelar</Button>
+            <Button
+              variant="ghost"
+              className="min-h-11 px-3"
+              onClick={() => onOpenChange(false)}
+            >
+              Cancelar
+            </Button>
           )}
+
           {status !== null && (
-            <Button onClick={() => handleConfirm(status)} disabled={isSaving || (result == null && status !== "void" && status !== "pending")}>
-              {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            <Button
+              className="min-h-11 gap-2"
+              aria-busy={isSaving}
+              onClick={() => handleConfirm(status)}
+              disabled={isSaving || (result == null && status !== "void" && status !== "pending")}
+            >
+              {isSaving && <Loader2 aria-hidden="true" className="size-4 animate-spin" />}
               Confirmar
             </Button>
           )}

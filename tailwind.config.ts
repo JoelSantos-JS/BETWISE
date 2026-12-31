@@ -1,4 +1,6 @@
-import type {Config} from 'tailwindcss';
+import type { Config } from 'tailwindcss';
+
+const fonte = ['var(--font-inter)', 'system-ui', 'sans-serif'];
 
 export default {
   darkMode: ['class'],
@@ -10,9 +12,10 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        body: ['system-ui', 'sans-serif'],
-        headline: ['system-ui', 'sans-serif'],
-        code: ['monospace'],
+        sans: fonte,
+        body: fonte,
+        headline: fonte,
+        code: ['ui-monospace', 'monospace'],
       },
       colors: {
         background: 'hsl(var(--background))',
@@ -45,6 +48,10 @@ export default {
           DEFAULT: 'hsl(var(--destructive))',
           foreground: 'hsl(var(--destructive-foreground))',
         },
+        ganho: 'hsl(var(--ganho) / <alpha-value>)',
+        perda: 'hsl(var(--perda) / <alpha-value>)',
+        aviso: 'hsl(var(--aviso) / <alpha-value>)',
+        odds: 'hsl(var(--odds) / <alpha-value>)',
         border: 'hsl(var(--border))',
         input: 'hsl(var(--input))',
         ring: 'hsl(var(--ring))',
@@ -73,20 +80,12 @@ export default {
       },
       keyframes: {
         'accordion-down': {
-          from: {
-            height: '0',
-          },
-          to: {
-            height: 'var(--radix-accordion-content-height)',
-          },
+          from: { height: '0' },
+          to: { height: 'var(--radix-accordion-content-height)' },
         },
         'accordion-up': {
-          from: {
-            height: 'var(--radix-accordion-content-height)',
-          },
-          to: {
-            height: '0',
-          },
+          from: { height: 'var(--radix-accordion-content-height)' },
+          to: { height: '0' },
         },
       },
       animation: {

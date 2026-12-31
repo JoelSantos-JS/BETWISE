@@ -300,74 +300,228 @@ export function QuickEntry({ uid, houses: given, loadHouses, onSave, onOpenForm,
   };
 
   return (
-    <section aria-label="Entrada rápida" className={cn('rounded-2xl border bg-card p-3 sm:p-4', className)}
+    <section
+      aria-label="Entrada rápida"
+      className={cn('entrada-rapida min-w-0', className)}
       onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true); } }}
       onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }}
-      onDrop={e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); setDragging(false); void readPrints(Array.from(e.dataTransfer.files)); }}>
-      <form className="flex items-end gap-2" onSubmit={e => { e.preventDefault(); if (speech.listening) speech.stop(); else void readText(text, 'texto'); }}>
-        <textarea value={text} onChange={e => setText(e.target.value)} rows={1} ref={areaRef} readOnly={speech.listening}
-          aria-label="Fale ou digite sua entrada" placeholder={speech.listening ? 'Ouvindo…' : 'Fale ou digite aqui'}
+      onDrop={e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); setDragging(false); void readPrints(Array.from(e.dataTransfer.files)); }}
+    >
+      <form
+        className={cn(
+          'flex min-w-0 items-end gap-0.5 rounded-xl border bg-card p-1.5 transition-colors sm:gap-1',
+          dragging ? 'border-primary bg-accent' : 'border-input/70 focus-within:border-primary'
+        )}
+        onSubmit={e => { e.preventDefault(); if (speech.listening) speech.stop(); else void readText(text, 'texto'); }}
+      >
+        <textarea
+          value={text}
+          onChange={e => setText(e.target.value)}
+          rows={1}
+          ref={areaRef}
+          readOnly={speech.listening}
+          aria-label="Fale ou digite sua entrada"
+          placeholder={speech.listening ? 'Ouvindo…' : 'Fale ou digite aqui'}
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
-          className="min-h-12 min-w-0 flex-1 resize-none rounded-lg border border-input bg-background px-3 py-2.5 text-base leading-6 placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
-        <Button type="button" variant={speech.listening ? 'destructive' : 'outline'} className="size-12 shrink-0 p-0" onClick={mic} disabled={Boolean(busy)} aria-pressed={speech.listening}
-          aria-label={speech.listening ? 'Parar de ouvir' : 'Falar a entrada'}>
+          className="min-h-11 min-w-0 flex-1 resize-none rounded-lg border-0 bg-transparent px-2 py-2.5 text-base leading-6 sm:min-h-9 sm:py-1.5 sm:!text-sm sm:!leading-6 placeholder:text-muted-foreground focus-visible:outline-none sm:px-3"
+        />
+
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          disabled={Boolean(busy) || speech.listening}
+          aria-label="Mandar print(s) da entrada"
+          title="Mandar print(s) da entrada"
+          className={cn(
+            'acao-discreta size-11 shrink-0 px-0 sm:h-9 sm:min-h-9 sm:w-auto sm:px-3',
+            dragging && 'text-primary'
+          )}
+        >
+          {busy ? (
+            <Loader2 aria-hidden="true" className="size-5 animate-spin" />
+          ) : (
+            <Camera aria-hidden="true" className="size-5" />
+          )}
+          <span className="hidden sm:inline">Print</span>
+        </button>
+
+        <Button
+          type="button"
+          variant={speech.listening ? 'destructive' : 'ghost'}
+          className={cn(
+            'size-11 shrink-0 p-0 sm:size-9 sm:min-h-9',
+            !speech.listening && 'text-muted-foreground hover:bg-muted hover:text-foreground'
+          )}
+          onClick={mic}
+          disabled={Boolean(busy)}
+          aria-pressed={speech.listening}
+          aria-label={speech.listening ? 'Parar de ouvir' : 'Falar a entrada'}
+        >
           {speech.listening ? <Square className="fill-current" /> : <Mic className="!size-5" />}
         </Button>
-        <Button type="submit" className="size-12 shrink-0 p-0" disabled={Boolean(busy) || (!text.trim() && !speech.listening)} aria-label="Ler a entrada"><Send className="!size-5" /></Button>
+
+        <Button
+          type="submit"
+          variant={drafts.length ? 'secondary' : 'default'}
+          className="size-11 shrink-0 rounded-lg p-0 disabled:opacity-60 sm:size-9 sm:min-h-9"
+          disabled={Boolean(busy) || (!text.trim() && !speech.listening)}
+          aria-label="Ler a entrada"
+        >
+          <Send aria-hidden="true" className="!size-[18px]" />
+        </Button>
       </form>
-      <button type="button" onClick={() => fileRef.current?.click()} disabled={Boolean(busy) || speech.listening}
-        className={cn('mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-primary/50 bg-primary/5 px-3 text-base font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60', dragging && 'border-primary bg-primary/20')}>
-        {busy ? <Loader2 aria-hidden="true" className="size-5 animate-spin" /> : <Camera aria-hidden="true" className="size-5" />}
-        <span aria-live="polite">{busy ?? (dragging ? 'Solte os prints aqui' : 'Mandar print(s) da entrada')}</span>
-      </button>
-      <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" aria-label="Prints da entrada"
-        onChange={e => { const files = Array.from(e.target.files ?? []); e.target.value = ''; if (files.length) void readPrints(files); }} />
 
-      {speech.listening && <p role="status" className="mt-2 text-sm text-muted-foreground">Ouvindo. Fale jogo, mercado, odd, valor e casa, e toque no quadrado para terminar.</p>}
-      {(speech.error || message) && !speech.listening && <p role="status" className="mt-2 text-base">{speech.error ?? message}</p>}
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        aria-label="Prints da entrada"
+        onChange={e => { const files = Array.from(e.target.files ?? []); e.target.value = ''; if (files.length) void readPrints(files); }}
+      />
 
-      {!drafts.length && <details className="mt-2 text-sm">
-        <summary className="cursor-pointer py-1 text-muted-foreground">Exemplos do que falar</summary>
-        <ul className="mt-1 space-y-2">
-          {EXAMPLES.map(([name, line]) => <li key={name}><span className="font-medium">{name}:</span> <span className="text-muted-foreground">“{line}”</span></li>)}
-        </ul>
-        <p className="mt-2 text-muted-foreground">Também dá para colar aqui uma tip do Telegram ou do WhatsApp. O ditado é do seu navegador: no Chrome, o áudio vai para o Google transcrever.</p>
-      </details>}
+      {(busy || dragging) && (
+        <p role="status" aria-live="polite" className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+          {busy ?? (dragging ? 'Solte os prints aqui' : 'Mandar print(s) da entrada')}
+        </p>
+      )}
 
-      {drafts.length > 0 && !houses && <p role="status" className="mt-4 text-base text-muted-foreground">Carregando suas casas…</p>}
-      {drafts.length > 0 && houses && <div className="mt-4 space-y-3 border-t pt-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold">{drafts.length === 1 ? '1 aposta para conferir' : `${drafts.length} apostas para conferir`}</h2>
-          {drafts.length > 1 && <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => { if (window.confirm(`Tirar as ${drafts.length} apostas da fila sem salvar?`)) setDrafts([]); }}>Limpar fila</Button>}
+      {speech.listening && (
+        <p role="status" className="mt-2 text-sm leading-6 text-muted-foreground">
+          Ouvindo. Fale jogo, mercado, odd, valor e casa, e toque no quadrado para terminar.
+        </p>
+      )}
+
+      {(speech.error || message) && !speech.listening && (
+        <p role="status" className="mt-3 text-sm leading-6 text-foreground">
+          {speech.error ?? message}
+        </p>
+      )}
+
+      {!drafts.length && (
+        <details className="text-sm">
+          <summary className="w-fit cursor-pointer rounded-md px-1 py-2.5 text-xs leading-5 text-muted-foreground hover:text-foreground">
+            Exemplos do que falar
+          </summary>
+
+          <ul className="grid min-w-0 gap-x-8 gap-y-4 py-3 sm:grid-cols-2">
+            {EXAMPLES.map(([name, line]) => (
+              <li key={name} className="min-w-0">
+                <span className="block font-medium">{name}:</span>
+                <span className="mt-1 block leading-6 text-muted-foreground">“{line}”</span>
+              </li>
+            ))}
+          </ul>
+
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
+            Também dá para colar aqui uma tip do Telegram ou do WhatsApp. O ditado é do seu navegador: no Chrome, o áudio vai para o Google transcrever.
+          </p>
+        </details>
+      )}
+
+      {drafts.length > 0 && !houses && (
+        <p role="status" className="mt-4 text-sm text-muted-foreground">Carregando suas casas…</p>
+      )}
+
+      {drafts.length > 0 && houses && (
+        <div className="mt-6 min-w-0 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold tracking-tight sm:text-lg">
+              {drafts.length === 1 ? '1 aposta para conferir' : `${drafts.length} apostas para conferir`}
+            </h2>
+
+            {drafts.length > 1 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="min-h-10 text-muted-foreground hover:bg-perda/10 hover:text-perda"
+                disabled={saving}
+                onClick={() => { if (window.confirm(`Tirar as ${drafts.length} apostas da fila sem salvar?`)) setDrafts([]); }}
+              >
+                Limpar fila
+              </Button>
+            )}
+          </div>
+
+          {!houses.length && (
+            <p className="text-sm leading-6 text-aviso">
+              Você ainda não tem casa cadastrada. <Link className="inline-flex min-h-10 items-center font-medium underline underline-offset-4" href="/dashboard/add-bet">Abra Registrar aposta</Link> e toque em Cadastro de casas.
+            </p>
+          )}
+
+          {groups.map(g => (
+            <div key={g.ids.join()} className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-y py-4">
+              <p className="min-w-0 flex-1 basis-64 text-sm leading-6">
+                {g.ids.length} apostas são de <strong>{g.event}</strong>. É surebet?
+                {g.profit !== null && <> Se sempre bater uma delas, {g.profit >= 0 ? 'sobra' : 'falta'} <strong className="numero">{formatBRL(Math.abs(g.profit))}</strong> no pior caso.</>}
+              </p>
+
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="min-h-11"
+                disabled={saving}
+                onClick={() => { setDrafts(prev => joinDrafts(prev, g.ids)); }}
+              >
+                <Merge aria-hidden="true" /> Juntar como surebet
+              </Button>
+            </div>
+          ))}
+
+          {noHouse.length > 1 && houses.length > 0 && (
+            <label className="block max-w-lg space-y-2">
+              <span className="text-sm font-medium">Casa para as {noHouse.length} que estão sem casa</span>
+              <select
+                className={field}
+                value=""
+                onChange={e => { const id = e.target.value; if (id) setDrafts(prev => prev.map(d => ({ ...d, legs: d.legs.map(l => houses.some(h => h.id === l.house) ? l : { ...l, house: id }) }))); }}
+              >
+                <HouseOptions houses={houses} />
+              </select>
+            </label>
+          )}
+
+          <ul className="min-w-0 space-y-3">
+            {drafts.map(d => (
+              <DraftCard
+                key={d.id}
+                draft={d}
+                houses={houses}
+                shot={shots[d.id]}
+                open={editing.has(d.id)}
+                repeated={repeated.has(d.id)}
+                problem={problems[d.id]}
+                saving={saving}
+                onToggle={() => setEditing(prev => { const next = new Set(prev); if (!next.delete(d.id)) next.add(d.id); return next; })}
+                onChange={patch => change(d.id, patch)}
+                onLeg={(id, patch) => changeLeg(d, id, patch)}
+                onRemove={() => remove(d.id)}
+                onSave={() => void save([d])}
+                onOpenForm={() => openForm(d)}
+                onSplit={() => setDrafts(prev => prev.flatMap(x => x.id === d.id ? splitDraft(x) : [x]))}
+              />
+            ))}
+          </ul>
+
+          {drafts.length > 1 && (
+            <div className="flex justify-end pt-1">
+              <Button
+                type="button"
+                size="lg"
+                className="h-auto min-h-12 w-full px-4 py-3 text-sm sm:w-auto"
+                disabled={saving || !ready.length}
+                onClick={() => void save(ready)}
+              >
+                {saving ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Save aria-hidden="true" />}
+                {ready.length === drafts.length ? `Salvar as ${ready.length}` : ready.length ? `Salvar ${ready.length} de ${drafts.length} (${ready.length === 1 ? 'a completa' : 'as completas'})` : 'Complete as apostas para salvar'}
+              </Button>
+            </div>
+          )}
         </div>
-
-        {!houses.length && <p className="rounded-lg border p-3 text-base">Você ainda não tem casa cadastrada. <Link className="text-primary underline" href="/dashboard/add-bet">Abra Registrar aposta</Link> e toque em Cadastro de casas.</p>}
-
-        {groups.map(g => <div key={g.ids.join()} className="space-y-2 rounded-lg border border-primary/40 bg-primary/5 p-3">
-          <p className="text-base">{g.ids.length} apostas são de <strong>{g.event}</strong>. É surebet?
-            {g.profit !== null && <> Se sempre bater uma delas, {g.profit >= 0 ? 'sobra' : 'falta'} <strong>{formatBRL(Math.abs(g.profit))}</strong> no pior caso.</>}</p>
-          <Button type="button" size="sm" variant="secondary" disabled={saving} onClick={() => { setDrafts(prev => joinDrafts(prev, g.ids)); }}><Merge /> Juntar como surebet</Button>
-        </div>)}
-
-        {noHouse.length > 1 && houses.length > 0 && <label className="block space-y-1 rounded-lg border p-3">
-          <span className="text-base">Casa para as {noHouse.length} que estão sem casa</span>
-          <select className={field} value="" onChange={e => { const id = e.target.value; if (id) setDrafts(prev => prev.map(d => ({ ...d, legs: d.legs.map(l => houses.some(h => h.id === l.house) ? l : { ...l, house: id }) }))); }}>
-            <HouseOptions houses={houses} />
-          </select>
-        </label>}
-
-        <ul className="space-y-3">
-          {drafts.map(d => <DraftCard key={d.id} draft={d} houses={houses} shot={shots[d.id]} open={editing.has(d.id)} repeated={repeated.has(d.id)} problem={problems[d.id]} saving={saving}
-            onToggle={() => setEditing(prev => { const next = new Set(prev); if (!next.delete(d.id)) next.add(d.id); return next; })}
-            onChange={patch => change(d.id, patch)} onLeg={(id, patch) => changeLeg(d, id, patch)} onRemove={() => remove(d.id)} onSave={() => void save([d])} onOpenForm={() => openForm(d)}
-            onSplit={() => setDrafts(prev => prev.flatMap(x => x.id === d.id ? splitDraft(x) : [x]))} />)}
-        </ul>
-
-        {drafts.length > 1 && <Button type="button" size="lg" className="h-12 w-full text-base" disabled={saving || !ready.length} onClick={() => void save(ready)}>
-          {saving ? <Loader2 className="animate-spin" /> : <Save />}
-          {ready.length === drafts.length ? `Salvar as ${ready.length}` : ready.length ? `Salvar ${ready.length} de ${drafts.length} (${ready.length === 1 ? 'a completa' : 'as completas'})` : 'Complete as apostas para salvar'}
-        </Button>}
-      </div>}
+      )}
     </section>
   );
 }
@@ -389,63 +543,235 @@ function DraftCard({ draft: d, houses, shot, open, repeated, problem, saving, on
   const sure = many && complete ? calculateSurebet(d.legs.map(l => ({ betType: l.betType, odds: numberOf(l.odds)!, stake: numberOf(l.stake)!, isFreebet: l.isFreebet, cashbackValue: l.cashbackValue, cashbackMode: l.cashbackMode }))) : null;
   const when = /^\d{4}-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(d.kickoff);
 
-  return <li className={cn('space-y-3 rounded-xl border p-3 sm:p-4', complete ? 'border-primary/40' : 'border-amber-400/40')}>
-    <div className="flex items-start gap-3">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      {shot && <a href={shot} target="_blank" rel="noreferrer" className="shrink-0"><img src={shot} alt="Print desta aposta" className="size-14 rounded border object-cover" /></a>}
-      <div className="min-w-0 flex-1">
-        <p className="break-words text-lg font-semibold leading-snug">{d.event || (d.team ? `${d.team} (falta o adversário)` : 'Jogo não informado')}</p>
-        {!showFields && d.legs.map(l => <p key={l.id} className="break-words text-base text-muted-foreground">
-          <span className="text-foreground">{l.betType}</span> · odd {l.odds} · {money(l.stake)} · {house(l.house)}{l.isFreebet ? ' · freebet' : ''}{l.hasPa ? ' · P.A.' : ''}</p>)}
-        <p className="text-sm text-muted-foreground">{[many ? (d.type === 'pa_surebet' ? 'P.A. Surebet' : 'Surebet') : null, d.sport, when ? `${when[2]}/${when[1]} às ${when[3]}` : null, d.status !== 'pending' ? STATUS[d.status] : null].filter(Boolean).join(' · ')}</p>
-        {sure && sure.guaranteedProfit !== null && <p className={cn('text-base font-medium', sure.guaranteedProfit >= 0 ? 'text-emerald-300' : 'text-rose-300')}>Pior caso: {formatBRL(sure.guaranteedProfit)} ({sure.profitPercentage?.toFixed(2).replace('.', ',')}%)</p>}
+  return (
+    <li className="superficie min-w-0 space-y-4 p-4 sm:p-5">
+      <div className="flex min-w-0 items-start gap-3">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {shot && <a href={shot} target="_blank" rel="noreferrer" className="shrink-0 rounded-lg"><img src={shot} alt="Print desta aposta" className="size-12 rounded-lg object-cover sm:size-14" /></a>}
+
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="break-words text-base font-semibold leading-snug tracking-tight sm:text-lg">
+            {d.event || (d.team ? `${d.team} (falta o adversário)` : 'Jogo não informado')}
+          </p>
+
+          <p className="text-xs leading-5 text-muted-foreground">
+            {[many ? (d.type === 'pa_surebet' ? 'P.A. Surebet' : 'Surebet') : null, d.sport, when ? `${when[2]}/${when[1]} às ${when[3]}` : null, d.status !== 'pending' ? STATUS[d.status] : null].filter(Boolean).join(' · ')}
+          </p>
+
+          {!showFields && d.legs.map(l => (
+            <p key={l.id} className="break-words pt-1 text-sm leading-6 text-muted-foreground">
+              <span className="text-foreground">{l.betType}</span>
+              {" "}· odd <span className="numero">{l.odds}</span>
+              {" "}· <span className="numero font-medium text-foreground">{money(l.stake)}</span>
+              {" "}· {house(l.house)}{l.isFreebet ? ' · freebet' : ''}{l.hasPa ? ' · P.A.' : ''}
+            </p>
+          ))}
+
+          {sure && sure.guaranteedProfit !== null && (
+            <p className={cn('numero pt-1 text-sm font-medium', sure.guaranteedProfit >= 0 ? 'text-ganho' : 'text-perda')}>
+              Pior caso: {formatBRL(sure.guaranteedProfit)} ({sure.profitPercentage?.toFixed(2).replace('.', ',')}%)
+            </p>
+          )}
+        </div>
+
+        <Button
+          type="button"
+          variant="ghost"
+          className="size-10 shrink-0 p-0 text-muted-foreground hover:bg-perda/10 hover:text-perda"
+          onClick={onRemove}
+          disabled={saving}
+          aria-label="Tirar da fila"
+        >
+          <Trash2 aria-hidden="true" />
+        </Button>
       </div>
-      <Button type="button" variant="ghost" className="size-10 shrink-0 p-0" onClick={onRemove} disabled={saving} aria-label="Tirar da fila"><Trash2 /></Button>
-    </div>
 
-    {d.said && showFields && <p className="break-words text-sm text-muted-foreground">{d.from === 'fala' ? 'Ouvi' : 'Li'}: “{d.said}”</p>}
-    {missing.length > 0 && <p className="text-base text-amber-300">Falta: {missing.join(', ')}.</p>}
-    {lay && <p className="text-base text-amber-300">Lay precisa da responsabilidade. Termine no formulário.</p>}
-    {repeated && <p className="text-base text-amber-300">Parece repetida nesta fila. Só salva se você tocar em Salvar nela.</p>}
-    {problem && <p role="alert" className="text-base text-rose-300">{problem}</p>}
-    {d.notes.map(n => <p key={n} className="text-sm text-muted-foreground">{n}</p>)}
+      {d.said && showFields && (
+        <p className="break-words text-sm leading-6 text-muted-foreground">
+          {d.from === 'fala' ? 'Ouvi' : 'Li'}: “{d.said}”
+        </p>
+      )}
 
-    {showFields && <fieldset disabled={saving} className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="space-y-1 sm:col-span-2"><span className="text-sm font-medium">Evento</span>
-          <Input className="h-11 text-base md:text-base" value={d.event} placeholder={d.team ? `${d.team} x adversário` : 'Time A x Time B'} onChange={e => onChange({ event: e.target.value })} /></label>
-        <label className="space-y-1"><span className="text-sm font-medium">Esporte</span>
-          <select className={field} value={d.sport} onChange={e => onChange({ sport: e.target.value })}>{SPORTS.map(s => <option key={s}>{s}</option>)}</select></label>
-        <label className="space-y-1"><span className="text-sm font-medium">Horário (opcional)</span>
-          <Input className="h-11 text-base md:text-base" type="datetime-local" value={d.kickoff} onChange={e => onChange({ kickoff: e.target.value })} /></label>
+      {missing.length > 0 && <p className="text-sm leading-6 text-aviso">Falta: {missing.join(', ')}.</p>}
+      {lay && <p className="text-sm leading-6 text-aviso">Lay precisa da responsabilidade. Termine no formulário.</p>}
+      {repeated && <p className="text-sm leading-6 text-aviso">Parece repetida nesta fila. Só salva se você tocar em Salvar nela.</p>}
+      {problem && <p role="alert" className="text-sm leading-6 text-perda">{problem}</p>}
+      {d.notes.map(n => <p key={n} className="text-sm leading-6 text-muted-foreground">{n}</p>)}
+
+      {showFields && (
+        <fieldset disabled={saving} className="min-w-0 space-y-5 border-t pt-4">
+          <div className="grid min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.2fr)]">
+            <label className="min-w-0 space-y-1.5 sm:col-span-2 xl:col-span-1">
+              <span className="text-sm font-medium">Evento</span>
+              <Input
+                className="h-11 min-w-0 bg-background text-base md:text-base"
+                value={d.event}
+                placeholder={d.team ? `${d.team} x adversário` : 'Time A x Time B'}
+                onChange={e => onChange({ event: e.target.value })}
+              />
+            </label>
+
+            <label className="min-w-0 space-y-1.5">
+              <span className="text-sm font-medium">Esporte</span>
+              <select className={field} value={d.sport} onChange={e => onChange({ sport: e.target.value })}>
+                {SPORTS.map(s => <option key={s}>{s}</option>)}
+              </select>
+            </label>
+
+            <label className="min-w-0 space-y-1.5">
+              <span className="text-sm font-medium">Horário (opcional)</span>
+              <Input
+                className="h-11 min-w-0 bg-background text-base md:text-base"
+                type="datetime-local"
+                value={d.kickoff}
+                onChange={e => onChange({ kickoff: e.target.value })}
+              />
+            </label>
+          </div>
+
+          {d.legs.map((l, i) => {
+            const vague = vagueMarket(l.betType);
+            return (
+              <div
+                key={l.id}
+                className={cn(
+                  'grid min-w-0 grid-cols-2 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,0.7fr)_minmax(0,0.9fr)_minmax(0,1.2fr)]',
+                  many && 'border-t pt-4'
+                )}
+              >
+                {many && (
+                  <p className="col-span-full text-sm font-semibold text-foreground">
+                    Perna {i + 1}
+                  </p>
+                )}
+
+                <label className="col-span-2 min-w-0 space-y-1.5 xl:col-span-1">
+                  <span className="text-sm font-medium">Mercado</span>
+                  <Input
+                    className="h-11 min-w-0 bg-background text-base md:text-base"
+                    value={l.betType}
+                    placeholder="Ex: Mais de 2,5 gols"
+                    onChange={e => onLeg(l.id, { betType: e.target.value })}
+                  />
+                </label>
+
+                {vague === 'line' && (
+                  <div className="col-span-full flex min-w-0 flex-wrap gap-2 xl:order-last" role="group" aria-label="De que é o mercado">
+                    {(d.sport === 'Basquete' ? ['pontos'] : ['gols', 'escanteios', 'cartões', 'chutes']).map(w => (
+                      <Button
+                        key={w}
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        className="min-h-10"
+                        onClick={() => onLeg(l.id, { betType: `${l.betType.trim()} ${w}` })}
+                      >
+                        {w}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+
+                {vague === 'side' && teams && (
+                  <div className="col-span-full flex min-w-0 flex-wrap gap-2 xl:order-last" role="group" aria-label="Em quem é a aposta">
+                    {teams.map(t => (
+                      <Button
+                        key={t}
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        className="h-auto min-h-10 max-w-full py-2"
+                        onClick={() => onLeg(l.id, { betType: `${l.betType.trim()} ${t}` })}
+                      >
+                        {t}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+
+                <label className="min-w-0 space-y-1.5">
+                  <span className="text-sm font-medium">Odd</span>
+                  <Input
+                    className="h-11 min-w-0 bg-background text-base tabular-nums md:text-base"
+                    inputMode="decimal"
+                    value={l.odds}
+                    placeholder="1,85"
+                    onChange={e => onLeg(l.id, { odds: e.target.value })}
+                  />
+                </label>
+
+                <label className="min-w-0 space-y-1.5">
+                  <span className="text-sm font-medium">Valor (R$)</span>
+                  <Input
+                    className="h-11 min-w-0 bg-background text-base tabular-nums md:text-base"
+                    inputMode="decimal"
+                    value={l.stake}
+                    placeholder="50,00"
+                    onChange={e => onLeg(l.id, { stake: e.target.value })}
+                  />
+                </label>
+
+                <label className="col-span-2 min-w-0 space-y-1.5 xl:col-span-1">
+                  <span className="text-sm font-medium">Casa</span>
+                  <select
+                    className={field}
+                    value={houses.some(h => h.id === l.house) ? l.house : ''}
+                    onChange={e => onLeg(l.id, { house: e.target.value })}
+                  >
+                    <HouseOptions houses={houses} />
+                  </select>
+                </label>
+              </div>
+            );
+          })}
+        </fieldset>
+      )}
+
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5 pt-1">
+        <Button
+          type="button"
+          variant="secondary"
+          className="min-h-11 px-4 text-sm"
+          disabled={!complete || saving}
+          onClick={onSave}
+        >
+          <Check aria-hidden="true" /> Salvar
+        </Button>
+
+        {complete && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-11 px-3 text-muted-foreground hover:bg-muted hover:text-foreground"
+            disabled={saving}
+            onClick={onToggle}
+          >
+            <Pencil aria-hidden="true" /> {open ? 'Fechar' : 'Editar'}
+          </Button>
+        )}
+
+        {many && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-11 px-3 text-muted-foreground hover:bg-muted hover:text-foreground"
+            disabled={saving}
+            onClick={onSplit}
+          >
+            <Split aria-hidden="true" /> Separar
+          </Button>
+        )}
+
+        <Button
+          type="button"
+          variant="ghost"
+          className="min-h-11 px-3 text-muted-foreground hover:bg-muted hover:text-foreground sm:ml-auto"
+          disabled={saving}
+          onClick={onOpenForm}
+        >
+          Abrir no formulário
+        </Button>
       </div>
-      {d.legs.map((l, i) => {
-        const vague = vagueMarket(l.betType);
-        return <div key={l.id} className={cn('grid grid-cols-2 gap-3', many && 'rounded-lg border bg-muted/40 p-3')}>
-          {many && <p className="col-span-2 text-sm font-semibold text-primary">Perna {i + 1}</p>}
-          <label className="col-span-2 space-y-1"><span className="text-sm font-medium">Mercado</span>
-            <Input className="h-11 text-base md:text-base" value={l.betType} placeholder="Ex: Mais de 2,5 gols" onChange={e => onLeg(l.id, { betType: e.target.value })} /></label>
-          {vague === 'line' && <div className="col-span-2 flex flex-wrap gap-2" role="group" aria-label="De que é o mercado">
-            {(d.sport === 'Basquete' ? ['pontos'] : ['gols', 'escanteios', 'cartões', 'chutes']).map(w => <Button key={w} type="button" size="sm" variant="secondary" onClick={() => onLeg(l.id, { betType: `${l.betType.trim()} ${w}` })}>{w}</Button>)}
-          </div>}
-          {vague === 'side' && teams && <div className="col-span-2 flex flex-wrap gap-2" role="group" aria-label="Em quem é a aposta">
-            {teams.map(t => <Button key={t} type="button" size="sm" variant="secondary" onClick={() => onLeg(l.id, { betType: `${l.betType.trim()} ${t}` })}>{t}</Button>)}
-          </div>}
-          <label className="space-y-1"><span className="text-sm font-medium">Odd</span>
-            <Input className="h-11 text-base md:text-base" inputMode="decimal" value={l.odds} placeholder="1,85" onChange={e => onLeg(l.id, { odds: e.target.value })} /></label>
-          <label className="space-y-1"><span className="text-sm font-medium">Valor (R$)</span>
-            <Input className="h-11 text-base md:text-base" inputMode="decimal" value={l.stake} placeholder="50,00" onChange={e => onLeg(l.id, { stake: e.target.value })} /></label>
-          <label className="col-span-2 space-y-1"><span className="text-sm font-medium">Casa</span>
-            <select className={field} value={houses.some(h => h.id === l.house) ? l.house : ''} onChange={e => onLeg(l.id, { house: e.target.value })}><HouseOptions houses={houses} /></select></label>
-        </div>;
-      })}
-    </fieldset>}
-
-    <div className="flex flex-wrap gap-2">
-      <Button type="button" className="min-h-11 flex-1 text-base sm:flex-none" disabled={!complete || saving} onClick={onSave}><Check /> Salvar</Button>
-      {complete && <Button type="button" variant="outline" className="min-h-11" disabled={saving} onClick={onToggle}><Pencil /> {open ? 'Fechar' : 'Editar'}</Button>}
-      {many && <Button type="button" variant="outline" className="min-h-11" disabled={saving} onClick={onSplit}><Split /> Separar</Button>}
-      <Button type="button" variant="ghost" className="min-h-11" disabled={saving} onClick={onOpenForm}>Abrir no formulário</Button>
-    </div>
-  </li>;
+    </li>
+  );
 }

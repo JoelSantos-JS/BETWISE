@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState } from 'react';
@@ -10,7 +9,7 @@ import Link from 'next/link';
 import { AuthShell } from '@/components/layout/auth-shell';
 import { useAuth } from '@/context/auth-context';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader } from '@/components/ui/card';
+import { Cabecalho } from '@/components/base';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
@@ -75,68 +74,66 @@ export default function SignUpPage() {
 
   return (
     <AuthShell>
-        <Card className="rounded-2xl shadow-xl">
-            <CardHeader className="space-y-1">
-            <h1 className="text-3xl font-semibold tracking-tight">Criar conta</h1>
-            <CardDescription>Crie seu acesso para organizar o histórico e acompanhar a banca.</CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-4">
-                <Form {...form}>
-                    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-                    <FormField
-                        control={form.control}
-                        name="email"
-                        render={({ field }) => (
-                        <FormItem>
-                            <FormLabel>Email</FormLabel>
-                            <FormControl>
-                            <Input type="email" autoComplete="email" placeholder="seu@email.com" {...field} />
-                            </FormControl>
-                            <FormMessage />
-                        </FormItem>
-                        )}
-                    />
-                    <FormField
-                        control={form.control}
-                        name="password"
-                        render={({ field }) => (
-                        <FormItem>
-                            <FormLabel>Senha</FormLabel>
-                            <FormControl>
-                            <Input type="password" autoComplete="new-password" placeholder="Mínimo 6 caracteres" {...field} />
-                            </FormControl>
-                            <FormMessage />
-                        </FormItem>
-                        )}
-                    />
-                     <FormField
-                        control={form.control}
-                        name="confirmPassword"
-                        render={({ field }) => (
-                        <FormItem>
-                            <FormLabel>Confirmar Senha</FormLabel>
-                            <FormControl>
-                            <Input type="password" autoComplete="new-password" placeholder="Confirme sua senha" {...field} />
-                            </FormControl>
-                            <FormMessage />
-                        </FormItem>
-                        )}
-                    />
-                    <Button type="submit" className="h-11 w-full" disabled={isLoading}>
-                        {isLoading ? <Loader2 className="animate-spin" /> : "Criar conta"}
-                    </Button>
-                    </form>
-                </Form>
-            </CardContent>
-            <CardFooter>
-                 <p className="w-full text-center text-sm text-muted-foreground">
-                    Já tem uma conta?{" "}
-                    <Link href="/login" className="font-medium text-primary hover:underline">
-                        Faça login
-                    </Link>
-                </p>
-            </CardFooter>
-        </Card>
+      <div className="min-w-0 space-y-7">
+        <Cabecalho
+          titulo="Criar conta"
+          descricao="Crie seu acesso para organizar o histórico e acompanhar a banca."
+        />
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="min-w-0 space-y-5" aria-busy={isLoading}>
+            <FormField
+              control={form.control}
+              name="email"
+              render={({ field }) => (
+                <FormItem className="min-w-0 space-y-2">
+                  <FormLabel className="text-sm font-medium leading-5">Email</FormLabel>
+                  <FormControl>
+                    <Input type="email" autoComplete="email" placeholder="seu@email.com" {...field} className="h-12 bg-card px-3.5 text-base shadow-none sm:text-sm" />
+                  </FormControl>
+                  <FormMessage className="text-sm leading-5 text-perda" />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="password"
+              render={({ field }) => (
+                <FormItem className="min-w-0 space-y-2">
+                  <FormLabel className="text-sm font-medium leading-5">Senha</FormLabel>
+                  <FormControl>
+                    <Input type="password" autoComplete="new-password" placeholder="Mínimo 6 caracteres" {...field} className="h-12 bg-card px-3.5 text-base shadow-none sm:text-sm" />
+                  </FormControl>
+                  <FormMessage className="text-sm leading-5 text-perda" />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="confirmPassword"
+              render={({ field }) => (
+                <FormItem className="min-w-0 space-y-2">
+                  <FormLabel className="text-sm font-medium leading-5">Confirmar Senha</FormLabel>
+                  <FormControl>
+                    <Input type="password" autoComplete="new-password" placeholder="Confirme sua senha" {...field} className="h-12 bg-card px-3.5 text-base shadow-none sm:text-sm" />
+                  </FormControl>
+                  <FormMessage className="text-sm leading-5 text-perda" />
+                </FormItem>
+              )}
+            />
+            <div className="pt-2">
+              <Button type="submit" className="h-12 w-full gap-2 text-[15px] font-semibold shadow-none" disabled={isLoading}>
+                {isLoading ? <><Loader2 aria-hidden="true" className="size-4 animate-spin" /><span role="status">Criando conta…</span></> : "Criar conta"}
+              </Button>
+            </div>
+          </form>
+        </Form>
+        <p className="flex min-w-0 flex-wrap items-center justify-center gap-x-1.5 text-center text-sm text-muted-foreground">
+          Já tem uma conta?{" "}
+          <Link href="/login" className="link-acao underline decoration-muted-foreground underline-offset-4">
+            Faça login
+          </Link>
+        </p>
+      </div>
     </AuthShell>
   );
 }

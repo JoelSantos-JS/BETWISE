@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { AuthShell } from '@/components/layout/auth-shell';
 import { useAuth } from '@/context/auth-context';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
+import { Cabecalho } from '@/components/base';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
@@ -62,58 +62,65 @@ export default function LoginPage() {
   };
 
   if (loading || user) {
-    return <AuthShell><p role="status" className="text-sm text-muted-foreground">Restaurando sessão…</p></AuthShell>;
+    return (
+      <AuthShell>
+        <div role="status" aria-busy="true" className="flex min-h-24 items-center gap-3 text-sm text-muted-foreground">
+          <Loader2 aria-hidden="true" className="size-5 shrink-0 animate-spin" />
+          Restaurando sessão…
+        </div>
+      </AuthShell>
+    );
   }
 
   return (
     <AuthShell>
-      <Card className="rounded-2xl shadow-xl">
-        <CardHeader>
-          <h1 className="text-3xl font-semibold tracking-tight">Entrar</h1>
-          <CardDescription>Entre para consultar seus registros e resultados.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-              <FormField
-                control={form.control}
-                name="email"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Email</FormLabel>
-                    <FormControl>
-                      <Input type="email" autoComplete="email" placeholder="seu@email.com" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="password"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Senha</FormLabel>
-                    <FormControl>
-                      <Input type="password" autoComplete="current-password" placeholder="Sua senha" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <Button type="submit" className="h-11 w-full" disabled={isLoading}>
-                {isLoading ? <Loader2 className="animate-spin" /> : "Entrar"}
+      <div className="min-w-0 space-y-7">
+        <Cabecalho
+          titulo="Entrar"
+          descricao="Entre para consultar seus registros e resultados."
+        />
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="min-w-0 space-y-5" aria-busy={isLoading}>
+            <FormField
+              control={form.control}
+              name="email"
+              render={({ field }) => (
+                <FormItem className="min-w-0 space-y-2">
+                  <FormLabel className="text-sm font-medium leading-5">Email</FormLabel>
+                  <FormControl>
+                    <Input type="email" autoComplete="email" placeholder="seu@email.com" {...field} className="h-12 bg-card px-3.5 text-base shadow-none sm:text-sm" />
+                  </FormControl>
+                  <FormMessage className="text-sm leading-5 text-perda" />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="password"
+              render={({ field }) => (
+                <FormItem className="min-w-0 space-y-2">
+                  <FormLabel className="text-sm font-medium leading-5">Senha</FormLabel>
+                  <FormControl>
+                    <Input type="password" autoComplete="current-password" placeholder="Sua senha" {...field} className="h-12 bg-card px-3.5 text-base shadow-none sm:text-sm" />
+                  </FormControl>
+                  <FormMessage className="text-sm leading-5 text-perda" />
+                </FormItem>
+              )}
+            />
+            <div className="pt-2">
+              <Button type="submit" className="h-12 w-full gap-2 text-[15px] font-semibold shadow-none" disabled={isLoading}>
+                {isLoading ? <><Loader2 aria-hidden="true" className="size-4 animate-spin" /><span role="status">Entrando…</span></> : "Entrar"}
               </Button>
-            </form>
-          </Form>
-          <div className="mt-4 text-center text-sm">
-            Não tem uma conta?{' '}
-            <Link href="/signup" className="underline text-primary">
-              Cadastre-se
-            </Link>
-          </div>
-        </CardContent>
-      </Card>
+            </div>
+          </form>
+        </Form>
+        <p className="flex min-w-0 flex-wrap items-center justify-center gap-x-1.5 text-center text-sm text-muted-foreground">
+          Não tem uma conta?{' '}
+          <Link href="/signup" className="link-acao underline decoration-muted-foreground underline-offset-4">
+            Cadastre-se
+          </Link>
+        </p>
+      </div>
     </AuthShell>
   );
 }

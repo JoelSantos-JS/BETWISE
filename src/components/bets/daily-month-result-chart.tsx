@@ -45,102 +45,325 @@ function DailyPanel({ data, monthLabel, firstWeekday, isLoading, showForecast, s
   const best = settledDays.reduce<DayResult | null>((top, d) => !top || d.profit > top.profit ? d : top, null);
 
   return (
-    <Card aria-label="Resultados por dia do mês" className="overflow-hidden">
-      <CardHeader className="gap-4 border-b bg-muted/30 sm:flex-row sm:items-center sm:justify-between sm:space-y-0">
-        <div className="flex items-center gap-3">
-          <div className="rounded-xl border border-primary/25 bg-primary/10 p-2.5 text-primary"><CalendarDays size={19} aria-hidden /></div>
-          <div>
-            <h3 className="text-lg font-semibold tracking-tight sm:text-xl">Resultados por dia do mês</h3>
-            <CardDescription className="mt-1">{monthLabel}</CardDescription>
-          </div>
+    <Card aria-label="Resultados por dia do mês" className="superficie border-0 shadow-none">
+      <CardHeader className="flex flex-wrap gap-x-5 gap-y-3 space-y-0 p-4 pb-5 sm:flex-row sm:items-center sm:justify-between sm:p-6 sm:pb-6">
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold tracking-[-0.025em] sm:text-lg">
+            Resultados por dia do mês
+          </h2>
+          <CardDescription className="mt-1 text-sm">{monthLabel}</CardDescription>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex gap-1 rounded-lg border bg-background/50 p-1" role="group" aria-label="Intervalo do gráfico">
-            <Button size="sm" variant={mode === "month" ? "secondary" : "ghost"} aria-pressed={mode === "month"} onClick={() => setMode("month")}>Mês</Button>
-            <Button size="sm" variant={mode === "week" ? "secondary" : "ghost"} aria-pressed={mode === "week"} onClick={() => { if (selectedDay) setWeek(Math.floor((selectedDay - 1) / 7)); setMode("week"); }}>7 dias</Button>
+
+        <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
+          <div className="inline-flex gap-1" role="group" aria-label="Intervalo do gráfico">
+            <Button
+              size="sm"
+              className="min-h-10 px-3"
+              variant={mode === "month" ? "secondary" : "ghost"}
+              aria-pressed={mode === "month"}
+              onClick={() => setMode("month")}
+            >
+              Mês
+            </Button>
+            <Button
+              size="sm"
+              className="min-h-10 px-3"
+              variant={mode === "week" ? "secondary" : "ghost"}
+              aria-pressed={mode === "week"}
+              onClick={() => { if (selectedDay) setWeek(Math.floor((selectedDay - 1) / 7)); setMode("week"); }}
+            >
+              7 dias
+            </Button>
           </div>
-          <label htmlFor={forecastId} className="flex min-h-11 items-center gap-2 rounded-lg border border-amber-400/25 bg-amber-400/5 px-3 text-sm font-medium text-amber-300">
-            <Switch id={forecastId} checked={showForecast} onCheckedChange={onForecastChange} disabled={isLoading || savingForecast} /> Ver previsto
+
+          <label
+            htmlFor={forecastId}
+            className={cn(
+              "flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium",
+              showForecast ? "text-aviso" : "text-muted-foreground"
+            )}
+          >
+            <Switch
+              id={forecastId}
+              checked={showForecast}
+              onCheckedChange={onForecastChange}
+              disabled={isLoading || savingForecast}
+              className="data-[state=checked]:bg-aviso"
+            />
+            Ver previsto
           </label>
         </div>
       </CardHeader>
-      <CardContent className="grid min-w-0 gap-5 p-4 md:p-6 xl:grid-cols-[minmax(0,1fr)_minmax(16rem,21rem)]">
-        <div className="min-w-0 space-y-4">
-          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+
+      <CardContent className="grid min-w-0 gap-7 p-4 pt-0 sm:p-6 sm:pt-0 xl:grid-cols-[minmax(0,1fr)_20rem] xl:gap-8">
+        <div className="min-w-0 space-y-5">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3">
             {[
               ["Realizado no recorte", formatBRL(total)],
               ["Média por dia com resultado", settledDays.length ? formatBRL(total / settledDays.length) : "—"],
               ["Melhor dia", best ? `${best.day} · ${formatBRL(best.profit)}` : "—"],
-            ].map(([label, value]) => <div key={label} className="min-w-0 rounded-lg border bg-background/50 p-2.5 sm:p-3">
-              <dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words text-base font-semibold tabular-nums sm:text-lg">{value}</dd>
-            </div>)}
+            ].map(([label, value]) => (
+              <div
+                key={label}
+                className="min-w-0 last:col-span-2 sm:last:col-span-1"
+              >
+                <dt className="text-xs leading-5 text-muted-foreground">{label}</dt>
+                <dd className="numero mt-1 text-base font-semibold sm:text-lg">{value}</dd>
+              </div>
+            ))}
           </dl>
-          <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground" aria-label="Legenda">
-            <span className="inline-flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-sm bg-emerald-400" /> Realizado</span>
-            <span className="inline-flex items-center gap-2"><i className="h-0.5 w-4 bg-sky-300" /> Acumulado do mês</span>
-            {showForecast && <span className="inline-flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-sm border border-dashed border-amber-300 bg-amber-400/30" /> Cenário previsto</span>}
+
+          <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground" aria-label="Legenda">
+            <span className="inline-flex items-center gap-2">
+              <i aria-hidden="true" className="size-2 rounded-sm" style={{ backgroundColor: realizedColor }} />
+              <i aria-hidden="true" className="-ml-1 size-2 rounded-sm" style={{ backgroundColor: negativeColor }} />
+              Realizado
+            </span>
+
+            <span className="inline-flex items-center gap-2">
+              <i aria-hidden="true" className="h-0.5 w-4" style={{ backgroundColor: accumulatedColor }} />
+              Acumulado do mês
+            </span>
+
+            {showForecast && (
+              <span className="inline-flex items-center gap-2">
+                <i aria-hidden="true" className="size-2.5 rounded-sm border border-dashed border-aviso bg-aviso/20" />
+                Cenário previsto
+              </span>
+            )}
           </div>
-          {mode === "week" && <div className="flex items-center justify-between gap-2 text-sm">
-            <Button variant="outline" size="icon" aria-label="Sete dias anteriores" disabled={!week} onClick={() => setWeek(w => w - 1)}><ChevronLeft size={17} /></Button>
-            <span className="tabular-nums">Dias {days[0]?.day} a {days.at(-1)?.day}</span>
-            <Button variant="outline" size="icon" aria-label="Próximos sete dias" disabled={week >= finalWeek} onClick={() => setWeek(w => w + 1)}><ChevronRight size={17} /></Button>
-          </div>}
-          <div className="h-[235px] w-full min-w-0 sm:h-[285px]" aria-label="Gráfico de resultados. Veja os valores por dia no calendário.">
-            {isLoading ? <Skeleton className="h-full w-full" /> : (
-              <ResponsiveContainer width="100%" height="100%">
+
+          {mode === "week" && (
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-10"
+                aria-label="Sete dias anteriores"
+                disabled={!week}
+                onClick={() => setWeek(w => w - 1)}
+              >
+                <ChevronLeft size={17} />
+              </Button>
+              <span className="tabular-nums">Dias {days[0]?.day} a {days.at(-1)?.day}</span>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-10"
+                aria-label="Próximos sete dias"
+                disabled={week >= finalWeek}
+                onClick={() => setWeek(w => w + 1)}
+              >
+                <ChevronRight size={17} />
+              </Button>
+            </div>
+          )}
+
+          <div
+            className="h-[220px] w-full min-w-0 sm:h-[270px]"
+            aria-label="Gráfico de resultados. Veja os valores por dia no calendário."
+          >
+            {isLoading ? (
+              <div role="status" className="h-full">
+                <span className="sr-only">Carregando resultados…</span>
+                <Skeleton className="h-full w-full bg-muted" />
+              </div>
+            ) : !days.some(day => day.count > 0) ? (
+              <div className="flex h-full flex-col items-center justify-center gap-1 text-center">
+                <p className="text-sm font-medium">Nenhum registro neste período.</p>
+                <p className="text-xs text-muted-foreground">Selecione outro período no calendário.</p>
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                 <ComposedChart data={points} margin={{ left: 0, right: 7, top: 9, bottom: 0 }}>
                   <defs>
                     <pattern id={patternId} width={7} height={7} patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
-                      <rect width={7} height={7} fill="#40331b" /><path d="M0 0V7" stroke={forecastColor} strokeWidth={2} />
+                      <rect width={7} height={7} fill="#40331b" />
+                      <path d="M0 0V7" stroke={forecastColor} strokeWidth={2} />
                     </pattern>
                   </defs>
-                  <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="hsl(var(--border))" />
-                  <XAxis dataKey="label" fontSize={11} tickLine={false} axisLine={false} minTickGap={13} tick={{ fill: "hsl(var(--muted-foreground))" }} />
-                  <YAxis width={47} fontSize={11} tickLine={false} axisLine={false} tick={{ fill: "hsl(var(--muted-foreground))" }} tickFormatter={v => compact.format(Number(v))} />
-                  <ReferenceLine y={0} stroke="hsl(var(--muted-foreground))" strokeOpacity={0.5} />
-                  <Tooltip cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: "var(--radius)" }}
-                    labelStyle={{ color: "hsl(var(--foreground))" }} itemStyle={{ color: "hsl(var(--foreground))" }} labelFormatter={v => `Dia ${v}`} formatter={(v: number) => formatBRL(v)} />
-                  <Bar dataKey="realized" name="Realizado" maxBarSize={28} radius={[4, 4, 0, 0]} isAnimationActive={false}>
-                    {points.map(p => <Cell key={p.day} fill={p.profit < 0 ? negativeColor : realizedColor} />)}
+
+                  <CartesianGrid vertical={false} strokeDasharray="3 5" stroke="hsl(var(--border))" />
+
+                  <XAxis
+                    dataKey="label"
+                    fontSize={11}
+                    tickLine={false}
+                    axisLine={false}
+                    minTickGap={13}
+                    tickMargin={8}
+                    tick={{ fill: "hsl(var(--muted-foreground))" }}
+                  />
+
+                  <YAxis
+                    width={43}
+                    fontSize={11}
+                    tickLine={false}
+                    axisLine={false}
+                    tick={{ fill: "hsl(var(--muted-foreground))" }}
+                    tickFormatter={v => compact.format(Number(v))}
+                  />
+
+                  <ReferenceLine y={0} stroke="hsl(var(--muted-foreground))" strokeOpacity={0.45} />
+
+                  <Tooltip
+                    cursor={{ fill: "hsl(var(--muted))", opacity: 0.5 }}
+                    contentStyle={{
+                      background: "hsl(var(--popover))",
+                      border: "1px solid hsl(var(--border))",
+                      borderRadius: "var(--radius)",
+                      fontSize: 12,
+                      fontVariantNumeric: "tabular-nums",
+                      maxWidth: "min(280px, 80vw)",
+                    }}
+                    labelStyle={{ color: "hsl(var(--muted-foreground))" }}
+                    itemStyle={{ color: "hsl(var(--foreground))" }}
+                    labelFormatter={v => `Dia ${v}`}
+                    formatter={v => formatBRL(Number(v))}
+                  />
+
+                  <Bar
+                    dataKey="realized"
+                    name="Realizado"
+                    maxBarSize={24}
+                    radius={[3, 3, 0, 0]}
+                    isAnimationActive={false}
+                  >
+                    {points.map(p => (
+                      <Cell key={p.day} fill={p.profit < 0 ? negativeColor : realizedColor} />
+                    ))}
                   </Bar>
-                  {showForecast && <Bar dataKey="forecast" name="Cenário previsto" fill={`url(#${patternId})`} stroke={forecastColor} strokeDasharray="3 2" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />}
-                  <Line dataKey="cumulative" name="Acumulado do mês" type="monotone" stroke={accumulatedColor} strokeWidth={2} dot={{ r: 2, fill: accumulatedColor }} isAnimationActive={false} />
+
+                  {showForecast && (
+                    <Bar
+                      dataKey="forecast"
+                      name="Cenário previsto"
+                      fill={`url(#${patternId})`}
+                      stroke={forecastColor}
+                      strokeDasharray="3 2"
+                      radius={[3, 3, 0, 0]}
+                      maxBarSize={24}
+                      isAnimationActive={false}
+                    />
+                  )}
+
+                  <Line
+                    dataKey="cumulative"
+                    name="Acumulado do mês"
+                    type="monotone"
+                    stroke={accumulatedColor}
+                    strokeWidth={2}
+                    dot={{ r: 2, fill: accumulatedColor }}
+                    isAnimationActive={false}
+                  />
                 </ComposedChart>
               </ResponsiveContainer>
             )}
           </div>
-          {showForecast && <p className="text-xs leading-relaxed text-muted-foreground">Valores condicionais das pendentes, não lucro esperado por probabilidade. Não entram na curva nem no realizado. Registros sem dados suficientes não são estimados.</p>}
+
+          {showForecast && (
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Valores condicionais das pendentes, não lucro esperado por probabilidade. Não entram na curva nem no realizado. Registros sem dados suficientes não são estimados.
+            </p>
+          )}
         </div>
-        <section aria-label="Calendário de resultados" className="h-fit rounded-xl border bg-background/45 p-3 sm:p-4">
+
+        <section
+          aria-label="Calendário de resultados"
+          className="min-w-0 border-t pt-5 xl:border-l xl:border-t-0 xl:pl-6 xl:pt-0"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold">Calendário</h3>
-            <div className="flex gap-1">
-              <Button variant="outline" size="icon" className="h-8 w-8" aria-label="Mês anterior" onClick={() => onMonthShift(-1)}><ChevronLeft size={16} /></Button>
-              <Button variant="outline" size="icon" className="h-8 w-8" aria-label="Mês seguinte" onClick={() => onMonthShift(1)}><ChevronRight size={16} /></Button>
+            <h3 className="text-sm font-semibold">
+              Calendário
+            </h3>
+
+            <div className="flex items-center gap-0.5">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-10"
+                aria-label="Mês anterior"
+                onClick={() => onMonthShift(-1)}
+              >
+                <ChevronLeft size={17} />
+              </Button>
+
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-10"
+                aria-label="Mês seguinte"
+                onClick={() => onMonthShift(1)}
+              >
+                <ChevronRight size={17} />
+              </Button>
             </div>
           </div>
-          <p className="mb-3 mt-1 text-xs text-muted-foreground">Selecione um dia para ver os registros.</p>
-          <div className="grid grid-cols-7 gap-1">
-            {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map(label => <span key={label} className="pb-1 text-center text-[10px] font-medium uppercase text-muted-foreground">{label}</span>)}
+
+          <p className="mb-4 mt-1 text-xs leading-5 text-muted-foreground">
+            Selecione um dia para ver os registros.
+          </p>
+
+          <div className="mx-auto grid max-w-[25rem] grid-cols-7 gap-x-0.5 gap-y-1">
+            {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map(label => (
+              <span key={label} className="pb-1 text-center text-[11px] font-medium text-muted-foreground">
+                {label}
+              </span>
+            ))}
+
             {Array.from({ length: firstWeekday }, (_, i) => <span key={i} />)}
-            {data.map(d => <button type="button" key={d.day}
-              aria-label={`Dia ${d.day}, ${d.count} registros, ${d.pending} pendentes`}
-              aria-pressed={selectedDay === d.day}
-              onClick={() => { setSelectedDay(d.day); if (mode === "week") setWeek(Math.floor((d.day - 1) / 7)); }}
-              className={cn("flex min-h-10 min-w-0 flex-col items-center justify-center rounded-md border text-xs font-medium leading-tight tabular-nums transition hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary",
-                d.pending ? "border-amber-300/30 bg-amber-300/10 text-amber-200" : d.count ? "border-primary/30 bg-primary/10 text-primary" : "border-border bg-muted/20 text-muted-foreground",
-                selectedDay === d.day && "ring-2 ring-primary ring-offset-1 ring-offset-background")}>
-              <span>{d.day}</span>{d.count > 0 && <span aria-hidden className="text-[9px]">{d.pending ? `${d.count}*` : d.count}</span>}
-            </button>)}
+
+            {data.map(d => (
+              <button
+                type="button"
+                key={d.day}
+                aria-label={`Dia ${d.day}, ${d.count} registros, ${d.pending} pendentes`}
+                aria-pressed={selectedDay === d.day}
+                onClick={() => { setSelectedDay(d.day); if (mode === "week") setWeek(Math.floor((d.day - 1) / 7)); }}
+                className={cn(
+                  "flex min-h-10 min-w-0 flex-col items-center justify-center rounded-md text-xs font-medium leading-tight tabular-nums transition-colors hover:bg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary",
+                  d.pending ? "text-aviso" : d.count ? "text-foreground" : "text-muted-foreground",
+                  d.count > 0 && "bg-muted",
+                  selectedDay === d.day && "bg-accent text-primary ring-1 ring-primary"
+                )}
+              >
+                <span>{d.day}</span>
+                {d.count > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className={cn("mt-0.5 text-[10px]", d.pending ? "text-aviso" : "text-muted-foreground")}
+                  >
+                    {d.pending ? `${d.count}*` : d.count}
+                  </span>
+                )}
+              </button>
+            ))}
           </div>
-          <p className="mt-2 text-[10px] text-muted-foreground">* Há registros pendentes</p>
-          {selected && <dl aria-live="polite" className="mt-3 space-y-1 border-t pt-3 text-xs">
-            <dt className="font-semibold">Dia {selected.day} · {selected.count} registros</dt>
-            <dd>Realizado: {formatBRL(selected.profit)}</dd>
-            <dd>Pendentes: {selected.pending}</dd>
-            {showForecast && selected.forecast !== null && <dd className="text-amber-200">Cenário previsto: {formatBRL(selected.forecast)}</dd>}
-            {showForecast && selected.unpriced > 0 && <dd>{selected.unpriced} sem projeção</dd>}
-          </dl>}
+
+          <p className="mt-3 text-xs text-muted-foreground">* Há registros pendentes</p>
+
+          {selected && (
+            <dl aria-live="polite" className="mt-4 space-y-2 border-t pt-4 text-sm tabular-nums">
+              <dt className="flex items-center gap-2 font-semibold">
+                <CalendarDays aria-hidden="true" className="size-4 text-muted-foreground" />
+                Dia {selected.day} · {selected.count} registros
+              </dt>
+              <dd className="text-muted-foreground">
+                Realizado:{" "}
+                <span className={cn(
+                  "numero font-medium",
+                  selected.profit > 0 ? "text-ganho" : selected.profit < 0 ? "text-perda" : "text-foreground"
+                )}>
+                  {formatBRL(selected.profit)}
+                </span>
+              </dd>
+              <dd className="text-muted-foreground">Pendentes: {selected.pending}</dd>
+              {showForecast && selected.forecast !== null && (
+                <dd className="text-aviso">Cenário previsto: {formatBRL(selected.forecast)}</dd>
+              )}
+              {showForecast && selected.unpriced > 0 && <dd>{selected.unpriced} sem projeção</dd>}
+            </dl>
+          )}
         </section>
       </CardContent>
     </Card>

@@ -1,5 +1,5 @@
-import { BetsWorkspace } from '@/components/dashboard/bets-workspace';
+import { RegistrarAposta } from "@/components/dashboard/registrar-aposta";
 
 export default function AddBetPage() {
-  return <BetsWorkspace view="register" />;
+  return <RegistrarAposta />;
 }

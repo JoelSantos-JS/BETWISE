@@ -10,32 +10,34 @@ const features = [
 
 export function AuthShell({ children }: { children: ReactNode }) {
   return (
-    <main className="grid min-h-dvh px-4 py-8 sm:px-8 lg:mx-auto lg:max-w-7xl lg:grid-cols-[1.1fr_1fr] lg:gap-12 lg:py-12">
-      <section className="betwise-hero hidden flex-col justify-between overflow-hidden rounded-3xl border p-10 lg:flex xl:p-12" aria-label="Sobre o BetWise">
-        <Brand />
-        <div className="my-12">
-          <p className="betwise-eyebrow">Seu diário esportivo</p>
-          <p className="mt-4 max-w-[12ch] text-5xl font-semibold leading-[1.04] tracking-[-0.055em] xl:text-6xl">
-            Apostas registradas. Resultados claros.
-          </p>
-          <p className="mt-6 max-w-sm leading-relaxed text-muted-foreground">
-            Veja o que ficou em aberto, acompanhe sua banca e consulte o histórico em um só lugar.
-          </p>
+    <main className="flex min-h-dvh w-full min-w-0 flex-col items-center justify-center bg-background px-5 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(2rem,env(safe-area-inset-top))] sm:px-8">
+      <div className="mx-auto w-full min-w-0 max-w-[400px]">
+        <div className="mb-9 flex min-h-10 items-center sm:mb-11">
+          <Brand />
         </div>
-        <ul className="grid gap-3 border-t border-border pt-6">
-          {features.map(({ label, icon: Icon }) => (
-            <li key={label} className="flex items-center gap-3 text-sm text-foreground/90">
-              <Icon aria-hidden="true" className="size-4 text-primary" />
-              {label}
-            </li>
-          ))}
-        </ul>
-      </section>
-      <div className="flex items-center justify-center">
-        <div className="w-full max-w-md">
-          <div className="mb-7 lg:hidden"><Brand /></div>
+
+        <div className="min-w-0">
           {children}
         </div>
+
+        <section aria-label="Sobre o BetWise" className="mt-8 min-w-0 border-t pt-4">
+          <details className="min-w-0">
+            <summary className="min-h-10 w-fit max-w-full cursor-pointer rounded-sm py-2.5 text-sm text-muted-foreground hover:text-foreground">
+              Sobre o BetWise
+            </summary>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+              Veja o que ficou em aberto, acompanhe sua banca e consulte o histórico em um só lugar.
+            </p>
+            <ul className="mt-4 grid min-w-0 gap-3">
+              {features.map(({ label, icon: Icon }) => (
+                <li key={label} className="flex min-w-0 items-center gap-3 text-sm text-muted-foreground">
+                  <Icon aria-hidden="true" className="size-4 shrink-0" />
+                  {label}
+                </li>
+              ))}
+            </ul>
+          </details>
+        </section>
       </div>
     </main>
   );

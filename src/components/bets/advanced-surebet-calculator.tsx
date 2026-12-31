@@ -1,10 +1,9 @@
 "use client";
 
 import { useState } from 'react';
-import { Calculator, Minus, Plus, Trash2 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { Minus, Plus, Trash2 } from 'lucide-react';
+import { Secao } from '@/components/base';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { allocateExposure, amountInLegCurrency, calculateEarlyPayoutCover, calculateLayAmounts, effectiveOdd, evaluateScenarios, priceScenarioLeg, rateToBrl, type LayAnchor, type LegCurrency, type ScenarioLeg } from '@/lib/scenario-calculator';
@@ -41,9 +40,21 @@ function Numeric({ id, label, value, onChange, placeholder = '0', readOnly = fal
   id: string; label: string; value: string; onChange?: (value: string) => void; placeholder?: string; readOnly?: boolean;
 }) {
   return (
-    <div className="min-w-0 space-y-1.5">
-      <Label htmlFor={id} className="text-xs">{label}</Label>
-      <Input id={id} type="text" inputMode="decimal" autoComplete="off" value={value} placeholder={placeholder} readOnly={readOnly} onChange={event => onChange?.(event.target.value)} className="h-11 tabular-nums read-only:bg-muted/60" />
+    <div className="flex min-w-0 flex-col justify-end gap-2">
+      <Label htmlFor={id} className="text-sm font-medium leading-5 text-muted-foreground">
+        {label}
+      </Label>
+      <Input
+        id={id}
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        value={value}
+        placeholder={placeholder}
+        readOnly={readOnly}
+        onChange={event => onChange?.(event.target.value)}
+        className="h-12 min-w-0 scroll-mt-36 bg-background px-3.5 text-base tabular-nums shadow-none read-only:border-transparent read-only:bg-muted read-only:font-medium read-only:text-foreground sm:h-11 sm:text-sm lg:scroll-mt-8"
+      />
     </div>
   );
 }
@@ -51,13 +62,33 @@ function Numeric({ id, label, value, onChange, placeholder = '0', readOnly = fal
 export function AdvancedSurebetCalculator() {
   const [screen, setScreen] = useState<'arbitrage' | 'early'>('arbitrage');
   return (
-    <div className="space-y-4">
-      <div role="group" aria-label="Simulador" className="flex flex-wrap gap-2">
-        <Button variant={screen === 'arbitrage' ? 'default' : 'outline'} aria-pressed={screen === 'arbitrage'} onClick={() => setScreen('arbitrage')}>Arbitragem</Button>
-        <Button variant={screen === 'early' ? 'default' : 'outline'} aria-pressed={screen === 'early'} onClick={() => setScreen('early')}>Cobertura P.A.</Button>
+    <div className="min-w-0 space-y-6 sm:space-y-8">
+      <div
+        role="group"
+        aria-label="Simulador"
+        className="flex min-w-0 flex-wrap gap-x-6 border-b sm:gap-x-8"
+      >
+        <Button
+          type="button"
+          variant="ghost"
+          aria-pressed={screen === 'arbitrage'}
+          onClick={() => setScreen('arbitrage')}
+          className="relative -mb-px min-h-11 rounded-none border-b-2 border-transparent px-0 text-muted-foreground shadow-none hover:bg-transparent hover:text-foreground aria-pressed:border-primary aria-pressed:text-primary"
+        >
+          Arbitragem
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          aria-pressed={screen === 'early'}
+          onClick={() => setScreen('early')}
+          className="relative -mb-px min-h-11 rounded-none border-b-2 border-transparent px-0 text-muted-foreground shadow-none hover:bg-transparent hover:text-foreground aria-pressed:border-primary aria-pressed:text-primary"
+        >
+          Cobertura P.A.
+        </Button>
       </div>
-      <div hidden={screen !== 'arbitrage'}><ArbitrageCalculator /></div>
-      <div hidden={screen !== 'early'}><EarlyPayoutCalculator /></div>
+      <div hidden={screen !== 'arbitrage'} className="min-w-0"><ArbitrageCalculator /></div>
+      <div hidden={screen !== 'early'} className="min-w-0"><EarlyPayoutCalculator /></div>
     </div>
   );
 }
@@ -69,42 +100,66 @@ function EarlyPayoutCalculator() {
   const [commission, setCommission] = useState('0');
   const result = calculateEarlyPayoutCover({ payout: decimal(payout), original: decimal(original), odd: decimal(odd), commission: decimal(commission) });
   return (
-    <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
-      <Card className="space-y-4 rounded-xl p-4 sm:p-5">
-        <div>
-          <h2 className="font-semibold">Pagamento antecipado já creditado</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Informe o pagamento bruto (incluindo o valor apostado), o custo da aposta original e a odd da cobertura a favor.</p>
+    <div className="grid min-w-0 items-start gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.8fr)] lg:gap-8 xl:grid-cols-[minmax(0,1.55fr)_minmax(340px,1fr)] xl:gap-12">
+      <div className="superficie sticky top-[env(safe-area-inset-top)] z-20 px-4 py-3 shadow-md lg:hidden">
+        <div role="status" aria-live="polite" aria-atomic="true">
+          <p className="text-xs font-medium text-muted-foreground">Valor calculado da cobertura</p>
+          <p className="numero mt-1 text-2xl font-semibold leading-tight">
+            {result ? money(result.cover) : '—'}
+          </p>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
+      </div>
+
+      <Secao
+        titulo="Pagamento antecipado já creditado"
+        descricao="Informe o pagamento bruto (incluindo o valor apostado), o custo da aposta original e a odd da cobertura a favor."
+        conteudoClassName="space-y-5 pt-2"
+      >
+        <div className="grid min-w-0 gap-x-5 gap-y-5 sm:grid-cols-2">
           <Numeric id="pa-payout" label="Pagamento bruto recebido (R$)" value={payout} onChange={setPayout} />
           <Numeric id="pa-original" label="Valor da aposta original (R$)" value={original} onChange={setOriginal} />
           <Numeric id="pa-odd" label="Odd da cobertura (Back)" value={odd} onChange={setOdd} />
           <Numeric id="pa-commission" label="Comissão da cobertura (%)" value={commission} onChange={setCommission} />
         </div>
-        <p className="text-xs text-muted-foreground">A simulação calcula um valor de cobertura cujo retorno bruto líquido de comissão aproxima o valor já creditado. Não inclui outras apostas da operação ou taxas não informadas.</p>
-      </Card>
-      <Card className="min-w-0 rounded-xl p-4 sm:p-5">
-        <h2 className="font-semibold">Resultado simulado</h2>
-        {result ? <div className="mt-3 space-y-3" aria-live="polite">
-          <div>
-            <p className="text-xs text-muted-foreground">Valor calculado da cobertura</p>
-            <p className="text-3xl font-semibold tabular-nums">{money(result.cover)}</p>
-            <p className="text-xs text-muted-foreground">Retorno da cobertura se ganhar: {money(result.returnFromCover)}</p>
+        <p className="max-w-prose text-sm leading-6 text-muted-foreground">
+          A simulação calcula um valor de cobertura cujo retorno bruto líquido de comissão aproxima o valor já creditado. Não inclui outras apostas da operação ou taxas não informadas.
+        </p>
+      </Secao>
+
+      <aside
+        aria-labelledby="pa-result-title"
+        className="superficie min-w-0 self-start p-4 sm:p-6 lg:sticky lg:top-6 lg:col-start-2 lg:row-start-1 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto lg:overscroll-contain"
+      >
+        <h2 id="pa-result-title" className="text-base font-semibold tracking-tight">
+          Resultado simulado
+        </h2>
+        {result ? <div className="mt-5 space-y-5" aria-live="polite">
+          <div className="space-y-2">
+            <p className="hidden text-sm text-muted-foreground lg:block">Valor calculado da cobertura</p>
+            <p className="numero hidden text-[clamp(1.75rem,2.7vw,2.5rem)] font-semibold leading-tight lg:block">
+              {money(result.cover)}
+            </p>
+            <p className="text-sm leading-5 text-muted-foreground">
+              Retorno da cobertura se ganhar:{' '}
+              <span className="numero font-medium text-foreground">{money(result.returnFromCover)}</span>
+            </p>
           </div>
-          <dl className="space-y-2 border-t pt-3 text-sm">
+          <dl className="divide-y border-t text-sm">
             {([
               ['P.A. mantido · cobertura perde', result.keptAndCoverLoses],
               ['P.A. mantido · cobertura ganha', result.keptAndCoverWins],
               ['P.A. estornado · cobertura ganha', result.reversedAndCoverWins],
               ['P.A. estornado · cobertura perde', result.bothAbsent],
-            ] as const).map(([label, value]) => <div key={label} className="flex flex-wrap justify-between gap-1">
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd className={cn('font-medium tabular-nums', value < 0 && 'text-rose-300')}>{money(value)}</dd>
+            ] as const).map(([label, value]) => <div key={label} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-3">
+              <dt className="min-w-0 text-muted-foreground">{label}</dt>
+              <dd className={cn('numero ml-auto font-semibold', value < 0 ? 'text-perda' : value > 0 ? 'text-ganho' : 'text-foreground')}>{money(value)}</dd>
             </div>)}
           </dl>
-        </div> : <p className="mt-3 text-sm text-muted-foreground">Informe valores positivos, odd acima de 1 e comissão de 0% a menos de 100%.</p>}
-        <p className="mt-4 border-t pt-3 text-xs text-muted-foreground">Todos os cenários descontam a aposta original e a cobertura. Não é garantia de lucro e não envia apostas.</p>
-      </Card>
+        </div> : <p role="status" className="mt-4 text-sm leading-6 text-muted-foreground">Informe valores positivos, odd acima de 1 e comissão de 0% a menos de 100%.</p>}
+        <p className="mt-5 border-t pt-4 text-xs leading-5 text-muted-foreground">
+          Todos os cenários descontam a aposta original e a cobertura. Não é garantia de lucro e não envia apostas.
+        </p>
+      </aside>
     </div>
   );
 }
@@ -153,24 +208,60 @@ function ArbitrageCalculator() {
     setLegs(current => current.map(leg => leg.id === id ? { ...leg, amount, layAnchor } : leg));
 
   return (
-    <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
-      <div className="min-w-0 space-y-4">
-        <Card className="space-y-4 rounded-xl p-4 sm:p-5">
-          <div>
-            <h2 className="font-semibold">Valores da simulação</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Use resultados opostos do mesmo mercado e com as mesmas regras.</p>
+    <div className="grid min-w-0 items-start gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.8fr)] lg:gap-8 xl:grid-cols-[minmax(0,1.55fr)_minmax(340px,1fr)] xl:gap-12">
+      <div className="superficie sticky top-[env(safe-area-inset-top)] z-20 px-4 py-3 shadow-md lg:hidden">
+        <div role="status" aria-live="polite" aria-atomic="true" className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-muted-foreground">Pior cenário em dinheiro</p>
+            <p className={cn('numero mt-1 text-2xl font-semibold leading-tight', result && result.minProfit < 0 ? 'text-perda' : result && result.minProfit > 0 ? 'text-ganho' : 'text-foreground')}>
+              {result ? money(result.minProfit) : '—'}
+            </p>
           </div>
-          <div className="flex flex-wrap gap-2" aria-label="Modo de cálculo" role="group">
+          {result && (
+            <div className="min-w-0 text-right">
+              <p className="text-xs text-muted-foreground">ROI no pior cenário</p>
+              <p className="numero mt-1 text-base font-medium">{number(result.roi)}%</p>
+            </div>
+          )}
+        </div>
+        {!result && missingFx && (
+          <p className="mt-1 text-xs leading-5 text-aviso">
+            Preencha a cotação para mostrar o resultado em reais sem misturar moedas.
+          </p>
+        )}
+      </div>
+
+      <div className="min-w-0 space-y-7 sm:space-y-8">
+        <Secao
+          titulo="Valores da simulação"
+          descricao="Use resultados opostos do mesmo mercado e com as mesmas regras."
+          conteudoClassName="space-y-5 pt-1"
+        >
+          <div
+            className="flex w-fit max-w-full flex-wrap gap-1 rounded-xl bg-card p-1"
+            aria-label="Modo de cálculo"
+            role="group"
+          >
             {([['total','Dividir total'],['fixed','Fixar um valor'],['manual','Manual']] as const).map(([value, label]) => (
-              <Button key={value} type="button" variant={mode === value ? 'default' : 'outline'} aria-pressed={mode === value} size="sm" onClick={() => setCalculationMode(value)}>{label}</Button>
+              <Button
+                key={value}
+                type="button"
+                variant="ghost"
+                aria-pressed={mode === value}
+                size="sm"
+                onClick={() => setCalculationMode(value)}
+                className="h-auto min-h-10 whitespace-normal rounded-lg px-2.5 py-2 text-[13px] text-muted-foreground shadow-none hover:bg-muted hover:text-foreground aria-pressed:bg-secondary aria-pressed:text-foreground sm:px-4 sm:text-sm"
+              >
+                {label}
+              </Button>
             ))}
           </div>
           {mode === 'total' && <Numeric id="scenario-total" label="Exposição total (R$)" placeholder="Ex.: 100,00" value={total} onChange={setTotal} />}
           {mode === 'fixed' && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="fixed-leg" className="text-xs">Resultado fixado</Label>
-                <select id="fixed-leg" value={fixedId} onChange={e => { setFixedId(e.target.value); setFixedAmount(''); setFixedAnchor('liability'); }} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm">
+            <div className="grid min-w-0 items-end gap-4 sm:grid-cols-2">
+              <div className="min-w-0 space-y-2">
+                <Label htmlFor="fixed-leg" className="block text-sm leading-5 text-muted-foreground">Resultado fixado</Label>
+                <select id="fixed-leg" value={fixedId} onChange={e => { setFixedId(e.target.value); setFixedAmount(''); setFixedAnchor('liability'); }} className="h-12 w-full min-w-0 scroll-mt-36 truncate rounded-md border border-input bg-background px-3 text-base sm:h-11 sm:text-sm lg:scroll-mt-8">
                   {legs.map(leg => <option key={leg.id} value={leg.id}>{leg.bookmaker || `Resultado ${leg.id}`}</option>)}
                 </select>
               </div>
@@ -180,39 +271,42 @@ function ArbitrageCalculator() {
                 : <Numeric id="scenario-fixed" label={`Valor fixo (${fixedLeg?.currency ?? 'BRL'})`} placeholder="Ex.: 50,00" value={fixedAmount} onChange={setFixedAmount} />}
             </div>
           )}
-          {foreign.length > 0 && <fieldset className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
-            <legend className="px-1 text-sm font-semibold">Câmbio usado na simulação</legend>
-            <p className="text-xs text-muted-foreground sm:col-span-2">Informe quantos reais valem 1 dólar ou 1 euro. Use a cotação da sua casa ou corretora. Os resultados e o total saem em BRL.</p>
+          {foreign.length > 0 && <fieldset className="grid min-w-0 gap-4 pt-2 sm:grid-cols-2">
+            <legend className="text-sm font-semibold">Câmbio usado na simulação</legend>
+            <p className="text-sm leading-5 text-muted-foreground sm:col-span-2">Informe quantos reais valem 1 dólar ou 1 euro. Use a cotação da sua casa ou corretora. Os resultados e o total saem em BRL.</p>
             {foreign.map(currency => <Numeric key={currency} id={`rate-${currency}`} label={`1 ${currency} em BRL`} value={fx[currency]} onChange={v => setFx(current => ({ ...current, [currency]: v }))} />)}
           </fieldset>}
-        </Card>
+        </Secao>
 
         {legs.map((leg, index) => {
           const odd = effectiveOdd(parsed[index]);
           const shown = displayed[index];
           return (
-            <Card key={leg.id} className="min-w-0 space-y-4 rounded-xl p-4 sm:p-5">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-semibold">Resultado {index + 1}</h2>
+            <section key={leg.id} aria-labelledby={`leg-title-${leg.id}`} className="min-w-0 space-y-5 border-t pt-6 sm:pt-7">
+              <div className="flex min-h-10 min-w-0 items-center justify-between gap-3">
+                <h2 id={`leg-title-${leg.id}`} className="text-base font-semibold tracking-[-0.025em] sm:text-lg">
+                  Resultado {index + 1}
+                </h2>
                 {legs.length > 2 && <Button type="button" size="icon" variant="ghost" aria-label={`Remover resultado ${index + 1}`}
+                  className="size-10 shrink-0 text-muted-foreground hover:bg-perda/10 hover:text-perda"
                   onClick={() => {
                     const filtered = legs.filter(item => item.id !== leg.id);
                     setLegs(filtered);
                     if (fixedId === leg.id) { setFixedId(filtered[0].id); setFixedAmount(''); setFixedAnchor('liability'); }
-                  }}><Trash2 aria-hidden="true" /></Button>}
+                  }}><Trash2 aria-hidden="true" className="size-4" /></Button>}
               </div>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-3">
-                <div className="col-span-2 min-w-0 space-y-1.5 sm:col-span-1">
-                  <Label htmlFor={`name-${leg.id}`} className="text-xs">Nome ou casa</Label>
-                  <Input id={`name-${leg.id}`} value={leg.bookmaker} onChange={e => update(leg.id,'bookmaker',e.target.value)} className="h-11" maxLength={50} />
+              <div className="grid min-w-0 grid-cols-2 items-end gap-x-3 gap-y-4 sm:gap-x-5 sm:gap-y-5">
+                <div className="col-span-2 min-w-0 space-y-2 sm:col-span-1">
+                  <Label htmlFor={`name-${leg.id}`} className="block text-sm leading-5 text-muted-foreground">Nome ou casa</Label>
+                  <Input id={`name-${leg.id}`} value={leg.bookmaker} onChange={e => update(leg.id,'bookmaker',e.target.value)} className="h-12 scroll-mt-36 bg-background px-3.5 text-base shadow-none sm:h-11 sm:text-sm lg:scroll-mt-8" maxLength={50} />
                 </div>
-                <div className="col-span-2 min-w-0 space-y-1.5 sm:col-span-1">
-                  <span className="text-xs font-medium">Tipo de aposta</span>
+                <div className="col-span-2 min-w-0 space-y-2 sm:col-span-1">
+                  <span className="block text-sm font-medium leading-5 text-muted-foreground">Tipo de aposta</span>
                   <div>
-                    <Button type="button" variant={leg.isLay ? 'default' : 'outline'} aria-pressed={leg.isLay}
+                    <Button type="button" variant="ghost" aria-pressed={leg.isLay}
                       aria-label={`Alternar Back/Lay do resultado ${index + 1}: ${leg.isLay ? 'Lay contra' : 'Back a favor'}`}
                       title={leg.isLay ? 'Clique para voltar a Back (a favor)' : 'Clique para mudar para Lay (contra)'}
-                      className="min-h-11 w-full" onClick={() => {
+                      className="h-auto min-h-12 w-full scroll-mt-36 justify-start gap-2 whitespace-normal bg-muted px-3.5 text-sm shadow-none hover:bg-secondary aria-pressed:bg-accent aria-pressed:text-accent-foreground sm:min-h-11 lg:scroll-mt-8" onClick={() => {
                       if (leg.isLay) {
                         const amount = calculateLayAmounts(decimal(leg.oddLay), decimal(leg.amount), leg.layAnchor)?.liability;
                         setLegs(current => current.map(l => l.id === leg.id ? { ...l, isLay: false, amount: amountText(amount) || (l.layAnchor === 'liability' ? l.amount : '') } : l));
@@ -221,69 +315,101 @@ function ArbitrageCalculator() {
                         setLegs(current => current.map(l => l.id === leg.id ? { ...l, isLay: true, layAnchor: 'liability' } : l));
                         if (fixedId === leg.id) setFixedAnchor('liability');
                       }
-                    }}>{leg.isLay ? <><Minus aria-hidden="true" /> Lay · Contra</> : <><Plus aria-hidden="true" /> Back · A favor</>}</Button>
+                    }}>{leg.isLay ? <><Minus aria-hidden="true" className="size-4 shrink-0" /> Lay · Contra</> : <><Plus aria-hidden="true" className="size-4 shrink-0" /> Back · A favor</>}</Button>
                   </div>
                 </div>
                 <Numeric id={`odd-${leg.id}`} label={leg.isLay ? 'Odd Lay' : 'Odd Back'} value={leg.isLay ? leg.oddLay : leg.oddBack} onChange={v => update(leg.id, leg.isLay ? 'oddLay' : 'oddBack', v)} placeholder="Ex.: 2,10" />
                 <Numeric id={`commission-${leg.id}`} label="Comissão (%)" value={leg.commission} onChange={v => update(leg.id,'commission',v)} />
-                <div className="min-w-0 space-y-1.5">
-                  <Label htmlFor={`currency-${leg.id}`} className="text-xs">Moeda</Label>
-                  <select id={`currency-${leg.id}`} value={leg.currency} onChange={e => update(leg.id, 'currency', e.target.value as LegCurrency)} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm">
+                <div className="min-w-0 space-y-2">
+                  <Label htmlFor={`currency-${leg.id}`} className="block text-sm leading-5 text-muted-foreground">Moeda</Label>
+                  <select id={`currency-${leg.id}`} value={leg.currency} onChange={e => update(leg.id, 'currency', e.target.value as LegCurrency)} className="h-12 w-full min-w-0 scroll-mt-36 truncate rounded-md border border-input bg-background px-2 text-base sm:h-11 sm:px-3 sm:text-sm lg:scroll-mt-8">
                     <option value="BRL">BRL · Real</option><option value="USD">USD · Dólar</option><option value="EUR">EUR · Euro</option>
                   </select>
                 </div>
-                {leg.isLay ? <div className="col-span-2 grid grid-cols-2 gap-3">
+                {leg.isLay ? <div className="col-span-2 grid min-w-0 items-end gap-4 sm:grid-cols-2 sm:gap-x-5">
                   <LayAmounts id={leg.id} currency={leg.currency} odd={parsed[index].oddLay} amount={shown.amount} anchor={shown.anchor}
                     onChange={mode === 'manual' ? (amount, anchor) => editLay(leg.id, amount, anchor) : undefined} />
                 </div> : <Numeric id={`amount-${leg.id}`} label={`Valor (${leg.currency})`} value={shown.amount} onChange={v => update(leg.id,'amount',v)} readOnly={mode !== 'manual'} />}
-                <div className="min-w-0 pt-1 text-xs leading-relaxed text-muted-foreground">
-                  <p>Odd efetiva: {odd ? number(odd) : '—'}</p>
+                <div className="col-span-2 min-w-0 space-y-1 text-sm leading-5 text-muted-foreground">
+                  <p>Odd efetiva: <span className="numero font-medium text-foreground">{odd ? number(odd) : '—'}</span></p>
                   {leg.isLay && <p>Responsabilidade = Valor Lay × (odd − 1). O Valor Lay é antes de comissão.</p>}
                 </div>
               </div>
-              <details className="rounded-lg border p-3">
-                <summary className="cursor-pointer text-sm font-medium">Cashback e freebet</summary>
-                <div className="mt-3 grid grid-cols-2 gap-3">
+              <details className="min-w-0">
+                <summary className="min-h-10 w-fit max-w-full cursor-pointer scroll-mt-36 rounded-sm py-2.5 text-sm font-medium text-muted-foreground marker:text-muted-foreground hover:text-foreground lg:scroll-mt-8">
+                  Cashback e freebet
+                </summary>
+                <div className="mt-3 grid min-w-0 items-end gap-4 sm:grid-cols-2 sm:gap-x-5">
                   <Numeric id={`refund-${leg.id}`} label="Cashback em dinheiro na perda (%)" value={leg.cashbackPercent} onChange={v => update(leg.id,'cashbackPercent',v)} />
                   <Numeric id={`cap-${leg.id}`} label={`Limite do cashback (${leg.currency})`} value={leg.cashbackCap} onChange={v => update(leg.id,'cashbackCap',v)} placeholder="Sem limite" />
-                  <label className="col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={leg.createsFreebet} onChange={e => update(leg.id,'createsFreebet',e.target.checked)} /> Gera crédito de freebet</label>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm sm:col-span-2">
+                    <input type="checkbox" className="size-5 shrink-0 scroll-mt-36 accent-primary lg:scroll-mt-8" checked={leg.createsFreebet} onChange={e => update(leg.id,'createsFreebet',e.target.checked)} />
+                    Gera crédito de freebet
+                  </label>
                   {leg.createsFreebet && <>
                     <Numeric id={`credit-${leg.id}`} label={`Crédito (${leg.currency})`} value={leg.freebetValue} onChange={v => update(leg.id,'freebetValue',v)} />
-                    <div className="space-y-1.5">
-                      <Label htmlFor={`condition-${leg.id}`} className="text-xs">Recebe crédito ao</Label>
-                      <select id={`condition-${leg.id}`} value={leg.freebetCondition} onChange={e => update(leg.id,'freebetCondition',e.target.value === 'win' ? 'win' : 'loss')} className="h-11 w-full rounded-md border border-input bg-background px-2 text-sm"><option value="loss">Perder</option><option value="win">Ganhar</option></select>
+                    <div className="min-w-0 space-y-2">
+                      <Label htmlFor={`condition-${leg.id}`} className="block text-sm leading-5 text-muted-foreground">Recebe crédito ao</Label>
+                      <select id={`condition-${leg.id}`} value={leg.freebetCondition} onChange={e => update(leg.id,'freebetCondition',e.target.value === 'win' ? 'win' : 'loss')} className="h-12 w-full scroll-mt-36 rounded-md border border-input bg-background px-3 text-base sm:h-11 sm:text-sm lg:scroll-mt-8"><option value="loss">Perder</option><option value="win">Ganhar</option></select>
                     </div>
                   </>}
                 </div>
               </details>
-            </Card>
+            </section>
           );
         })}
-        {legs.length < 3 && <Button type="button" variant="outline" onClick={() => setLegs(current => current.length >= 3 ? current : [...current, createLeg([1,2,3].find(n => !current.some(l => l.id === String(n)))!)])}><Plus aria-hidden="true" /> Adicionar resultado</Button>}
+        {legs.length < 3 && <Button type="button" variant="ghost" className="min-h-11 gap-2 px-2 text-foreground shadow-none hover:bg-muted" onClick={() => setLegs(current => current.length >= 3 ? current : [...current, createLeg([1,2,3].find(n => !current.some(l => l.id === String(n)))!)])}><Plus aria-hidden="true" className="size-4" /> Adicionar resultado</Button>}
       </div>
 
-      <Card className="min-w-0 self-start rounded-xl p-4 sm:p-5 lg:sticky lg:top-24">
-        <h2 className="flex items-center gap-2 font-semibold"><Calculator aria-hidden="true" className="size-4 text-primary" /> Resultado simulado</h2>
+      <aside
+        aria-labelledby="arbitrage-result-title"
+        className="superficie min-w-0 self-start p-4 sm:p-6 lg:sticky lg:top-6 lg:col-start-2 lg:row-start-1 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto lg:overscroll-contain"
+      >
+        <h2 id="arbitrage-result-title" className="text-base font-semibold tracking-tight">Resultado simulado</h2>
         {result ? (
-          <div className="mt-4 space-y-4" aria-live="polite">
-            <div className="space-y-1">
-              <p className="text-xs text-muted-foreground">Pior cenário em dinheiro</p>
-              <p className={cn('text-3xl font-semibold tabular-nums', result.minProfit < 0 ? 'text-rose-300' : result.minProfit > 0 ? 'text-emerald-300' : '')}>{money(result.minProfit)}</p>
-              <p className="text-xs text-muted-foreground">ROI no pior cenário: {number(result.roi)}% · Exposição: {money(result.total)}</p>
+          <div className="mt-5 min-w-0 space-y-5" aria-live="polite">
+            <div className="min-w-0 space-y-2">
+              <p className="hidden text-sm text-muted-foreground lg:block">Pior cenário em dinheiro</p>
+              <p className={cn('numero hidden text-[clamp(1.75rem,2.7vw,2.5rem)] font-semibold leading-tight lg:block', result.minProfit < 0 ? 'text-perda' : result.minProfit > 0 ? 'text-ganho' : 'text-foreground')}>{money(result.minProfit)}</p>
+              <div className="grid min-w-0 grid-cols-2 gap-3 pt-2">
+                <div className="min-w-0">
+                  <p className="text-xs leading-5 text-muted-foreground">ROI no pior cenário</p>
+                  <p className="numero mt-1 text-base font-semibold">{number(result.roi)}%</p>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs leading-5 text-muted-foreground">Exposição</p>
+                  <p className="numero mt-1 text-base font-semibold">{money(result.total)}</p>
+                </div>
+              </div>
             </div>
-            <ul className="space-y-2">
-              {result.scenarios.map((scenario,i) => <li className="space-y-1 break-words rounded-lg border p-3" key={scenario.legId}>
-                <div className="flex flex-wrap justify-between gap-x-2 text-sm font-medium"><span className="min-w-0">{scenario.bookmaker || `Resultado ${i + 1}`}</span><span className="tabular-nums">{money(scenario.profit)}</span></div>
-                <p className="text-xs text-muted-foreground">Retorno: {money(scenario.returnValue)} · Cashback: {money(scenario.cashback)}</p>
-                {scenario.freebetCredit > 0 && <Badge variant="secondary">Crédito separado: {money(scenario.freebetCredit)}</Badge>}
+            <ul aria-label="Cenários por resultado" className="min-w-0 divide-y border-t">
+              {result.scenarios.map((scenario,i) => <li className="min-w-0 space-y-1.5 py-4 last:pb-0" key={scenario.legId}>
+                <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm font-medium">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{scenario.bookmaker || `Resultado ${i + 1}`}</span>
+                  <span className={cn('numero ml-auto text-base font-semibold', scenario.profit < 0 ? 'text-perda' : scenario.profit > 0 ? 'text-ganho' : 'text-foreground')}>{money(scenario.profit)}</span>
+                </div>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  Retorno: <span className="numero">{money(scenario.returnValue)}</span> · Cashback: <span className="numero">{money(scenario.cashback)}</span>
+                </p>
+                {scenario.freebetCredit > 0 && <p className="text-xs font-medium leading-5 text-foreground">Crédito separado: <span className="numero">{money(scenario.freebetCredit)}</span></p>}
               </li>)}
             </ul>
           </div>
-        ) : <p className="mt-4 text-sm text-muted-foreground">{missingFx
-          ? 'Preencha a cotação para mostrar o resultado em reais sem misturar moedas.'
-          : 'Preencha todos os valores e odds acima de 1. As comissões devem ficar entre 0% e menos de 100%; cashback, entre 0% e 100%.'}</p>}
-        <p className="mt-4 border-t pt-4 text-xs leading-relaxed text-muted-foreground">A divisão automática equilibra o retorno antes das promoções. Cashback só conta como dinheiro se for pago em dinheiro; freebet fica separada. Cotações, limites e regras podem mudar. Nenhuma aposta é enviada.</p>
-      </Card>
+        ) : (
+          <div className="mt-5 min-w-0 space-y-3" role="status">
+            <div className="hidden lg:block">
+              <p className="text-sm text-muted-foreground">Pior cenário em dinheiro</p>
+              <p className="numero mt-1 text-4xl font-semibold leading-tight text-muted-foreground">—</p>
+            </div>
+            <p className={cn('text-sm leading-6', missingFx ? 'text-aviso' : 'text-muted-foreground')}>{missingFx
+              ? 'Preencha a cotação para mostrar o resultado em reais sem misturar moedas.'
+              : 'Preencha todos os valores e odds acima de 1. As comissões devem ficar entre 0% e menos de 100%; cashback, entre 0% e 100%.'}</p>
+          </div>
+        )}
+        <p className="mt-5 border-t pt-4 text-xs leading-5 text-muted-foreground">
+          A divisão automática equilibra o retorno antes das promoções. Cashback só conta como dinheiro se for pago em dinheiro; freebet fica separada. Cotações, limites e regras podem mudar. Nenhuma aposta é enviada.
+        </p>
+      </aside>
     </div>
   );
 }

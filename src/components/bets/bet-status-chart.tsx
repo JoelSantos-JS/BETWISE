@@ -1,22 +1,10 @@
 "use client"
 
 import * as React from "react"
-import { Pie, PieChart, Cell, Tooltip } from "recharts"
-
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
-import {
-  ChartConfig,
-  ChartContainer,
-  ChartTooltipContent,
-} from "@/components/ui/chart"
+import type { ChartConfig } from "@/components/ui/chart"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { Bet } from "@/lib/types"
+import { EstadoVazio, Secao } from "@/components/base"
 
 type BetStatusChartProps = {
     data: Bet[];
@@ -55,44 +43,82 @@ export function BetStatusChart({ data, isLoading }: BetStatusChartProps) {
 
 
   return (
-    <Card className="flex flex-col h-full">
-      <CardHeader className="items-center pb-0">
-        <CardTitle>Resultados das Apostas</CardTitle>
-        <CardDescription>Distribuição por status</CardDescription>
-      </CardHeader>
-      <CardContent className="flex-1 pb-0 flex items-center justify-center h-[300px]">
-        {isLoading ? (
-            <Skeleton className="w-[250px] h-[250px] rounded-full" />
-        ) : chartData.length > 0 ? (
-            <ChartContainer
-            config={chartConfig}
-            className="mx-auto aspect-square max-h-[250px]"
-            >
-            <PieChart>
-                <Tooltip
-                    cursor={false}
-                    content={<ChartTooltipContent nameKey="name" />}
-                />
-                <Pie
-                data={chartData}
-                dataKey="value"
-                nameKey="name"
-                innerRadius={60}
-                strokeWidth={5}
-                >
-                {chartData.map((entry) => (
-                    <Cell key={`cell-${entry.name}`} fill={entry.fill} />
-                ))}
-                </Pie>
-            </PieChart>
-            </ChartContainer>
-        ) : (
-            <div className="text-center text-muted-foreground py-10">
-                <p>Nenhum dado para exibir.</p>
-                <p className="text-sm">Adicione apostas para ver o gráfico.</p>
-            </div>
-        )}
-      </CardContent>
-    </Card>
+    <Secao
+      titulo="Resultados das apostas"
+      descricao="Distribuição por status"
+      superficie
+      className="min-w-0"
+    >
+      {isLoading ? (
+        <div role="status" aria-busy="true" className="space-y-4">
+          <span className="sr-only">Carregando resultados das apostas…</span>
+          <Skeleton className="h-2.5 w-full bg-muted" />
+          <Skeleton className="h-12 w-full bg-muted" />
+        </div>
+      ) : chartData.length > 0 ? (
+        <div className="space-y-5">
+          <div
+            aria-hidden="true"
+            className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted"
+          >
+            {(["won", "lost", "pending", "cashed_out", "void"] as const).map(status => (
+              <React.Fragment key={status}>
+                {chartData
+                  .filter(entry => entry.name === statusConfigMap[status].label)
+                  .map(entry => (
+                    <span
+                      key={entry.name}
+                      style={{
+                        flexGrow: entry.value,
+                        flexBasis: 0,
+                        backgroundColor:
+                          status === "won" ? "hsl(var(--ganho))" :
+                          status === "lost" ? "hsl(var(--perda))" :
+                          status === "void" ? "hsl(var(--muted-foreground))" :
+                          entry.fill,
+                      }}
+                      className="min-w-px first:rounded-l-full last:rounded-r-full"
+                    />
+                  ))}
+              </React.Fragment>
+            ))}
+          </div>
+
+          <dl className="grid min-w-0 grid-cols-2 gap-x-5 gap-y-3">
+            {(["won", "lost", "pending", "cashed_out", "void"] as const).map(status => (
+              <div
+                key={status}
+                className="flex min-w-0 items-center justify-between gap-2"
+              >
+                <dt className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground sm:text-sm">
+                  <span
+                    aria-hidden="true"
+                    className="size-2 shrink-0 rounded-full"
+                    style={{
+                      backgroundColor:
+                        status === "won" ? "hsl(var(--ganho))" :
+                        status === "lost" ? "hsl(var(--perda))" :
+                        status === "void" ? "hsl(var(--muted-foreground))" :
+                        statusConfigMap[status].color,
+                    }}
+                  />
+                  {chartConfig[statusConfigMap[status].label]?.label ?? statusConfigMap[status].label}
+                </dt>
+
+                <dd className="numero text-sm font-semibold">
+                  {chartData.find(entry => entry.name === statusConfigMap[status].label)?.value ?? 0}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      ) : (
+        <EstadoVazio
+          titulo="Nenhum dado para exibir."
+          descricao="Adicione apostas para ver o gráfico."
+          className="min-h-20 px-0 py-3"
+        />
+      )}
+    </Secao>
   )
 }

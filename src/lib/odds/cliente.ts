@@ -1,0 +1,25 @@
+import { auth } from '@/lib/firebase';
+import type { FalhaOdds, RotaOdds } from './tipos';
+
+export class ErroOdds extends Error {
+  constructor(public motivo: FalhaOdds) { super(motivo); }
+}
+
+/** Lê o servidor de odds passando pelo servidor do BetWise, que guarda a senha da VPS. */
+export async function lerOdds<T>(rota: RotaOdds, parametros: Record<string, string> = {}, sinal?: AbortSignal): Promise<T> {
+  await auth.authStateReady(); // ao abrir a página, o Firebase ainda está restaurando o login
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) throw new ErroOdds('sem_login');
+  const busca = new URLSearchParams(parametros).toString();
+  let r: Response;
+  try {
+    r = await fetch(`/api/odds/${rota}${busca ? `?${busca}` : ''}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: sinal });
+  } catch (e) {
+    if (sinal?.aborted) throw e;
+    throw new ErroOdds('fora_do_ar');
+  }
+  if (r.ok) return r.json();
+  const corpo = await r.json().catch(() => null);
+  const motivos: FalhaOdds[] = ['nao_configurado', 'sem_login', 'nao_encontrado'];
+  throw new ErroOdds(motivos.includes(corpo?.erro) ? corpo.erro : 'fora_do_ar');
+}

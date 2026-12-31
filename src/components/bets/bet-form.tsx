@@ -589,7 +589,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
           <FormField control={control} name={`subBets.${index}.odds`} render={({ field }) => (
             <FormItem>
               <FormLabel>{lay ? 'Odd Lay' : 'Odds'}</FormLabel>
-              <FormControl><Input className="h-11" type="number" inputMode="decimal" step="any" {...field} value={field.value ?? ''} /></FormControl>
+              <FormControl><Input className="h-10 sm:h-9" type="number" inputMode="decimal" step="any" {...field} value={field.value ?? ''} /></FormControl>
               <FormMessage />
             </FormItem>
           )} />
@@ -597,7 +597,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
             <FormField control={control} name={`subBets.${index}.stake`} render={({ field }) => (
               <FormItem>
                 <FormLabel>{unconfirmedLay ? 'Valor registrado (R$)' : 'Valor apostado (R$)'}</FormLabel>
-                <FormControl><Input className="h-11" type="number" inputMode="decimal" step="0.01" {...field} value={field.value ?? ''} /></FormControl>
+                <FormControl><Input className="h-10 sm:h-9" type="number" inputMode="decimal" step="0.01" {...field} value={field.value ?? ''} /></FormControl>
                 <FormMessage />
               </FormItem>
             )} />
@@ -612,7 +612,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                     if (r && now?.currency === currency && !now.rate) setValue(`subBets.${index}.lay.rate`, r[currency], { shouldDirty: true });
                   });
                 }}>
-                  <FormControl><SelectTrigger className="h-11"><SelectValue /></SelectTrigger></FormControl>
+                  <FormControl><SelectTrigger className="h-10 sm:h-9"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent>
                     <SelectItem value="BRL">Real (BRL)</SelectItem>
                     <SelectItem value="USD">Dólar (USD)</SelectItem>
@@ -631,7 +631,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                 {(['liability', 'stake'] as const).map(anchor => (
                   <label key={anchor} className="space-y-2 text-sm font-medium">
                     <span>{anchor === 'liability' ? 'Responsabilidade' : 'Valor Lay'} ({lay.currency})</span>
-                    <Input className="h-11" type="number" inputMode="decimal" min="0.01" step="0.01"
+                    <Input className="h-10 sm:h-9" type="number" inputMode="decimal" min="0.01" step="0.01"
                       onBlur={field.onBlur}
                       value={lay.anchor === anchor ? (field.value || '') : (pair?.[anchor] ?? '')}
                       onChange={event => {
@@ -648,7 +648,7 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
             <FormField control={control} name={`subBets.${index}.lay.rate`} render={({ field }) => (
               <FormItem>
                 <FormLabel>Cotação: R$ por 1 {lay.currency}</FormLabel>
-                <FormControl><Input className="h-11" type="number" min="0.000001" step="any" inputMode="decimal" {...field} value={field.value || ''} /></FormControl>
+                <FormControl><Input className="h-10 sm:h-9" type="number" min="0.000001" step="any" inputMode="decimal" {...field} value={field.value || ''} /></FormControl>
                 <FormMessage />
               </FormItem>
             )} />
@@ -817,551 +817,954 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
   const FormBody = inline ? 'div' : ScrollArea;
 
   return (
-    <div ref={rootRef} className={inline ? "flex scroll-mt-24 flex-col py-3 sm:py-4" : "flex h-full max-h-[96svh] flex-col"}>
-      {!inline && <DialogHeader className="p-4 pb-3 sm:p-6 sm:pb-4">
-        <DialogTitle className="text-lg sm:text-xl">{betToEdit ? "Editar aposta" : "Registrar aposta"}</DialogTitle>
-        <DialogDescription className="text-xs sm:text-sm">
+    <div
+      ref={rootRef}
+      className={cn(
+        "flex min-w-0 flex-col [overflow-wrap:anywhere]",
+        inline ? "scroll-mt-6" : "h-full max-h-[96svh] min-h-0"
+      )}
+    >
+      {!inline && (
+        <DialogHeader className="shrink-0 px-4 pb-3 pr-12 pt-5 text-left sm:px-6 sm:pr-12 sm:pt-6">
+          <DialogTitle className="text-lg font-semibold tracking-tight sm:text-xl">
+            {betToEdit ? "Editar aposta" : "Registrar aposta"}
+          </DialogTitle>
+          <DialogDescription className="text-sm leading-5">
             {betToEdit ? "Ajuste os detalhes da sua aposta." : "Escolha o tipo e preencha os dados do registro."}
-        </DialogDescription>
-      </DialogHeader>}
+          </DialogDescription>
+        </DialogHeader>
+      )}
+
       <Form {...(form as any)}>
-        <form onPaste={(event) => {
-          // Ctrl+V de um print em qualquer parte do formulário, fora dos campos de texto.
-          const target = event.target as HTMLElement;
-          if (event.defaultPrevented || activeTab === 'free_spins' || target.closest('input, textarea, [contenteditable="true"]')) return;
-          if (consumeClipboardData(event.clipboardData)) { event.preventDefault(); setExtractError(null); }
-        }} onSubmit={(event) => {
-          if (activeTab === 'free_spins') { event.preventDefault(); void handleSaveFreeSpins(); return; }
-          void handleSubmit(onSubmit)(event);
-        }} className="flex min-h-0 flex-1 flex-col">
-            <FormBody className="flex-1 min-h-0">
-                <div className="space-y-3 px-4 py-2 sm:space-y-4 sm:px-6">
-                    {activeTab !== 'free_spins' && (
-                      <details open={(!betToEdit && !inline) || undefined} className="rounded-lg border bg-card p-3">
-                        <summary className="cursor-pointer text-sm font-medium">{inline ? 'Preencher este formulário com um print' : 'Preencher a partir de um print'}</summary>
-                        <div className="mt-3">
-                    <div
-                        className={cn(
-                            "rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-3 transition-colors",
-                            isDraggingImage && "border-primary bg-primary/15"
-                        )}
-                        tabIndex={0}
-                        onPaste={(e) => {
-                            if (consumeClipboardData(e.clipboardData)) {
-                                e.preventDefault();
-                                setExtractError(null);
-                            }
+        <form
+          onPaste={(event) => {
+            // Ctrl+V de um print em qualquer parte do formulário, fora dos campos de texto.
+            const target = event.target as HTMLElement;
+            if (event.defaultPrevented || activeTab === 'free_spins' || target.closest('input, textarea, [contenteditable="true"]')) return;
+            if (consumeClipboardData(event.clipboardData)) { event.preventDefault(); setExtractError(null); }
+          }}
+          onSubmit={(event) => {
+            if (activeTab === 'free_spins') { event.preventDefault(); void handleSaveFreeSpins(); return; }
+            void handleSubmit(onSubmit)(event);
+          }}
+          className="flex min-h-0 min-w-0 flex-1 flex-col"
+        >
+          <FormBody
+            className={cn(
+              "min-h-0 min-w-0 flex-1",
+              !inline && "[&_[data-radix-scroll-area-viewport]>div]:!block"
+            )}
+          >
+            <div
+              className={cn(
+                "min-w-0 px-4 pb-3 pt-2 sm:px-5 sm:pb-3 sm:pt-3 [&_label]:text-[13px]",
+                "[&_fieldset]:min-w-0 [&_input]:min-w-0 [&_input]:tabular-nums",
+                "[&_input]:text-base sm:[&_input]:text-sm",
+                "[&_textarea]:text-base sm:[&_textarea]:text-sm",
+                "[&_button[role=combobox]]:min-w-0 [&_button[role=combobox]]:max-w-full",
+                "[&_button[role=combobox]>span]:truncate",
+                "[&_summary]:cursor-pointer [&_summary]:rounded-sm",
+                "[&_summary]:py-2.5 sm:[&_summary]:py-1.5 [&_summary]:text-[13px] [&_summary]:font-medium",
+                "[&_summary]:text-muted-foreground [&_summary:hover]:text-foreground",
+                "[&_summary]:marker:text-muted-foreground",
+                "[&_p.text-destructive]:text-perda [&_label.text-destructive]:text-perda",
+                inline && "[&_input]:scroll-mb-52 [&_textarea]:scroll-mb-52 [&_button]:scroll-mb-52"
+              )}
+            >
+              {activeTab !== 'free_spins' && (
+                <details
+                  open={(!betToEdit && !inline) || undefined}
+                  className="mb-2 min-w-0"
+                >
+                  <summary>
+                    {inline ? 'Preencher este formulário com um print' : 'Preencher a partir de um print'}
+                  </summary>
+
+                  <div
+                    className={cn(
+                      "mb-4 min-w-0 space-y-3 rounded-lg bg-muted px-3 py-4 transition-colors sm:px-4",
+                      isDraggingImage && "bg-accent ring-2 ring-ring"
+                    )}
+                    tabIndex={0}
+                    aria-label="Preencher com o print"
+                    onPaste={(e) => {
+                      if (consumeClipboardData(e.clipboardData)) {
+                        e.preventDefault();
+                        setExtractError(null);
+                      }
+                    }}
+                    onDragOver={(e) => { e.preventDefault(); setIsDraggingImage(true); }}
+                    onDragLeave={() => setIsDraggingImage(false)}
+                    onDrop={handleImageDrop}
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-medium">
+                        Preencher com o print
+                      </span>
+
+                      <div className="flex min-w-0 flex-wrap items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          className="min-h-10 gap-2"
+                          onClick={handlePasteFromClipboard}
+                          disabled={isExtracting}
+                        >
+                          {isExtracting
+                            ? <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+                            : <ClipboardPaste aria-hidden="true" className="size-4" />}
+                          {isExtracting ? 'Lendo...' : 'Colar print'}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="min-h-10 gap-2"
+                          onClick={() => fileInputRef.current?.click()}
+                          disabled={isExtracting}
+                        >
+                          <ImagePlus aria-hidden="true" className="size-4" />
+                          Enviar arquivo
+                        </Button>
+                      </div>
+
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/*"
+                        aria-label="Enviar arquivo"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) handleExtractFromImage(file);
+                          e.target.value = '';
                         }}
-                        onDragOver={(e) => { e.preventDefault(); setIsDraggingImage(true); }}
-                        onDragLeave={() => setIsDraggingImage(false)}
-                        onDrop={handleImageDrop}
-                    >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                                <Sparkles className="h-4 w-4 text-primary shrink-0" />
-                                <span className="text-sm font-semibold">Preencher com o print</span>
-                            </div>
-                            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
-                                <Button type="button" variant="secondary" size="sm" onClick={handlePasteFromClipboard} disabled={isExtracting}>
-                                    {isExtracting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardPaste className="h-4 w-4" />}
-                                    {isExtracting ? 'Lendo...' : 'Colar print'}
-                                </Button>
-                                <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} disabled={isExtracting}>
-                                    <ImagePlus className="h-4 w-4" />
-                                    Enviar arquivo
-                                </Button>
-                            </div>
-                            <input
-                                ref={fileInputRef}
-                                type="file"
-                                accept="image/*"
-                                className="hidden"
-                                onChange={(e) => {
-                                    const file = e.target.files?.[0];
-                                    if (file) handleExtractFromImage(file);
-                                    e.target.value = '';
-                                }}
-                            />
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                            Tire o print, aperte <kbd className="rounded border px-1 text-[10px]">Ctrl</kbd>+<kbd className="rounded border px-1 text-[10px]">V</kbd> aqui (ou arraste a imagem) e os campos são preenchidos sozinhos. Funciona sem chave: a leitura é feita no seu aparelho.
-                        </p>
-                        {extractPreview && (
-                            <div className="flex items-center gap-3">
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img src={extractPreview} alt="Comprovante da aposta" className="h-16 w-16 rounded border object-cover" />
-                                <Button type="button" variant="ghost" size="sm" onClick={() => { setExtractPreview(null); setExtractError(null); setExtractNote(null); }}>
-                                    <X className="h-4 w-4" /> Remover
-                                </Button>
-                            </div>
-                        )}
-                        {isExtracting && <p className="text-sm text-muted-foreground">Lendo o print. Na primeira vez demora um pouco mais, porque baixa o leitor (uns 3 MB).</p>}
-                        {extractError && <p className="text-sm text-destructive">{extractError}</p>}
-                        {extractNote && <p className="text-sm text-foreground">{extractNote}</p>}
-                        {ticketDuplicate && (
-                            <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                                Essa aposta já está registrada (mesmo ID de bilhete){ticketDuplicate.event ? `: ${ticketDuplicate.event}` : ''}{ticketDuplicate.date ? `, em ${format(ticketDuplicate.date, 'dd/MM/yyyy')}` : ''}. Não vou salvar de novo.
-                            </p>
-                        )}
+                      />
                     </div>
 
-                        </div>
-                      </details>
-                    )}
-                    <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
-                        <TabsList aria-label="Tipo de registro" className="grid h-auto w-full grid-cols-2 gap-1 p-1 sm:grid-cols-4">
-                            <TabsTrigger className="min-h-10 px-1" value="single">Simples</TabsTrigger>
-                            <TabsTrigger className="min-h-10 px-1" value="surebet">Surebet</TabsTrigger>
-                            <TabsTrigger className="min-h-10 px-1" value="pa_surebet">P.A. Surebet</TabsTrigger>
-                            {!betToEdit && <TabsTrigger className="min-h-10 px-1" value="free_spins">Giros grátis</TabsTrigger>}
-                        </TabsList>
-                        
-                        {activeTab !== 'free_spins' && (
-                        <div className="grid grid-cols-1 gap-3 mt-3 sm:grid-cols-2 sm:gap-4 sm:mt-4">
-                            <FormField control={control} name="sport" render={({ field }) => (
-                                <FormItem>
-                                    <FormLabel>Esporte</FormLabel>
-                                    <Select onValueChange={field.onChange} value={field.value}>
-                                        <FormControl><SelectTrigger className="min-h-11"><SelectValue placeholder="Selecione o esporte" /></SelectTrigger></FormControl>
-                                        <SelectContent>
-                                            {sportOptions.map((sport) => <SelectItem key={sport} value={sport}>{sport}</SelectItem>)}
-                                        </SelectContent>
-                                    </Select>
-                                    <FormMessage />
-                                </FormItem>
-                            )} />
-                            <FormField control={control} name="event" render={({ field }) => (
-                                <FormItem>
-                                    <FormLabel>Evento</FormLabel>
-                                    <FormControl><Input className="h-11" autoComplete="on" autoCapitalize="words" {...field} placeholder="Ex: Time A vs Time B" /></FormControl>
-                                    <FormMessage />
-                                </FormItem>
-                            )} />
-                            <FormField control={control} name="tipKickoff" render={({ field }) => (
-                                <FormItem className="sm:col-span-2">
-                                    <FormLabel>Horário do jogo (Brasília, opcional)</FormLabel>
-                                    <FormControl><Input className="h-11" type="datetime-local" {...field} value={field.value ?? ''} /></FormControl>
-                                    <p className="text-xs text-muted-foreground">Com o horário, a conferência automática acha o jogo mais rápido. Sem ele, o app procura no dia da aposta e no seguinte, sem contar jogo que já acabou.</p>
-                                    <FormMessage />
-                                </FormItem>
-                            )} />
-                        </div>
-                        )}
+                    <p className="max-w-2xl text-xs leading-5 text-muted-foreground">
+                      Tire o print, aperte <kbd className="rounded bg-background px-1.5 py-0.5 font-code text-xs">Ctrl</kbd>+<kbd className="rounded bg-background px-1.5 py-0.5 font-code text-xs">V</kbd> aqui (ou arraste a imagem) e os campos são preenchidos sozinhos. Funciona sem chave: a leitura é feita no seu aparelho.
+                    </p>
 
-                        <TabsContent value="single" className="space-y-4 mt-4">
-                            <FormField control={control} name="betType" render={({ field }) => (
-                                <FormItem>
-                                    <FormLabel>Mercado</FormLabel>
-                                    <FormControl><Input className="h-11" autoComplete="on" autoCapitalize="sentences" {...field} placeholder="Ex: Vitória Time A" /></FormControl>
-                                    <FormMessage />
-                                </FormItem>
-                            )} />
-                            <FormField control={control} name="ticketId" render={({ field }) => (
-                                <FormItem>
-                                    <FormLabel>ID do bilhete <span className="font-normal text-muted-foreground">(opcional)</span></FormLabel>
-                                    <FormControl><Input className="h-11" autoComplete="off" {...field} value={field.value ?? ''} onBlur={() => { field.onBlur(); void checkTicketDuplicate(); }} placeholder="Como aparece no comprovante" /></FormControl>
-                                    <FormMessage />
-                                </FormItem>
-                            )} />
-                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
-                                <FormField control={control} name="stake" render={({ field }) => (
-                                    <FormItem>
-                                        <div className="flex items-center justify-between gap-2">
-                                          <FormLabel>Valor apostado ({currencySymbol(watchedCurrency)})</FormLabel>
-                                          <div role="radiogroup" aria-label="Moeda" className="inline-flex rounded-md border p-0.5">
-                                            {CURRENCIES.map(c => (
-                                              <button key={c.code} type="button" role="radio" aria-checked={watchedCurrency === c.code} title={c.label}
-                                                onClick={() => { fxTouched.current = false; setValue('currency', c.code, { shouldDirty: true }); setValue('fxRate', c.code === 'BRL' ? null : fxRates?.[c.code] ?? null); }}
-                                                className={cn('min-h-8 rounded px-2 text-xs font-medium transition-colors', watchedCurrency === c.code ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
-                                                {c.symbol}
-                                              </button>
-                                            ))}
-                                          </div>
-                                        </div>
-                                        <FormControl><Input className="h-11" type="number" inputMode="decimal" step="0.01" {...field} value={field.value ?? ''} /></FormControl>
-                                        {foreign && (
-                                          <div className="space-y-1 rounded-md border bg-muted/30 p-2 text-xs">
-                                            <label className="flex flex-wrap items-center gap-2">
-                                              <span className="text-muted-foreground">1 {currencySymbol(watchedCurrency)} =</span>
-                                              <span>R$</span>
-                                              <Input aria-label="Cotação em reais" className="h-8 w-24 text-xs" type="number" inputMode="decimal" step="0.0001"
-                                                value={watchedFxRate ?? ''} onChange={e => { fxTouched.current = true; setValue('fxRate', e.target.value === '' ? null : Number(e.target.value), { shouldDirty: true }); }} />
-                                              {fxTouched.current && fxRates && (
-                                                <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => { fxTouched.current = false; setValue('fxRate', fxRates[watchedCurrency as 'USD' | 'EUR'], { shouldDirty: true }); }}>usar cotação de agora</button>
-                                              )}
-                                            </label>
-                                            <p className="text-muted-foreground">
-                                              {stakeRate > 0 && Number(field.value) > 0 && <span className="font-medium text-foreground">{toBrl(Number(field.value), stakeRate).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} em reais. </span>}
-                                              {fxLoading ? 'Buscando a cotação…'
-                                                : fxError && !fxRates ? 'Não consegui buscar a cotação agora. Digite a da sua casa.'
-                                                : fxRates && !fxTouched.current ? `Cotação de ${fxRates.source}.`
-                                                : 'Os totais e o lucro ficam em reais.'}
-                                            </p>
-                                          </div>
-                                        )}
-                                        <FormMessage />
-                                    </FormItem>
-                                )} />
-                                <FormField control={control} name="odds" render={({ field }) => (
-                                    <FormItem>
-                                        <FormLabel>Odds</FormLabel>
-                                        <FormControl><Input className="h-11" type="number" inputMode="decimal" step="0.01" {...field} value={field.value ?? ''} /></FormControl>
-                                        <FormMessage />
-                                    </FormItem>
-                                )} />
-                            </div>
-                            <BetEvaluation uid={user?.uid} fields={{ sport: watch('sport'), event: watch('event'), betType: watch('betType'), odds: watchedOdds, tipKickoff: watch('tipKickoff'), date: watch('date') }} />
-                             <FormField control={control} name="bookmaker" render={({ field }) => (
-                                <FormItem>
-                                    <FormLabel>Casa de Apostas</FormLabel>
-                                    <HousePicker houses={bookmakers} value={field.value} onChange={field.onChange} label="Casa de Apostas" />
-                                    <FormMessage />
-                                </FormItem>
-                            )} />
-                            <details className="rounded-lg border bg-card p-3">
-                              <summary className="cursor-pointer text-sm font-medium">Promoções e ajustes da aposta</summary>
-                              <div className="mt-3 space-y-3">
-                            <FormField
-                              control={control}
-                              name="isBoostedBet"
-                              render={({ field }) => (
-                                <FormItem className="flex flex-row items-center space-x-2 space-y-0 rounded-md border p-3">
-                                  <FormControl>
-                                    <Checkbox checked={Boolean(field.value)} onCheckedChange={field.onChange} />
-                                  </FormControl>
-                                  <FormLabel className="text-sm font-normal flex items-center gap-1">
-                                    <Zap className="w-4 h-4 text-yellow-500" /> Aposta aumentada
-                                  </FormLabel>
-                                </FormItem>
-                              )}
+                    {extractPreview && (
+                      <div className="flex flex-wrap items-center gap-3">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={extractPreview}
+                          alt="Comprovante da aposta"
+                          className="h-20 w-20 rounded-md bg-background object-contain"
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="min-h-10 gap-2 text-muted-foreground hover:text-perda"
+                          onClick={() => { setExtractPreview(null); setExtractError(null); setExtractNote(null); }}
+                        >
+                          <X aria-hidden="true" className="size-4" />
+                          Remover
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                </details>
+              )}
+
+              {activeTab !== 'free_spins' && (
+                <>
+                  {isExtracting && (
+                    <p role="status" className="mb-4 flex items-start gap-2 text-sm leading-5 text-muted-foreground">
+                      <Loader2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 animate-spin" />
+                      Lendo o print. Na primeira vez demora um pouco mais, porque baixa o leitor (uns 3 MB).
+                    </p>
+                  )}
+
+                  {extractError && (
+                    <p role="alert" className="mb-4 rounded-lg bg-perda/5 p-3 text-sm leading-5 text-perda">
+                      {extractError}
+                    </p>
+                  )}
+
+                  {extractNote && (
+                    <p role="status" className="mb-4 text-sm leading-6 text-foreground">
+                      {extractNote}
+                    </p>
+                  )}
+
+                  {ticketDuplicate && (
+                    <p role="alert" className="mb-4 rounded-lg bg-perda/5 p-3 text-sm leading-5 text-perda">
+                      Essa aposta já está registrada (mesmo ID de bilhete){ticketDuplicate.event ? `: ${ticketDuplicate.event}` : ''}{ticketDuplicate.date ? `, em ${format(ticketDuplicate.date, 'dd/MM/yyyy')}` : ''}. Não vou salvar de novo.
+                    </p>
+                  )}
+                </>
+              )}
+
+              <Tabs value={activeTab} onValueChange={handleTabChange} className="min-w-0">
+                <TabsList
+                  aria-label="Tipo de registro"
+                  className={cn(
+                    "grid h-auto w-full gap-1 rounded-lg bg-background p-1",
+                    betToEdit ? "grid-cols-3" : "grid-cols-2 sm:grid-cols-4",
+                    "[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:min-w-0 [&>button]:whitespace-normal",
+                    "[&>button]:rounded-md [&>button]:px-1.5 [&>button]:text-sm",
+                    "[&>button]:leading-5 [&>button]:shadow-none",
+                    "[&>button[data-state=active]]:bg-accent",
+                    "[&>button[data-state=active]]:text-primary",
+                    "[&>button[data-state=active]]:shadow-none"
+                  )}
+                >
+                  <TabsTrigger value="single">Simples</TabsTrigger>
+                  <TabsTrigger value="surebet">Surebet</TabsTrigger>
+                  <TabsTrigger value="pa_surebet">P.A. Surebet</TabsTrigger>
+                  {!betToEdit && <TabsTrigger value="free_spins">Giros grátis</TabsTrigger>}
+                </TabsList>
+
+                {activeTab !== 'free_spins' && (
+                  <fieldset className="mt-3 min-w-0">
+                    <legend className="sr-only">
+                      Jogo
+                    </legend>
+
+                    <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)]">
+                      <FormField control={control} name="sport" render={({ field }) => (
+                        <FormItem className="min-w-0">
+                          <FormLabel>Esporte</FormLabel>
+                          <Select onValueChange={field.onChange} value={field.value}>
+                            <FormControl>
+                              <SelectTrigger className="h-10 sm:h-9 bg-background">
+                                <SelectValue placeholder="Selecione o esporte" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {sportOptions.map((sport) => (
+                                <SelectItem className="min-h-10" key={sport} value={sport}>
+                                  {sport}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )} />
+
+                      <FormField control={control} name="event" render={({ field }) => (
+                        <FormItem className="min-w-0">
+                          <FormLabel>Evento</FormLabel>
+                          <FormControl>
+                            <Input
+                              className="h-10 sm:h-9 bg-background"
+                              autoComplete="on"
+                              autoCapitalize="words"
+                              {...field}
+                              placeholder="Ex: Time A vs Time B"
                             />
-                            <FormField control={control} name="earnedFreebetValue" render={({ field }) => (
-                                <FormItem>
-                                    <FormLabel>Ganha Freebet de (R$)? (Opcional)</FormLabel>
-                                    <FormControl><Input className="h-11" type="number" inputMode="decimal" step="0.01" value={field.value || ''} onChange={(e) => field.onChange(e.target.value === '' ? null : Number(e.target.value))} placeholder="Valor da freebet que esta aposta qualifica" /></FormControl>
-                                    <FormMessage />
-                                </FormItem>
-                            )} />
-                            <div className="space-y-2">
-                              <div className="flex items-center gap-2">
-                                <Checkbox checked={applyGainDiscount} onCheckedChange={(checked) => setApplyGainDiscount(!!checked)} />
-                                <span className="text-sm">Aplicar desconto de 4,5% nos ganhos</span>
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )} />
+                    </div>
+
+                    <details
+                      open={Boolean(watch('tipKickoff')) || undefined}
+                      className="mt-0.5 min-w-0"
+                    >
+                      <summary>
+                        Horário do jogo (Brasília, opcional)
+                      </summary>
+
+                      <FormField control={control} name="tipKickoff" render={({ field }) => (
+                        <FormItem className="min-w-0 pb-2">
+                          <FormLabel className="sr-only">Horário do jogo (Brasília, opcional)</FormLabel>
+                          <FormControl>
+                            <Input
+                              className="h-10 sm:h-9 w-full min-w-0 bg-background sm:max-w-xs"
+                              type="datetime-local"
+                              {...field}
+                              value={field.value ?? ''}
+                            />
+                          </FormControl>
+                          <p className="max-w-2xl text-xs leading-5 text-muted-foreground">
+                            Com o horário, a conferência automática acha o jogo mais rápido. Sem ele, o app procura no dia da aposta e no seguinte, sem contar jogo que já acabou.
+                          </p>
+                          <FormMessage />
+                        </FormItem>
+                      )} />
+                    </details>
+                  </fieldset>
+                )}
+
+                <TabsContent value="single" className="mt-0 min-w-0">
+                  <div className={cn("min-w-0", inline && "lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)] lg:gap-x-3")}>
+                  <section className="min-w-0 pt-2">
+                    <h3 className="sr-only">
+                      Aposta
+                    </h3>
+
+                    <FormField control={control} name="betType" render={({ field }) => (
+                      <FormItem className="min-w-0">
+                        <div className="flex items-center sm:min-h-6"><FormLabel>Mercado</FormLabel></div>
+                        <FormControl>
+                          <Input
+                            className="h-10 sm:h-9 bg-background"
+                            autoComplete="on"
+                            autoCapitalize="sentences"
+                            {...field}
+                            placeholder="Ex: Vitória Time A"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+
+                    <details
+                      open={Boolean(watch('ticketId')) || undefined}
+                      className="mt-0.5 min-w-0"
+                    >
+                      <summary>
+                        ID do bilhete <span className="font-normal">(opcional)</span>
+                      </summary>
+                      <FormField control={control} name="ticketId" render={({ field }) => (
+                        <FormItem className="min-w-0">
+                          <FormLabel className="sr-only">
+                            ID do bilhete (opcional)
+                          </FormLabel>
+                          <FormControl>
+                            <Input
+                              className="h-10 sm:h-9 bg-background"
+                              autoComplete="off"
+                              {...field}
+                              value={field.value ?? ''}
+                              onBlur={() => { field.onBlur(); void checkTicketDuplicate(); }}
+                              placeholder="Como aparece no comprovante"
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )} />
+                    </details>
+                  </section>
+
+                  <section className="min-w-0 pt-2">
+                    <h3 className="sr-only">
+                      Dinheiro
+                    </h3>
+
+                    <div className="grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2">
+                      <FormField control={control} name="stake" render={({ field }) => (
+                        <FormItem className="min-w-0">
+                          <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 sm:min-h-6">
+                            <FormLabel>
+                              Valor apostado ({currencySymbol(watchedCurrency)})
+                            </FormLabel>
+                            <div
+                              role="radiogroup"
+                              aria-label="Moeda"
+                              className="inline-flex shrink-0 items-center gap-0.5"
+                            >
+                              {CURRENCIES.map(c => (
+                                <button
+                                  key={c.code}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={watchedCurrency === c.code}
+                                  title={c.label}
+                                  onClick={() => { fxTouched.current = false; setValue('currency', c.code, { shouldDirty: true }); setValue('fxRate', c.code === 'BRL' ? null : fxRates?.[c.code] ?? null); }}
+                                  className={cn(
+                                    'min-h-9 min-w-9 rounded-md px-2 text-[13px] font-medium transition-colors sm:min-h-6 sm:min-w-8',
+                                    watchedCurrency === c.code
+                                      ? 'bg-accent text-primary'
+                                      : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                                  )}
+                                >
+                                  {c.symbol}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <FormControl>
+                            <Input
+                              className="numero h-10 bg-background font-medium sm:h-9"
+                              type="number"
+                              inputMode="decimal"
+                              step="0.01"
+                              {...field}
+                              value={field.value ?? ''}
+                            />
+                          </FormControl>
+
+                          {foreign && (
+                            <div className="min-w-0 space-y-2 pt-2 text-sm">
+                              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                                <label className="flex min-w-0 flex-wrap items-center gap-2">
+                                  <span className="text-muted-foreground">
+                                    1 {currencySymbol(watchedCurrency)} =
+                                  </span>
+                                  <span>R$</span>
+                                  <Input
+                                    aria-label="Cotação em reais"
+                                    className="numero h-10 sm:h-9 w-28 bg-background"
+                                    type="number"
+                                    inputMode="decimal"
+                                    step="0.0001"
+                                    value={watchedFxRate ?? ''}
+                                    onChange={e => { fxTouched.current = true; setValue('fxRate', e.target.value === '' ? null : Number(e.target.value), { shouldDirty: true }); }}
+                                  />
+                                </label>
+
+                                {fxTouched.current && fxRates && (
+                                  <button
+                                    type="button"
+                                    className="link-acao text-xs"
+                                    onClick={() => { fxTouched.current = false; setValue('fxRate', fxRates[watchedCurrency as 'USD' | 'EUR'], { shouldDirty: true }); }}
+                                  >
+                                    usar cotação de agora
+                                  </button>
+                                )}
                               </div>
-                              {applyGainDiscount && (
-                                <div className="text-xs text-muted-foreground">Ganho líquido estimado: R$ {discountedProfitPreview.toFixed(2)}</div>
+
+                              <p role="status" className="text-xs leading-5 text-muted-foreground">
+                                {stakeRate > 0 && Number(field.value) > 0 && (
+                                  <span className="numero font-medium text-foreground">
+                                    {toBrl(Number(field.value), stakeRate).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} em reais.{' '}
+                                  </span>
+                                )}
+                                {fxLoading ? 'Buscando a cotação…'
+                                  : fxError && !fxRates ? 'Não consegui buscar a cotação agora. Digite a da sua casa.'
+                                  : fxRates && !fxTouched.current ? `Cotação de ${fxRates.source}.`
+                                  : 'Os totais e o lucro ficam em reais.'}
+                              </p>
+                            </div>
+                          )}
+                          <FormMessage />
+                        </FormItem>
+                      )} />
+
+                      <FormField control={control} name="odds" render={({ field }) => (
+                        <FormItem className="min-w-0">
+                          <div className="flex items-center sm:min-h-6">
+                            <FormLabel>Odds</FormLabel>
+                          </div>
+                          <FormControl>
+                            <Input
+                              className="numero h-10 bg-background font-medium sm:h-9"
+                              type="number"
+                              inputMode="decimal"
+                              step="0.01"
+                              {...field}
+                              value={field.value ?? ''}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )} />
+                    </div>
+
+                    <div className="mt-3 min-w-0">
+                      <BetEvaluation uid={user?.uid} fields={{ sport: watch('sport'), event: watch('event'), betType: watch('betType'), odds: watchedOdds, tipKickoff: watch('tipKickoff'), date: watch('date') }} />
+                    </div>
+                  </section>
+
+                  </div>
+
+                  <section className="min-w-0 pt-2">
+                    <FormField control={control} name="bookmaker" render={({ field }) => (
+                      <FormItem className="min-w-0 pb-3">
+                        <FormLabel className="block">
+                          Casa de Apostas
+                        </FormLabel>
+                        <HousePicker houses={bookmakers} value={field.value} onChange={field.onChange} label="Casa de Apostas" />
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+                  </section>
+
+                  <details
+                    open={Boolean(form.formState.errors.earnedFreebetValue || betToEdit?.earnedFreebetValue) || undefined}
+                    className="min-w-0 border-t"
+                  >
+                    <summary>Promoções e ajustes da aposta</summary>
+
+                    <div className="min-w-0 space-y-3 pb-3">
+                      <FormField
+                        control={control}
+                        name="isBoostedBet"
+                        render={({ field }) => (
+                          <FormItem className="flex min-h-10 sm:h-9 sm:min-h-9 min-w-0 items-center gap-3 space-y-0">
+                            <FormControl>
+                              <Checkbox
+                                className="size-5 shrink-0"
+                                checked={Boolean(field.value)}
+                                onCheckedChange={field.onChange}
+                              />
+                            </FormControl>
+                            <FormLabel className="flex min-h-10 cursor-pointer items-center text-sm font-normal">
+                              Aposta aumentada
+                            </FormLabel>
+                          </FormItem>
+                        )}
+                      />
+
+                      <FormField control={control} name="earnedFreebetValue" render={({ field }) => (
+                        <FormItem className="min-w-0">
+                          <FormLabel>Ganha Freebet de (R$)? (Opcional)</FormLabel>
+                          <FormControl>
+                            <Input
+                              className="numero h-10 sm:h-9 bg-background"
+                              type="number"
+                              inputMode="decimal"
+                              step="0.01"
+                              value={field.value || ''}
+                              onChange={(e) => field.onChange(e.target.value === '' ? null : Number(e.target.value))}
+                              placeholder="Valor da freebet que esta aposta qualifica"
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )} />
+
+                      <div className="min-w-0 space-y-1">
+                        <label className="flex min-h-10 sm:h-9 sm:min-h-9 cursor-pointer items-center gap-3">
+                          <Checkbox
+                            className="size-5 shrink-0"
+                            checked={applyGainDiscount}
+                            onCheckedChange={(checked) => setApplyGainDiscount(!!checked)}
+                          />
+                          <span className="text-sm">Aplicar desconto de 4,5% nos ganhos</span>
+                        </label>
+                        {applyGainDiscount && (
+                          <div className="numero pl-8 text-sm text-muted-foreground">
+                            Ganho líquido estimado: R$ {discountedProfitPreview.toFixed(2)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </details>
+                </TabsContent>
+
+                <TabsContent value="free_spins" className="mt-4 min-w-0 space-y-3">
+                  <fieldset className="min-w-0">
+                    <legend className="mb-2 text-sm font-semibold">
+                      Casa de apostas
+                    </legend>
+                    <div className="min-w-0 space-y-2">
+                      <label htmlFor="spins-bookmaker" className="sr-only">
+                        Casa de apostas
+                      </label>
+                      <HousePicker houses={bookmakers} value={freeSpinsBookmaker || (bookmakers.length === 1 ? bookmakers[0].id : '')} onChange={setFreeSpinsBookmaker} label="Casa dos giros" />
+                    </div>
+                  </fieldset>
+
+                  <section className="min-w-0 pt-1">
+                    <h3 className="mb-2 text-sm font-semibold">
+                      Giros grátis
+                    </h3>
+
+                    <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="min-w-0 space-y-2">
+                        <label htmlFor="spins-count" className="text-sm font-medium">
+                          Quantidade de giros
+                        </label>
+                        <Input
+                          id="spins-count"
+                          className="numero h-10 sm:h-9 bg-background"
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          step={1}
+                          value={freeSpinsCount || ''}
+                          onChange={(e) => setFreeSpinsCount(Number(e.target.value))}
+                          placeholder="10"
+                        />
+                      </div>
+
+                      <div className="min-w-0 space-y-2">
+                        <label htmlFor="spins-earned" className="text-sm font-medium">
+                          Valor ganho (R$)
+                        </label>
+                        <Input
+                          id="spins-earned"
+                          className="numero h-10 sm:h-9 bg-background"
+                          type="number"
+                          inputMode="decimal"
+                          min={0}
+                          step="0.01"
+                          value={freeSpinsEarned}
+                          onChange={(e) => setFreeSpinsEarned(Number(e.target.value))}
+                          placeholder="0.00"
+                        />
+                      </div>
+                    </div>
+                  </section>
+                </TabsContent>
+
+                {(['surebet', 'pa_surebet'] as const).map(tipo => (
+                  <TabsContent
+                    key={tipo}
+                    value={tipo}
+                    className="mt-1 min-w-0 border-t pt-3"
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold">
+                        {tipo === 'surebet' ? 'Apostas da Surebet' : 'Apostas da P.A. Surebet'}
+                      </h3>
+                      <span className="numero text-sm text-muted-foreground">
+                        {fields.length} {fields.length === 1 ? 'perna' : 'pernas'}
+                      </span>
+                    </div>
+
+                    <div className="min-w-0 divide-y divide-border">
+                      {fields.map((item, index) => (
+                        <section
+                          key={item.id}
+                          aria-label={`Perna ${index + 1}`}
+                          className="min-w-0 space-y-3 py-3"
+                        >
+                          <div className="flex min-w-0 items-center justify-between gap-3">
+                            <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                              <h4 className="numero text-sm font-semibold">
+                                Perna {index + 1}
+                              </h4>
+                              {watchedSubBets?.[index]?.bookmaker && (
+                                <span className="min-w-0 break-words text-sm text-muted-foreground">
+                                  {houseLabel(watchedSubBets[index].bookmaker)}
+                                </span>
                               )}
                             </div>
+
+                            {fields.length > 2 && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Remover perna ${index + 1}`}
+                                className="size-10 shrink-0 text-muted-foreground hover:bg-perda/10 hover:text-perda"
+                                onClick={() => { remove(index); setWinners(values => values.filter(i => i !== index).map(i => i > index ? i - 1 : i)); }}
+                              >
+                                <Trash2 aria-hidden="true" className="size-4" />
+                              </Button>
+                            )}
+                          </div>
+
+                          <FormField control={control} name={`subBets.${index}.bookmaker`} render={({ field }) => (
+                            <FormItem className="min-w-0">
+                              <FormLabel>Casa de Apostas / Exchange</FormLabel>
+                              <HousePicker houses={bookmakers} value={field.value} onChange={id => { field.onChange(id); if (field.value !== id) setWinners(values => values.filter(i => i !== index)); }} label={`Casa da perna ${index + 1}`} />
+                              <FormMessage />
+                            </FormItem>
+                          )} />
+
+                          <FormField control={control} name={`subBets.${index}.betType`} render={({ field }) => (
+                            <FormItem className="min-w-0">
+                              <FormLabel>Mercado</FormLabel>
+                              <FormControl>
+                                <Input
+                                  className="h-10 sm:h-9 bg-background"
+                                  placeholder="Ex: 'Vitória Time A' ou 'Lay Empate (contra)'"
+                                  {...field}
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )} />
+
+                          <div className="min-w-0 [&_button]:min-h-10 [&_input]:bg-background [&_input]:tabular-nums [&_p]:leading-5 [&_p[role=status]]:border-0 [&_p[role=status]]:bg-aviso/5 [&_p[role=status]]:text-aviso">
+                            {renderLegPricing(index)}
+                          </div>
+
+                          <div className="min-w-0 divide-y divide-border">
+                            <details
+                              open={Boolean(watchedSubBets?.[index]?.ticketId) || undefined}
+                              className="min-w-0"
+                            >
+                              <summary>
+                                ID do bilhete <span className="font-normal">(opcional)</span>
+                              </summary>
+                              <FormField control={control} name={`subBets.${index}.ticketId`} render={({ field }) => (
+                                <FormItem className="min-w-0 pb-4">
+                                  <FormLabel className="sr-only">
+                                    ID do bilhete (opcional)
+                                  </FormLabel>
+                                  <FormControl>
+                                    <Input
+                                      className="h-10 sm:h-9 bg-background"
+                                      autoComplete="off"
+                                      {...field}
+                                      value={field.value ?? ''}
+                                      onBlur={() => { field.onBlur(); void checkTicketDuplicate(); }}
+                                      placeholder="Como aparece no comprovante"
+                                    />
+                                  </FormControl>
+                                  <FormMessage />
+                                </FormItem>
+                              )} />
+                            </details>
+
+                            <details
+                              open={Boolean(form.formState.errors.subBets?.[index]?.cashbackValue) || undefined}
+                              className="min-w-0"
+                            >
+                              <summary>Cashback, freebet e P.A.</summary>
+
+                              <div className="min-w-0 space-y-4 pb-2 pt-2">
+                                <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-4">
+                                  <FormField control={control} name={`subBets.${index}.cashbackValue`} render={({ field }) => (
+                                    <FormItem className="min-w-0">
+                                      <FormLabel>Cashback</FormLabel>
+                                      <FormControl>
+                                        <Input
+                                          className="numero h-10 sm:h-9 bg-background"
+                                          type="number"
+                                          inputMode="decimal"
+                                          step="0.01"
+                                          placeholder="0"
+                                          {...field}
+                                          value={field.value ?? ''}
+                                        />
+                                      </FormControl>
+                                      <FormMessage />
+                                    </FormItem>
+                                  )} />
+
+                                  <FormField control={control} name={`subBets.${index}.cashbackMode`} render={({ field }) => (
+                                    <FormItem className="min-w-0">
+                                      <FormLabel>Modo</FormLabel>
+                                      <div role="group" aria-label="Modo de cashback" className="flex gap-1">
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          aria-pressed={(field.value ?? 'percent') === 'fixed'}
+                                          className="h-10 sm:h-9 min-w-11 px-3 aria-pressed:bg-accent aria-pressed:text-primary"
+                                          onClick={() => field.onChange('fixed')}
+                                        >
+                                          R$
+                                        </Button>
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          aria-pressed={(field.value ?? 'percent') === 'percent'}
+                                          className="h-10 sm:h-9 min-w-11 px-3 aria-pressed:bg-accent aria-pressed:text-primary"
+                                          onClick={() => field.onChange('percent')}
+                                        >
+                                          %
+                                        </Button>
+                                      </div>
+                                      <FormMessage />
+                                    </FormItem>
+                                  )} />
+                                </div>
+
+                                <div className="min-w-0 space-y-1">
+                                  <p className="text-xs text-muted-foreground">Prévia</p>
+                                  <div aria-live="polite" className="numero text-sm font-medium leading-6">
+                                    {(() => {
+                                      const sb = (watchedSubBets ?? [])[index];
+                                      const v = sb?.cashbackValue ?? 0;
+                                      const m = sb?.cashbackMode ?? 'percent';
+                                      const stake = sb?.lay ? recordedLayAmounts(sb.odds, sb.lay)?.liabilityBrl ?? 0 : Number(sb?.stake ?? 0);
+                                      const cb = m === 'percent' ? stake * (v/100) : v;
+                                      const net = Math.max(stake - cb, 0);
+                                      return `Cashback: R$ ${cb.toFixed(2)} · Custo líquido: R$ ${net.toFixed(2)}`;
+                                    })()}
+                                  </div>
+                                </div>
+
+                                <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:flex-wrap sm:gap-x-7">
+                                  <FormField
+                                    control={control}
+                                    name={`subBets.${index}.isFreebet`}
+                                    render={({ field }) => (
+                                      <FormItem className="flex min-h-10 sm:h-9 sm:min-h-9 min-w-0 items-center gap-3 space-y-0">
+                                        <FormControl>
+                                          <Checkbox
+                                            className="size-5 shrink-0"
+                                            checked={!watchedSubBets?.[index]?.lay && field.value}
+                                            disabled={!!watchedSubBets?.[index]?.lay}
+                                            onCheckedChange={field.onChange}
+                                          />
+                                        </FormControl>
+                                        <FormLabel className="flex min-h-10 cursor-pointer items-center text-sm font-normal leading-5">
+                                          É uma Aposta Grátis (Freebet)?
+                                        </FormLabel>
+                                      </FormItem>
+                                    )}
+                                  />
+
+                                  <FormField
+                                    control={control}
+                                    name={`subBets.${index}.hasPa`}
+                                    render={({ field }) => (
+                                      <FormItem className="flex min-h-10 sm:h-9 sm:min-h-9 min-w-0 items-center gap-3 space-y-0">
+                                        <FormControl>
+                                          <Checkbox
+                                            className="size-5 shrink-0"
+                                            checked={field.value}
+                                            onCheckedChange={field.onChange}
+                                          />
+                                        </FormControl>
+                                        <FormLabel className="flex min-h-10 cursor-pointer items-center text-sm font-normal">
+                                          Casa tem P.A.?
+                                        </FormLabel>
+                                      </FormItem>
+                                    )}
+                                  />
+                                </div>
                               </div>
                             </details>
-                        </TabsContent>
-
-                        <TabsContent value="free_spins" className="space-y-4 mt-4">
-                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
-                            <div className="space-y-2">
-                              <label htmlFor="spins-bookmaker" className="text-sm font-medium">Casa de apostas</label>
-                              <HousePicker houses={bookmakers} value={freeSpinsBookmaker || (bookmakers.length === 1 ? bookmakers[0].id : '')} onChange={setFreeSpinsBookmaker} label="Casa dos giros" />
-                            </div>
-                            <div className="space-y-2">
-                              <label htmlFor="spins-count" className="text-sm font-medium">Quantidade de giros</label>
-                              <Input id="spins-count" className="h-11" type="number" inputMode="numeric" min={1} step={1} value={freeSpinsCount || ''} onChange={(e) => setFreeSpinsCount(Number(e.target.value))} placeholder="10" />
-                            </div>
                           </div>
-                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
-                            <div className="space-y-2">
-                              <label htmlFor="spins-earned" className="text-sm font-medium">Valor ganho (R$)</label>
-                              <Input id="spins-earned" className="h-11" type="number" inputMode="decimal" min={0} step="0.01" value={freeSpinsEarned} onChange={(e) => setFreeSpinsEarned(Number(e.target.value))} placeholder="0.00" />
-                            </div>
-                          </div>
+                        </section>
+                      ))}
+                    </div>
 
-                        </TabsContent>
-                        
-                        <TabsContent value="surebet" className="space-y-4 mt-4">
-                             <h3 className="text-md font-medium mb-2">Apostas da Surebet</h3>
-                            <div className="space-y-4">
-                                {fields.map((item, index) => (
-                                    <div key={item.id} className="relative space-y-3 rounded-xl border bg-muted/50 p-3 sm:p-4">
-                                        <p className="text-xs font-semibold uppercase tracking-widest text-primary">Perna {index + 1}</p>
-                                        <FormField control={control} name={`subBets.${index}.bookmaker`} render={({ field }) => (
-                                            <FormItem>
-                                                <FormLabel>Casa de Apostas / Exchange</FormLabel>
-                                                <HousePicker houses={bookmakers} value={field.value} onChange={id => { field.onChange(id); if (field.value !== id) setWinners(values => values.filter(i => i !== index)); }} label={`Casa da perna ${index + 1}`} />
-                                                <FormMessage />
-                                            </FormItem>
-                                        )} />
-                                        <FormField control={control} name={`subBets.${index}.betType`} render={({ field }) => (
-                                            <FormItem>
-                                                <FormLabel>Mercado</FormLabel>
-                                                <FormControl><Input className="h-11" placeholder="Ex: 'Vitória Time A' ou 'Lay Empate (contra)'" {...field} /></FormControl>
-                                                <FormMessage />
-                                            </FormItem>
-                                        )} />
-                                        <FormField control={control} name={`subBets.${index}.ticketId`} render={({ field }) => (
-                                            <FormItem>
-                                                <FormLabel>ID do bilhete <span className="font-normal text-muted-foreground">(opcional)</span></FormLabel>
-                                                <FormControl><Input autoComplete="off" {...field} value={field.value ?? ''} onBlur={() => { field.onBlur(); void checkTicketDuplicate(); }} placeholder="Como aparece no comprovante" /></FormControl>
-                                                <FormMessage />
-                                            </FormItem>
-                                        )} />
-                                        {renderLegPricing(index)}
-                                        <details className="rounded-lg border bg-card p-3">
-                                          <summary className="cursor-pointer text-sm font-medium">Cashback, freebet e P.A.</summary>
-                                          <div className="mt-3">
-                                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
-                                          <FormField control={control} name={`subBets.${index}.cashbackValue`} render={({ field }) => (
-                                            <FormItem>
-                                              <FormLabel>Cashback</FormLabel>
-                                              <FormControl><Input className="h-11" type="number" inputMode="decimal" step="0.01" placeholder="0" {...field} value={field.value ?? ''} /></FormControl>
-                                              <FormMessage />
-                                            </FormItem>
-                                          )} />
-                                          <FormField control={control} name={`subBets.${index}.cashbackMode`} render={({ field }) => (
-                                            <FormItem>
-                                              <FormLabel>Modo</FormLabel>
-                                              <div className="flex gap-2">
-                                                <Button type="button" variant={(field.value ?? 'percent') === 'fixed' ? 'default' : 'outline'} onClick={() => field.onChange('fixed')}>R$</Button>
-                                                <Button type="button" variant={(field.value ?? 'percent') === 'percent' ? 'default' : 'outline'} onClick={() => field.onChange('percent')}>%</Button>
-                                              </div>
-                                              <FormMessage />
-                                            </FormItem>
-                                          )} />
-                                          <div className="space-y-2">
-                                            <FormLabel>Prévia</FormLabel>
-                                            <div className="flex min-h-11 items-center rounded-md border px-3 py-2 text-sm">
-                                              {(() => {
-                                                const sb = (watchedSubBets ?? [])[index];
-                                                const v = sb?.cashbackValue ?? 0;
-                                                const m = sb?.cashbackMode ?? 'percent';
-                                                const stake = sb?.lay ? recordedLayAmounts(sb.odds, sb.lay)?.liabilityBrl ?? 0 : Number(sb?.stake ?? 0);
-                                                const cb = m === 'percent' ? stake * (v/100) : v;
-                                                const net = Math.max(stake - cb, 0);
-                                                return `Cashback: R$ ${cb.toFixed(2)} · Custo líquido: R$ ${net.toFixed(2)}`;
-                                              })()}
-                                            </div>
-                                          </div>
-                                        </div>
-                                        <div className="flex flex-col gap-3 mt-3 sm:mt-4 sm:flex-row sm:flex-wrap sm:gap-4">
-                                          <FormField
-                                            control={control}
-                                            name={`subBets.${index}.isFreebet`}
-                                            render={({ field }) => (
-                                                <FormItem className="flex flex-row items-center space-x-2 space-y-0">
-                                                    <FormControl>
-                                                        <Checkbox checked={!watchedSubBets?.[index]?.lay && field.value} disabled={!!watchedSubBets?.[index]?.lay} onCheckedChange={field.onChange} />
-                                                    </FormControl>
-                                                    <FormLabel className="text-sm font-normal flex items-center gap-1">
-                                                        <Star className="w-4 h-4 text-yellow-500" /> É uma Aposta Grátis (Freebet)?
-                                                    </FormLabel>
-                                                </FormItem>
-                                            )}
-                                          />
-                                          <FormField
-                                            control={control}
-                                            name={`subBets.${index}.hasPa`}
-                                            render={({ field }) => (
-                                                <FormItem className="flex flex-row items-center space-x-2 space-y-0">
-                                                    <FormControl>
-                                                        <Checkbox checked={field.value} onCheckedChange={field.onChange} />
-                                                    </FormControl>
-                                                    <FormLabel className="text-sm font-normal flex items-center gap-1">
-                                                        <Target className="w-4 h-4 text-orange-500" /> Casa tem P.A.?
-                                                    </FormLabel>
-                                                </FormItem>
-                                            )}
-                                          />
-                                        </div>
-                                          </div>
-                                        </details>
-                                         {fields.length > 2 && (
-                                            <Button type="button" variant="destructive" size="icon" className="absolute top-2 right-2" onClick={() => { remove(index); setWinners(values => values.filter(i => i !== index).map(i => i > index ? i - 1 : i)); }}>
-                                                <Trash2 className="w-4 h-4"/>
-                                            </Button>
-                                         )}
-                                    </div>
-                                ))}
-                            </div>
-                            <Button type="button" variant="outline" size="sm" className="mt-4 w-full sm:w-auto" onClick={() => append(emptyLeg(fields.length))}>
-                                <PlusCircle className="mr-2"/> Adicionar perna
-                            </Button>
-                             <FormField control={control} name="earnedFreebetValue" render={({ field }) => (
-                                <FormItem className="pt-4">
-                                    <FormLabel>Ganha Freebet de (R$)? (Opcional)</FormLabel>
-                                    <FormControl><Input type="number" step="0.01" value={field.value || ''} onChange={(e) => field.onChange(e.target.value === '' ? null : Number(e.target.value))} placeholder="Valor da freebet que esta aposta qualifica" /></FormControl>
-                                    <FormMessage />
-                                </FormItem>
-                            )} />
-                        </TabsContent>
+                    {form.formState.errors.subBets?.message && (
+                      <p role="alert" className="mb-3 text-sm text-perda">
+                        {form.formState.errors.subBets.message}
+                      </p>
+                    )}
 
-                        <TabsContent value="pa_surebet" className="space-y-4 mt-4">
-                             <h3 className="text-md font-medium mb-2">Apostas da P.A. Surebet</h3>
-                            <div className="space-y-4">
-                                {fields.map((item, index) => (
-                                    <div key={item.id} className="relative space-y-3 rounded-xl border bg-muted/50 p-3 sm:p-4">
-                                        <p className="text-xs font-semibold uppercase tracking-widest text-primary">Perna {index + 1}</p>
-                                        <FormField control={control} name={`subBets.${index}.bookmaker`} render={({ field }) => (
-                                            <FormItem>
-                                                <FormLabel>Casa de Apostas / Exchange</FormLabel>
-                                                <HousePicker houses={bookmakers} value={field.value} onChange={id => { field.onChange(id); if (field.value !== id) setWinners(values => values.filter(i => i !== index)); }} label={`Casa da perna ${index + 1}`} />
-                                                <FormMessage />
-                                            </FormItem>
-                                        )} />
-                                        <FormField control={control} name={`subBets.${index}.betType`} render={({ field }) => (
-                                            <FormItem>
-                                                <FormLabel>Mercado</FormLabel>
-                                                <FormControl><Input placeholder="Ex: 'Vitória Time A' ou 'Lay Empate (contra)'" {...field} /></FormControl>
-                                                <FormMessage />
-                                            </FormItem>
-                                        )} />
-                                        <FormField control={control} name={`subBets.${index}.ticketId`} render={({ field }) => (
-                                            <FormItem>
-                                                <FormLabel>ID do bilhete <span className="font-normal text-muted-foreground">(opcional)</span></FormLabel>
-                                                <FormControl><Input autoComplete="off" {...field} value={field.value ?? ''} onBlur={() => { field.onBlur(); void checkTicketDuplicate(); }} placeholder="Como aparece no comprovante" /></FormControl>
-                                                <FormMessage />
-                                            </FormItem>
-                                        )} />
-                                        {renderLegPricing(index)}
-                                        <details className="rounded-lg border bg-card p-3">
-                                          <summary className="cursor-pointer text-sm font-medium">Cashback, freebet e P.A.</summary>
-                                          <div className="mt-3">
-                                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
-                                          <FormField control={control} name={`subBets.${index}.cashbackValue`} render={({ field }) => (
-                                            <FormItem>
-                                              <FormLabel>Cashback</FormLabel>
-                                              <FormControl><Input className="h-11" type="number" inputMode="decimal" step="0.01" placeholder="0" {...field} value={field.value ?? ''} /></FormControl>
-                                              <FormMessage />
-                                            </FormItem>
-                                          )} />
-                                          <FormField control={control} name={`subBets.${index}.cashbackMode`} render={({ field }) => (
-                                            <FormItem>
-                                              <FormLabel>Modo</FormLabel>
-                                              <div className="flex gap-2">
-                                                <Button type="button" variant={(field.value ?? 'percent') === 'fixed' ? 'default' : 'outline'} onClick={() => field.onChange('fixed')}>R$</Button>
-                                                <Button type="button" variant={(field.value ?? 'percent') === 'percent' ? 'default' : 'outline'} onClick={() => field.onChange('percent')}>%</Button>
-                                              </div>
-                                              <FormMessage />
-                                            </FormItem>
-                                          )} />
-                                          <div className="space-y-2">
-                                            <FormLabel>Prévia</FormLabel>
-                                            <div className="h-11 flex items-center px-3 rounded-md border text-sm">
-                                              {(() => {
-                                                const sb = (watchedSubBets ?? [])[index];
-                                                const v = sb?.cashbackValue ?? 0;
-                                                const m = sb?.cashbackMode ?? 'percent';
-                                                const stake = sb?.lay ? recordedLayAmounts(sb.odds, sb.lay)?.liabilityBrl ?? 0 : Number(sb?.stake ?? 0);
-                                                const cb = m === 'percent' ? stake * (v/100) : v;
-                                                const net = Math.max(stake - cb, 0);
-                                                return `Cashback: R$ ${cb.toFixed(2)} · Custo líquido: R$ ${net.toFixed(2)}`;
-                                              })()}
-                                            </div>
-                                          </div>
-                                        </div>
-                                        <div className="flex flex-col gap-3 mt-3 sm:mt-4 sm:flex-row sm:flex-wrap sm:gap-4">
-                                          <FormField
-                                            control={control}
-                                            name={`subBets.${index}.isFreebet`}
-                                            render={({ field }) => (
-                                                <FormItem className="flex flex-row items-center space-x-2 space-y-0">
-                                                    <FormControl>
-                                                        <Checkbox checked={!watchedSubBets?.[index]?.lay && field.value} disabled={!!watchedSubBets?.[index]?.lay} onCheckedChange={field.onChange} />
-                                                    </FormControl>
-                                                    <FormLabel className="text-sm font-normal flex items-center gap-1">
-                                                        <Star className="w-4 h-4 text-yellow-500" /> É uma Aposta Grátis (Freebet)?
-                                                    </FormLabel>
-                                                </FormItem>
-                                            )}
-                                          />
-                                          <FormField
-                                            control={control}
-                                            name={`subBets.${index}.hasPa`}
-                                            render={({ field }) => (
-                                                <FormItem className="flex flex-row items-center space-x-2 space-y-0">
-                                                    <FormControl>
-                                                        <Checkbox checked={field.value} onCheckedChange={field.onChange} />
-                                                    </FormControl>
-                                                    <FormLabel className="text-sm font-normal flex items-center gap-1">
-                                                        <Target className="w-4 h-4 text-orange-500" /> Casa tem P.A.?
-                                                    </FormLabel>
-                                                </FormItem>
-                                            )}
-                                          />
-                                        </div>
-                                          </div>
-                                        </details>
-                                         {fields.length > 2 && (
-                                            <Button type="button" variant="destructive" size="icon" className="absolute top-2 right-2" onClick={() => { remove(index); setWinners(values => values.filter(i => i !== index).map(i => i > index ? i - 1 : i)); }}>
-                                                <Trash2 className="w-4 h-4"/>
-                                            </Button>
-                                         )}
-                                    </div>
-                                ))}
-                            </div>
-                            <Button type="button" variant="outline" size="sm" className="mt-4 w-full sm:w-auto" onClick={() => append(emptyLeg(fields.length))}>
-                                <PlusCircle className="mr-2"/> Adicionar perna
-                            </Button>
-                             <FormField control={control} name="earnedFreebetValue" render={({ field }) => (
-                                <FormItem className="pt-4">
-                                    <FormLabel>Ganha Freebet de (R$)? (Opcional)</FormLabel>
-                                    <FormControl><Input type="number" step="0.01" value={field.value || ''} onChange={(e) => field.onChange(e.target.value === '' ? null : Number(e.target.value))} placeholder="Valor da freebet que esta aposta qualifica" /></FormControl>
-                                    <FormMessage />
-                                </FormItem>
-                            )} />
-                        </TabsContent>
-                    </Tabs>
+                    {form.formState.errors.subBets?.root?.message && (
+                      <p role="alert" className="mb-3 text-sm text-perda">
+                        {form.formState.errors.subBets.root.message}
+                      </p>
+                    )}
 
-                    {activeTab !== 'free_spins' && (
-                      <details open={Boolean(betToEdit) || undefined} className="rounded-lg border bg-card p-3">
-                        <summary className="cursor-pointer text-sm font-medium">
-                          {betToEdit ? 'Status, data e notas' : 'Status, data e notas · Pendente, hoje'}
-                        </summary>
-                        <div className="mt-3 space-y-3">
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
-                            <FormField control={control} name="status" render={({ field }) => (
-                                <FormItem>
-                                    <FormLabel>Status</FormLabel>
-                                    <Select onValueChange={value => {
-                                      if (field.value !== value) { setValue('realizedProfit', null); setWinners([]); }
-                                      field.onChange(value);
-                                    }} value={field.value}>
-                                        <FormControl><SelectTrigger className="min-h-11"><SelectValue placeholder="Selecione o status" /></SelectTrigger></FormControl>
-                                        <SelectContent>
-                                            {Object.entries(statusOptions).map(([key, value]) => (
-                                                <SelectItem key={key} value={key as Bet['status']}>{hasLay && key === "won" ? "Alguma perna pagou" : hasLay && key === "lost" ? "Nenhuma perna pagou" : value}</SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                    <FormMessage />
-                                </FormItem>
-                            )} />
-                             <FormField control={control} name="date" render={({ field }) => (
-                                <FormItem className="flex flex-col pt-2">
-                                    <FormLabel>Data da Aposta</FormLabel>
-                                    <Popover>
-                                    <PopoverTrigger asChild>
-                                        <FormControl>
-                                        <Button variant={"outline"} className={cn("w-full justify-start pl-3 text-left font-normal min-h-11", !field.value && "text-muted-foreground")}>
-                                            <CalendarIcon className="mr-2 h-4 w-4" />
-                                            {toValidDate(field.value) ? format(toValidDate(field.value)!, "PPP", { locale: ptBR }) : <span>Escolha uma data</span>}
-                                        </Button>
-                                        </FormControl>
-                                    </PopoverTrigger>
-                                <PopoverContent className="w-auto p-0" align="start">
-                                    <Calendar mode="single" selected={toValidDate(field.value) ?? undefined} onSelect={field.onChange} initialFocus locale={ptBR}/>
-                                </PopoverContent>
-                                </Popover>
-                                <FormMessage />
-                            </FormItem>
-                        )} />
+                    <div className="min-w-0 border-t py-3">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="-ml-2 min-h-10 sm:h-9 sm:min-h-9 gap-2 px-2 text-foreground"
+                        onClick={() => append(emptyLeg(fields.length))}
+                      >
+                        <PlusCircle aria-hidden="true" className="size-4" />
+                        Adicionar perna
+                      </Button>
+                    </div>
+
+                    <details
+                      open={Boolean(form.formState.errors.earnedFreebetValue || betToEdit?.earnedFreebetValue) || undefined}
+                      className="min-w-0 border-t"
+                    >
+                      <summary>Ganha Freebet de (R$)? (Opcional)</summary>
+                      <FormField control={control} name="earnedFreebetValue" render={({ field }) => (
+                        <FormItem className="min-w-0 pb-4">
+                          <FormLabel className="sr-only">Ganha Freebet de (R$)? (Opcional)</FormLabel>
+                          <FormControl>
+                            <Input
+                              className="numero h-10 sm:h-9 bg-background"
+                              type="number"
+                              inputMode="decimal"
+                              step="0.01"
+                              value={field.value || ''}
+                              onChange={(e) => field.onChange(e.target.value === '' ? null : Number(e.target.value))}
+                              placeholder="Valor da freebet que esta aposta qualifica"
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )} />
+                    </details>
+                  </TabsContent>
+                ))}
+              </Tabs>
+
+              {activeTab !== 'free_spins' && (
+                <details
+                  open={Boolean(betToEdit) || Boolean(form.formState.errors.date || form.formState.errors.status || form.formState.errors.realizedProfit) || undefined}
+                  className="min-w-0 border-t"
+                >
+                  <summary>
+                    {betToEdit ? 'Status, data e notas' : (
+                      <>
+                        Status, data e notas
+                        <span className="ml-1 font-normal text-muted-foreground">
+                          · {hasLay && watchedStatus === "won" ? "Alguma perna pagou" : hasLay && watchedStatus === "lost" ? "Nenhuma perna pagou" : statusOptions[watchedStatus]}
+                          {toValidDate(watch('date')) && (
+                            <>
+                              , {format(toValidDate(watch('date'))!, 'dd/MM/yyyy') === format(new Date(), 'dd/MM/yyyy')
+                                ? 'hoje'
+                                : format(toValidDate(watch('date'))!, 'dd/MM/yyyy')}
+                            </>
+                          )}
+                        </span>
+                      </>
+                    )}
+                  </summary>
+
+                  <div className="min-w-0 space-y-5 pb-2 pt-3">
+                    <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                      <FormField control={control} name="status" render={({ field }) => (
+                        <FormItem className="min-w-0">
+                          <FormLabel>Status</FormLabel>
+                          <Select onValueChange={value => {
+                            if (field.value !== value) { setValue('realizedProfit', null); setWinners([]); }
+                            field.onChange(value);
+                          }} value={field.value}>
+                            <FormControl>
+                              <SelectTrigger className="h-10 sm:h-9 bg-background">
+                                <SelectValue placeholder="Selecione o status" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {Object.entries(statusOptions).map(([key, value]) => (
+                                <SelectItem className="min-h-10" key={key} value={key as Bet['status']}>
+                                  {hasLay && key === "won" ? "Alguma perna pagou" : hasLay && key === "lost" ? "Nenhuma perna pagou" : value}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )} />
+
+                      <FormField control={control} name="date" render={({ field }) => (
+                        <FormItem className="min-w-0">
+                          <FormLabel>Data da Aposta</FormLabel>
+                          <Popover>
+                            <PopoverTrigger asChild>
+                              <FormControl>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  className={cn(
+                                    "min-h-10 sm:h-9 sm:min-h-9 w-full min-w-0 justify-start gap-2 whitespace-normal bg-background px-3 text-left font-normal",
+                                    !field.value && "text-muted-foreground"
+                                  )}
+                                >
+                                  <CalendarIcon aria-hidden="true" className="size-4 shrink-0" />
+                                  {toValidDate(field.value) ? format(toValidDate(field.value)!, "PPP", { locale: ptBR }) : <span>Escolha uma data</span>}
+                                </Button>
+                              </FormControl>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-auto max-w-[calc(100vw-2rem)] p-0" align="start">
+                              <Calendar mode="single" selected={toValidDate(field.value) ?? undefined} onSelect={field.onChange} initialFocus locale={ptBR}/>
+                            </PopoverContent>
+                          </Popover>
+                          <FormMessage />
+                        </FormItem>
+                      )} />
                     </div>
 
                     {watchedStatus === 'cashed_out' && (
                       <FormField control={control} name="realizedProfit" render={({ field }) => (
-                        <FormItem>
+                        <FormItem className="min-w-0">
                           <FormLabel>Lucro ou prejuízo do Cash Out (R$)</FormLabel>
-                          <FormControl><Input type="number" step="0.01" inputMode="decimal" value={field.value ?? ""} onChange={e => field.onChange(e.target.value === "" ? null : Number(e.target.value))} /></FormControl>
+                          <FormControl>
+                            <Input
+                              className="numero h-10 sm:h-9 bg-background"
+                              type="number"
+                              step="0.01"
+                              inputMode="decimal"
+                              value={field.value ?? ""}
+                              onChange={e => field.onChange(e.target.value === "" ? null : Number(e.target.value))}
+                            />
+                          </FormControl>
                           <FormMessage />
                         </FormItem>
                       )} />
                     )}
+
                     {watchedStatus === 'won' && watchedType !== 'single' && !!watchedSubBets?.length && (
                       <SettlementWinner prefix="edit" legs={watchedSubBets.map(leg => ({
                         bookmaker: houseLabel(leg.bookmaker), betType: leg.betType,
@@ -1369,74 +1772,187 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                         onChange={setWinners} profit={winnerProfit} preserve={!!canKeepRecordedResult} />
                     )}
 
-                     <FormField control={control} name="notes" render={({ field }) => (
-                        <FormItem>
-                            <FormLabel>Análise / Notas (Opcional)</FormLabel>
-                            <FormControl><Textarea className="min-h-24" {...field} placeholder="Ex: Jogador chave lesionado, time vem de 5 vitórias..." /></FormControl>
-                            <FormMessage />
-                        </FormItem>
+                    <FormField control={control} name="notes" render={({ field }) => (
+                      <FormItem className="min-w-0">
+                        <FormLabel>Análise / Notas (Opcional)</FormLabel>
+                        <FormControl>
+                          <Textarea
+                            className="min-h-28 resize-y bg-background leading-6"
+                            {...field}
+                            placeholder="Ex: Jogador chave lesionado, time vem de 5 vitórias..."
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
                     )} />
-                        </div>
-                      </details>
-                    )}
-                </div>
-              </FormBody>
-             <DialogFooter className="flex-col items-stretch gap-3 border-t p-4 pt-3 md:flex-row md:items-center md:justify-between sm:p-6 sm:pt-4">
-                 {(activeTab === 'surebet' || activeTab === 'pa_surebet') && (
-                    <div className="grid w-full grid-cols-2 gap-2 text-xs sm:flex sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-2 sm:text-sm">
-                        <div>
-                            <span className="text-muted-foreground">Total Apostado:</span>
-                            <p className="font-bold">{incompleteLay ? '—' : surebetCalculations.totalStake.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p>
-                        </div>
-                         <div>
-                            <span className="text-muted-foreground">{shownResult === null ? 'Menor resultado estimado:' : 'Resultado líquido:'}</span>
-                            <p className={cn("font-bold", shownProfit != null && shownProfit >= 0 ? "text-green-500" : "text-destructive")}>
-                                {incompleteLay || shownProfit == null ? '—' : shownProfit.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
-                            </p>
-                        </div>
-                         <div>
-                            <span className="text-muted-foreground">Retorno:</span>
-                            <p className={cn("font-bold", shownRoi != null && shownRoi >= 0 ? "text-green-500" : "text-destructive")}>
-                                {!incompleteLay && shownRoi != null && Number.isFinite(shownRoi) ? `${shownRoi.toFixed(2)}%` : '—'}
-                            </p>
-                        </div>
-                        {hasLay && !legacyLay && shownResult == null && (
-                          <p className="col-span-2 text-muted-foreground">Com Lay, as pernas podem ganhar ou perder juntas. A cobertura dos resultados não foi verificada, então o lucro mínimo não é estimado.</p>
-                        )}
-                        {!incompleteLay && (surebetCalculations.minCashback || 0) > 0 && (
-                          <div className="pl-2 border-l border-muted">
-                            <span className="text-muted-foreground">Cashback Extraível:</span>
-                            <p className="font-bold text-purple-500">
-                              {surebetCalculations.minCashback === surebetCalculations.maxCashback
-                                ? surebetCalculations.minCashback.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-                                : `${surebetCalculations.minCashback.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} ~ ${surebetCalculations.maxCashback.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`
-                              }
-                            </p>
-                          </div>
-                        )}
-                    </div>
-                 )}
-                <div className="grid w-full grid-cols-2 gap-2 sm:ml-auto sm:flex sm:w-auto">
-                    <Button className="w-full sm:w-auto" type="button" variant="ghost" onClick={onCancel} disabled={isSubmitting || isSavingSpins}>Cancelar</Button>
-                    {activeTab === 'free_spins' ? (
-                      <Button className="w-full sm:w-auto" type="submit" disabled={isSavingSpins}>
-                        {isSavingSpins ? "Salvando…" : "Salvar giros"}
-                      </Button>
-                    ) : (
+                  </div>
+                </details>
+              )}
+            </div>
+          </FormBody>
+
+          <DialogFooter
+            className={cn(
+              "z-20 min-w-0 shrink-0 flex-col items-stretch gap-3 rounded-b-xl border-t bg-card px-4 py-2.5",
+              "sm:flex-col sm:items-stretch sm:justify-start sm:space-x-0 sm:px-5 sm:py-2.5",
+              inline
+                ? "sm:sticky sm:bottom-[calc(var(--mobile-nav-height)+env(safe-area-inset-bottom))] lg:bottom-0"
+                : "max-h-[45svh] overflow-y-auto overscroll-contain pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+            )}
+          >
+            {(activeTab === 'surebet' || activeTab === 'pa_surebet') && (
+              <div className="min-w-0 space-y-3">
+                <dl
+                  aria-live="polite"
+                  className="grid min-w-0 grid-cols-2 items-end gap-x-4 gap-y-2 sm:grid-cols-3 sm:gap-x-6"
+                >
+                  <div className="min-w-0">
+                    <dt className="text-xs leading-5 text-muted-foreground sm:text-sm">
+                      Total Apostado:
+                    </dt>
+                    <dd className="numero mt-0.5 text-base font-semibold sm:text-lg">
+                      {incompleteLay ? '—' : surebetCalculations.totalStake.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                    </dd>
+                  </div>
+
+                  <div className="order-first col-span-2 min-w-0 sm:order-none sm:col-span-1">
+                    <dt className="text-xs leading-5 text-muted-foreground sm:text-sm">
+                      {shownResult === null ? 'Menor resultado estimado:' : 'Resultado líquido:'}
+                    </dt>
+                    <dd
+                      className={cn(
+                        "numero mt-0.5 text-xl font-semibold leading-tight sm:text-2xl",
+                        incompleteLay || shownProfit == null
+                          ? "text-muted-foreground"
+                          : shownProfit > 0
+                            ? "text-ganho"
+                            : shownProfit < 0
+                              ? "text-perda"
+                              : "text-foreground"
+                      )}
+                    >
+                      {incompleteLay || shownProfit == null ? '—' : shownProfit.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                    </dd>
+                  </div>
+
+                  <div className="min-w-0 text-right sm:text-left">
+                    <dt className="text-xs leading-5 text-muted-foreground sm:text-sm">
+                      Retorno:
+                    </dt>
+                    <dd
+                      className={cn(
+                        "numero mt-0.5 text-base font-semibold sm:text-lg",
+                        !incompleteLay && shownRoi != null && Number.isFinite(shownRoi)
+                          ? shownRoi > 0 ? "text-ganho" : shownRoi < 0 ? "text-perda" : "text-foreground"
+                          : "text-muted-foreground"
+                      )}
+                    >
+                      {!incompleteLay && shownRoi != null && Number.isFinite(shownRoi) ? `${shownRoi.toFixed(2)}%` : '—'}
+                    </dd>
+                  </div>
+                </dl>
+
+                {hasLay && !legacyLay && shownResult == null && (
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    Com Lay, as pernas podem ganhar ou perder juntas. A cobertura dos resultados não foi verificada, então o lucro mínimo não é estimado.
+                  </p>
+                )}
+
+                {!incompleteLay && (surebetCalculations.minCashback || 0) > 0 && (
+                  <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+                    <span className="text-muted-foreground">Cashback Extraível:</span>
+                    <p className="numero font-medium">
+                      {surebetCalculations.minCashback === surebetCalculations.maxCashback
+                        ? surebetCalculations.minCashback.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+                        : `${surebetCalculations.minCashback.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} ~ ${surebetCalculations.maxCashback.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`
+                      }
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'single' && applyGainDiscount && (
+              <div aria-live="polite" className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <span className="text-sm text-muted-foreground">
+                  Ganho líquido estimado:
+                </span>
+                <span className={cn(
+                  "numero text-2xl font-semibold",
+                  discountedProfitPreview > 0 ? "text-ganho" : "text-foreground"
+                )}>
+                  {discountedProfitPreview.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                </span>
+              </div>
+            )}
+
+            {activeTab === 'free_spins' && (
+              <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <span className="text-sm text-muted-foreground">Valor ganho (R$)</span>
+                <span className={cn(
+                  "numero text-2xl font-semibold",
+                  freeSpinsEarned > 0 ? "text-ganho" : "text-foreground"
+                )}>
+                  {freeSpinsEarned.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                </span>
+              </div>
+            )}
+
+            <div
+              className={cn(
+                "grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] items-center gap-2",
+                "sm:flex sm:flex-wrap sm:justify-end"
+              )}
+            >
+              <Button
+                className="min-h-10 sm:h-9 sm:min-h-9 min-w-0 px-2 text-muted-foreground sm:mr-auto sm:px-3"
+                type="button"
+                variant="ghost"
+                onClick={onCancel}
+                disabled={isSubmitting || isSavingSpins}
+              >
+                Cancelar
+              </Button>
+
+              {activeTab === 'free_spins' ? (
+                <Button
+                  className="min-h-10 sm:h-9 sm:min-h-9 min-w-0 whitespace-normal px-3 sm:px-5"
+                  type="submit"
+                  disabled={isSavingSpins}
+                >
+                  {isSavingSpins ? "Salvando…" : "Salvar giros"}
+                </Button>
+              ) : (
+                <>
+                  {!betToEdit && (
+                    <Button
+                      className="order-first col-span-2 min-h-10 min-w-0 whitespace-normal px-2 text-sm font-medium sm:order-none sm:px-3"
+                      type="submit"
+                      variant="ghost"
+                      disabled={isSubmitting}
+                      onClick={() => { anotherRef.current = true; }}
+                    >
+                      Salvar e registrar outra
+                    </Button>
+                  )}
+
+                  <Button
+                    className="min-h-10 sm:h-9 sm:min-h-9 min-w-0 whitespace-normal px-3 font-semibold sm:px-5"
+                    type="submit"
+                    disabled={isSubmitting}
+                    onClick={() => { anotherRef.current = false; }}
+                  >
+                    {isSubmitting ? (
                       <>
-                        {!betToEdit && (
-                          <Button className="order-first col-span-2 w-full sm:order-none sm:w-auto" type="submit" variant="outline" disabled={isSubmitting}
-                            onClick={() => { anotherRef.current = true; }}>
-                            Salvar e registrar outra
-                          </Button>
-                        )}
-                        <Button className="w-full sm:w-auto" type="submit" disabled={isSubmitting} onClick={() => { anotherRef.current = false; }}>
-                          {isSubmitting ? <Loader2 className="animate-spin" /> : (betToEdit ? "Salvar alterações" : "Salvar registro")}
-                        </Button>
+                        <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+                        <span className="sr-only">Salvando…</span>
                       </>
-                    )}
-                </div>
-            </DialogFooter>
+                    ) : (betToEdit ? "Salvar alterações" : "Salvar registro")}
+                  </Button>
+                </>
+              )}
+            </div>
+          </DialogFooter>
         </form>
       </Form>
     </div>

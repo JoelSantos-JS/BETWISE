@@ -1,0 +1,57 @@
+'use strict';
+// Liga o servidor DE VERDADE numa cópia temporária, com a rede para fora cortada: nenhuma casa recebe pedido.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), net = require('node:net');
+const { spawn, spawnSync } = require('node:child_process');
+
+const raiz = path.resolve(__dirname, '..'), senha = 'a'.repeat(64);
+function copia(t) {
+  const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'odds-'));
+  t.after(async () => { if (t.servidor) { const fim = new Promise(ok => t.servidor.once('exit', ok)); if (t.servidor.exitCode === null && t.servidor.signalCode === null) { t.servidor.kill(); await fim; } } fs.rmSync(pasta, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
+  for (const x of ['casas.json', 'package.json', 'server.js', 'lib', 'public', 'vps']) fs.cpSync(path.join(raiz, x), path.join(pasta, x), { recursive: true });
+  fs.writeFileSync(path.join(pasta, 'sem-rede.js'), "globalThis.fetch = async () => { throw new Error('rede cortada no teste'); };");
+  // Configuração fixa: desligar uma casa de verdade não pode quebrar o teste
+  const cfg = JSON.parse(fs.readFileSync(path.join(pasta, 'casas.json'), 'utf8'));
+  cfg.casas = cfg.casas.filter(c => ['bettou', '99play', 'chute', 'betako'].includes(c.id)).map(c => ({ ...c, coleta: { bettou: 'v2', '99play': 'v2', chute: 'matches' }[c.id] || null }));
+  fs.writeFileSync(path.join(pasta, 'casas.json'), JSON.stringify(cfg));
+  return pasta;
+}
+const portaLivre = () => new Promise(ok => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
+const ambiente = extra => { const e = { ...process.env, HOST: '127.0.0.1', ...extra }; if (!extra.ODDS_API_TOKEN) delete e.ODDS_API_TOKEN; delete e.ODDS_SEM_SENHA; return e; };
+
+test('servidor com senha: só a API responde, e avisa que a coleta está parada', async t => {
+  const pasta = copia(t), porta = await portaLivre(), url = `http://127.0.0.1:${porta}`;
+  const p = spawn(process.execPath, ['--require', './sem-rede.js', 'server.js'], { cwd: pasta, env: ambiente({ PORT: String(porta), ODDS_API_TOKEN: senha }), stdio: 'ignore' });
+  t.servidor = p;
+  const ler = (rota, s = senha) => fetch(url + rota, { headers: s ? { Authorization: `Bearer ${s}` } : {} });
+  for (let i = 0; ; i++) { try { await ler('/api/v1/estado'); break; } catch (e) { if (i > 50) throw e; await new Promise(r => setTimeout(r, 100)); } }
+
+  assert.equal((await ler('/api/v1/estado', '')).status, 401);
+  assert.equal((await ler('/api/v1/estado', 'b'.repeat(64))).status, 401);
+  assert.equal((await ler('/')).status, 404, 'as telas antigas ficam fechadas');
+  const estado = await (await ler('/api/v1/estado')).json();
+  assert.equal(estado.casas.filter(c => c.ativa).length, 3);
+  for (const rota of ['superodds', 'surebets', 'jogos']) assert.equal((await ler(`/api/v1/${rota}`)).status, 200, rota);
+  assert.deepEqual((await (await ler('/api/v1/surebets')).json()).surebets, []);
+});
+
+test('porta ocupada: encerra em vez de ler as casas sem atender', async t => {
+  const pasta = copia(t), dono = net.createServer(); await new Promise(ok => dono.listen(0, '127.0.0.1', ok));
+  t.after(() => dono.close());
+  const p = spawn(process.execPath, ['--require', './sem-rede.js', 'server.js'], { cwd: pasta, env: ambiente({ PORT: String(dono.address().port), ODDS_API_TOKEN: senha }), stdio: 'ignore' });
+  t.servidor = p; assert.equal(await new Promise(ok => p.once('exit', ok)), 1);
+  assert.equal(fs.existsSync(path.join(pasta, 'data')), false);
+});
+
+test('não liga sem senha, nem com senha curta', t => {
+  const pasta = copia(t);
+  for (const s of ['', 'curta']) assert.equal(spawnSync(process.execPath, ['--require', './sem-rede.js', 'server.js'], { cwd: pasta, env: ambiente({ PORT: '0', ODDS_API_TOKEN: s }), timeout: 10000 }).status, 1);
+});
+
+test('conferir-casas não pede nada sem a confirmação, e aponta a casa que falhou', t => {
+  const pasta = copia(t), roda = (extra, ...a) => spawnSync(process.execPath, ['--require', './sem-rede.js', 'vps/conferir-casas.js', ...a], { cwd: pasta, env: ambiente(extra), encoding: 'utf8', timeout: 20000 });
+  assert.equal(roda({}, 'bettou').status, 2);
+  const r = roda({ ODDS_CONFERIR: 'vps' }, 'bettou');
+  assert.equal(r.status, 1); assert.match(r.stdout, /^FALHA +Bettou: 0 jogos/);
+});

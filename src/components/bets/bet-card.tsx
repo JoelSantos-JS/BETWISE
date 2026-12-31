@@ -78,177 +78,311 @@ export function BetCard({ bet, onEdit, onDelete, onResolve }: BetCardProps) {
     : bet.status === "lost" ? "border-l-rose-400" : "border-l-sky-400";
 
   return (
-    <Card role="article" aria-label={bet.event} className={cn("flex h-full flex-col overflow-hidden rounded-xl border-l-[3px]", statusAccent)}>
-      <CardHeader className="p-3 pb-2 sm:p-4 sm:pb-2">
-        <div className="flex items-start justify-between gap-2">
+    <Card
+      role="article"
+      aria-label={bet.event}
+      className="flex h-full min-w-0 flex-col gap-4 rounded-xl border-0 bg-card p-4 shadow-none [overflow-wrap:anywhere] sm:p-5 group-data-[layout=list]/historico:h-auto group-data-[layout=list]/historico:rounded-none group-data-[layout=list]/historico:bg-transparent group-data-[layout=list]/historico:px-0 group-data-[layout=list]/historico:py-4 xl:group-data-[layout=list]/historico:grid xl:group-data-[layout=list]/historico:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_7rem] xl:group-data-[layout=list]/historico:items-center xl:group-data-[layout=list]/historico:gap-x-6 xl:group-data-[layout=list]/historico:gap-y-2"
+    >
+      <CardHeader className="min-w-0 space-y-0 p-0 xl:group-data-[layout=list]/historico:col-start-1 xl:group-data-[layout=list]/historico:row-start-1">
+        <div className="flex min-w-0 items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant="outline" className={cn("gap-1", statusInfo.color)}><statusInfo.icon className="h-3 w-3" />{statusInfo.label}</Badge>
+            <div className="mb-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-2 font-medium">
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "size-1.5 shrink-0 rounded-full",
+                    isPending ? "bg-aviso"
+                      : bet.status === "won" ? "bg-ganho"
+                      : bet.status === "lost" ? "bg-perda"
+                      : bet.status === "cashed_out" ? "bg-chart-4"
+                      : "bg-muted-foreground"
+                  )}
+                />
+                {statusInfo.label}
+              </span>
+              <span className="tabular-nums">
+                {new Date(bet.date).toLocaleDateString("pt-BR")}
+              </span>
               {bet.type === "surebet" && (
-                <Badge className="gap-1.5 border-transparent bg-teal-500 text-white hover:bg-teal-600">
-                  <ShieldCheck className="h-3.5 w-3.5" /> Surebet
-                </Badge>
+                <span>Surebet</span>
               )}
               {bet.type === "pa_surebet" && (
-                <Badge className="gap-1.5 border-transparent bg-orange-500 text-white hover:bg-orange-600">
-                  <Target className="h-3.5 w-3.5" /> P.A. Surebet
-                </Badge>
-              )}
-              <Badge variant="secondary">{bet.sport}</Badge>
-              {bet.bookmaker && bet.type === "single" && (
-                <Badge variant="outline" className="max-w-full gap-1.5 truncate">
-                  <Building className="h-3 w-3 shrink-0" /> <span className="truncate">{bet.bookmaker}</span>
-                </Badge>
+                <span>P.A. Surebet</span>
               )}
               {bet.type === "single" && bet.isBoostedBet && (
-                <Badge className="gap-1.5 border-transparent bg-yellow-500 text-black hover:bg-yellow-600">
-                  <Zap className="h-3 w-3" /> Aumentada
-                </Badge>
-              )}
-              {bet.accountName && <Badge variant="secondary" className="max-w-full truncate">{bet.accountName}</Badge>}
-              {bet.accountCpf && <Badge variant="secondary">{bet.accountCpf}</Badge>}
-              {scenarioInfo && scenarioInfo.icon && (
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger>
-                      <Badge variant="default" className="gap-1.5">
-                        <scenarioInfo.icon className="h-3.5 w-3.5" /> {scenarioInfo.label}
-                      </Badge>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <p>Esta aposta foi resolvida como: {scenarioInfo.label}</p>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
+                <span className="font-medium text-aviso">Aumentada</span>
               )}
             </div>
-            <h3 className="mt-2 line-clamp-2 text-base font-semibold leading-snug tracking-tight sm:text-lg">
+
+            <h3 className="text-base font-semibold leading-snug tracking-[-0.025em]">
               {bet.event}
             </h3>
+
+            {bet.type === "single" ? (
+              <div className="mt-1.5 min-w-0 space-y-1">
+                <p className="text-sm leading-5 text-muted-foreground">
+                  {[bet.betType, bet.odds ? `@${bet.odds.toFixed(2)}` : ""].filter(Boolean).join(" · ")}
+                </p>
+                {bet.bookmaker && (
+                  <p className="text-sm font-medium leading-5">
+                    {bet.bookmaker}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="mt-1.5 min-w-0 space-y-1">
+                {bet.betType && (
+                  <p className="text-sm leading-5 text-muted-foreground">
+                    {bet.betType}
+                  </p>
+                )}
+                <p className="text-sm font-medium leading-5">
+                  {bet.subBets?.map(sub => sub.bookmaker).filter(Boolean).join(" · ")}
+                </p>
+                {bet.subBets && bet.subBets.length > 0 && (
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    {bet.subBets.map(sub => [
+                      sub.betType,
+                      typeof sub.odds === "number"
+                        ? `${sub.lay ? "Lay " : ""}@${sub.odds.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 5 })}`
+                        : "",
+                    ].filter(Boolean).join(" ")).join(" · ")}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {(bet.sport || bet.accountName || bet.accountCpf) && (
+              <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                {[bet.sport, bet.accountName, bet.accountCpf].filter(Boolean).join(" · ")}
+              </p>
+            )}
+
+            {scenarioInfo && scenarioInfo.icon && (
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-sm text-xs font-medium text-foreground underline decoration-muted-foreground/50 decoration-dotted underline-offset-4"
+                    >
+                      {scenarioInfo.label}
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    <p>Esta aposta foi resolvida como: {scenarioInfo.label}</p>
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            )}
           </div>
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0">
-                <MoreVertical className="h-4 w-4" />
-                <span className="sr-only">Mais opcoes</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="-mr-2 -mt-2 size-10 shrink-0 text-muted-foreground hover:text-foreground"
+              >
+                <MoreVertical aria-hidden="true" className="size-4" />
+                <span className="sr-only">Mais opções de {bet.event}</span>
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent
+              align="end"
+              className="w-52 max-w-[calc(100vw-2rem)]"
+            >
               {onResolve && (
                 <>
-                  <DropdownMenuItem onClick={onResolve}>
-                    <CheckCircle2 className="mr-2 h-4 w-4" /> {isPending ? "Finalizar aposta" : "Corrigir resultado"}
+                  <DropdownMenuItem className="min-h-11" onClick={onResolve}>
+                    <CheckCircle2 aria-hidden="true" className="mr-2 size-4" />
+                    {isPending ? "Finalizar aposta" : "Corrigir resultado"}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                 </>
               )}
-              <DropdownMenuItem onClick={onEdit}>
-                <Edit className="mr-2 h-4 w-4" /> Editar
+              <DropdownMenuItem className="min-h-11" onClick={onEdit}>
+                <Edit aria-hidden="true" className="mr-2 size-4" />
+                Editar
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={onDelete} className="text-destructive focus:bg-destructive/10 focus:text-destructive">
-                <Trash2 className="mr-2 h-4 w-4" /> Excluir
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={onDelete}
+                className="min-h-11 text-perda focus:bg-perda/10 focus:text-perda"
+              >
+                <Trash2 aria-hidden="true" className="mr-2 size-4" />
+                Excluir
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
       </CardHeader>
 
-      <CardContent className="flex-1 space-y-3 p-3 pt-1 sm:space-y-4 sm:p-4 sm:pt-2">
-        <p className="line-clamp-1 text-sm text-muted-foreground">
-          {bet.type === "single" ? [bet.betType, bet.odds ? `@${bet.odds.toFixed(2)}` : ""].filter(Boolean).join(" · ")
-            : bet.subBets?.map(sub => sub.bookmaker).filter(Boolean).join(" · ")}
-        </p>
-        <div className="grid grid-cols-3 overflow-hidden rounded-lg border bg-background/45 text-left text-sm">
-          <MetricBox label="Investido" value={formatBRL(stake)} hint={bet.type === "single" && bet.currency && bet.stakeOriginal ? `${currencySymbol(bet.currency)} ${bet.stakeOriginal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : undefined} />
-          <MetricBox label={isPending ? "Retorno estimado" : "Recebido"} value={returned == null ? "—" : formatBRL(returned)} />
-          <MetricBox label={isPending ? "Cenário previsto" : "Realizado"} value={profit == null ? "—" : formatBRL(profit)}
-            valueClassName={isPending ? "text-amber-200" : profit == null ? undefined : profit < 0 ? "text-rose-300" : "text-emerald-300"} />
+      <CardContent className="min-w-0 p-0 xl:group-data-[layout=list]/historico:col-start-2 xl:group-data-[layout=list]/historico:row-start-1">
+        <div className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-3 border-t border-border/70 pt-4 sm:grid-cols-3 xl:group-data-[layout=list]/historico:border-0 xl:group-data-[layout=list]/historico:pt-0">
+          <MetricBox
+            label="Investido"
+            value={formatBRL(stake)}
+            hint={bet.type === "single" && bet.currency && bet.stakeOriginal ? `${currencySymbol(bet.currency)} ${bet.stakeOriginal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : undefined}
+          />
+          <MetricBox
+            label={isPending ? "Retorno estimado" : "Recebido"}
+            value={returned == null ? "—" : formatBRL(returned)}
+            valueClassName="text-muted-foreground font-medium"
+          />
+          <div className="col-span-2 min-w-0 sm:col-span-1 sm:text-right">
+            <MetricBox
+              label={isPending ? "Cenário previsto" : "Realizado"}
+              value={profit == null ? "—" : formatBRL(profit)}
+              valueClassName={cn(
+                "text-lg font-semibold sm:text-base",
+                isPending ? "text-aviso"
+                  : profit == null || profit === 0 ? "text-foreground"
+                  : profit < 0 ? "text-perda"
+                  : "text-ganho"
+              )}
+            />
+          </div>
         </div>
-        {earnedFreebet && bet.status === "won" && <p className="flex items-center gap-1 text-xs text-amber-200"><Gift size={14} /> Freebet: {formatBRL(bet.earnedFreebetValue ?? 0)}</p>}
-            {bet.subBets && bet.subBets.length > 0 && (
-              <Accordion type="single" collapsible className="w-full">
-                <AccordionItem value="sub-bets">
-                  <AccordionTrigger className="py-2 text-sm">
-                    <List className="mr-2 h-4 w-4" /> Ver {bet.subBets.length} Apostas
-                  </AccordionTrigger>
-                  <AccordionContent>
-                    <ul className="mt-2 space-y-2 text-sm">
-                      {bet.subBets.map((sub, index) => (
-                        <li key={sub.id || index} className="rounded-md bg-secondary/50 p-2">
-                          <div className="flex flex-col gap-1 font-semibold sm:flex-row sm:items-center sm:justify-between">
-                            <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                              {sub.isFreebet && <Star className="h-4 w-4 text-yellow-500" />}
-                              <span className="truncate">{sub.bookmaker}</span>
-                              {sub.hasPa === false && (
-                                <Badge variant="outline" className="text-xs text-orange-500 border-orange-500/50">
-                                  Sem P.A.
-                                </Badge>
-                              )}
-                              {sub.hasPa === true && (
-                                <Badge variant="outline" className="text-xs text-green-500 border-green-500/50">
-                                  P.A.
-                                </Badge>
-                              )}
-                            </span>
-                            <Badge variant="outline" className="w-fit">{sub.lay ? 'Lay ' : ''}@{typeof sub.odds === "number" ? sub.odds.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 5 }) : "--"}</Badge>
-                          </div>
-                          <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">{sub.betType}</div>
-                          <div className="mt-1 text-right font-bold text-primary">
-                            {sub.lay ? 'Responsabilidade: ' : ''}{formatBRL(Number(sub.stake || 0))}
-                            {sub.isFreebet && <span className="text-xs font-normal text-muted-foreground"> (Freebet)</span>}
-                            {sub.cashbackValue && sub.cashbackValue > 0 && (
-                              <span className="ml-2 text-xs font-normal text-purple-500">
-                                cashback {sub.cashbackValue}{sub.cashbackMode === "percent" ? "%" : ""}
-                              </span>
-                            )}
-                          </div>
-                          {movements[index] && <p className="mt-1 border-t pt-1 text-xs text-muted-foreground">
-                            Debitado: {formatBRL(movements[index].stake / 100)} · Recebido: {formatBRL(movements[index].payout / 100)} · Efeito: {formatBRL(movements[index].delta / 100)}
-                          </p>}
-                        </li>
-                      ))}
-                    </ul>
-                    {surebetRecalculated && (surebetRecalculated.minCashback || 0) > 0 && (
-                      <div className="mt-4 rounded-md border border-purple-500/20 bg-purple-500/10 p-2 text-sm">
-                        <p className="text-muted-foreground">Cashback Extraivel:</p>
-                        <p className="font-bold text-purple-500">
-                          {surebetRecalculated.minCashback === surebetRecalculated.maxCashback
-                            ? formatBRL(surebetRecalculated.minCashback)
-                            : `${formatBRL(surebetRecalculated.minCashback)} ~ ${formatBRL(surebetRecalculated.maxCashback)}`}
-                        </p>
-                      </div>
-                    )}
-                  </AccordionContent>
-                </AccordionItem>
-              </Accordion>
-            )}
-
-        {autoCheck && (
-          <p className="flex items-start gap-1.5 text-xs text-muted-foreground"><Radar className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />{autoCheck}</p>
-        )}
-        {bet.notes && (
-          <p className="whitespace-pre-wrap rounded-md bg-secondary/50 p-3 text-sm text-muted-foreground">{bet.notes}</p>
-        )}
       </CardContent>
 
-      <CardFooter className="mt-auto flex flex-col items-stretch gap-2 bg-secondary/30 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
-        <div className="flex items-center gap-2 text-sm">
-          <Calendar className="h-4 w-4 text-muted-foreground" />
-          <span>{new Date(bet.date).toLocaleDateString("pt-BR")}</span>
+      {((earnedFreebet && bet.status === "won") || (bet.subBets && bet.subBets.length > 0) || autoCheck || bet.notes) && (
+        <div className="min-w-0 space-y-2 xl:group-data-[layout=list]/historico:col-span-3 xl:group-data-[layout=list]/historico:row-start-2">
+          {earnedFreebet && bet.status === "won" && (
+            <p className="flex items-center gap-1.5 text-xs text-aviso">
+              <Gift aria-hidden="true" size={14} />
+              Freebet: {formatBRL(bet.earnedFreebetValue ?? 0)}
+            </p>
+          )}
+
+          {bet.subBets && bet.subBets.length > 0 && (
+            <Accordion type="single" collapsible className="w-full min-w-0">
+              <AccordionItem value="sub-bets" className="border-0">
+                <AccordionTrigger className="min-h-10 gap-2 py-2 text-left text-sm font-medium text-muted-foreground hover:text-foreground hover:no-underline">
+                  Ver {bet.subBets.length} apostas
+                </AccordionTrigger>
+                <AccordionContent className="pb-1">
+                  <ul className="min-w-0 divide-y divide-border/70 border-t text-sm">
+                    {bet.subBets.map((sub, index) => (
+                      <li key={sub.id || index} className="min-w-0 space-y-2 py-3">
+                        <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1 basis-32">
+                            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                              <span className="font-medium">
+                                {sub.bookmaker}
+                              </span>
+                              {sub.isFreebet && (
+                                <Star aria-hidden="true" className="size-3.5 text-aviso" />
+                              )}
+                              {sub.hasPa === false && (
+                                <span className="text-xs text-aviso">
+                                  Sem P.A.
+                                </span>
+                              )}
+                              {sub.hasPa === true && (
+                                <span className="text-xs text-muted-foreground">
+                                  P.A.
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                              {sub.betType}
+                            </p>
+                            {(sub.accountName || sub.accountCpf) && (
+                              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                                {[sub.accountName, sub.accountCpf].filter(Boolean).join(" · ")}
+                              </p>
+                            )}
+                          </div>
+                          <span className="numero text-sm font-medium">
+                            {sub.lay ? 'Lay ' : ''}@{typeof sub.odds === "number" ? sub.odds.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 5 }) : "--"}
+                          </span>
+                        </div>
+
+                        <p className="numero text-sm font-semibold">
+                          {sub.lay ? 'Responsabilidade: ' : ''}{formatBRL(Number(sub.stake || 0))}
+                          {sub.isFreebet && (
+                            <span className="text-xs font-normal text-muted-foreground">
+                              {" "}(Freebet)
+                            </span>
+                          )}
+                          {sub.cashbackValue && sub.cashbackValue > 0 && (
+                            <span className="ml-2 text-xs font-normal text-chart-4">
+                              cashback {sub.cashbackValue}{sub.cashbackMode === "percent" ? "%" : ""}
+                            </span>
+                          )}
+                        </p>
+
+                        {movements[index] && (
+                          <p className="text-xs leading-5 tabular-nums text-muted-foreground">
+                            Debitado: {formatBRL(movements[index].stake / 100)} · Recebido: {formatBRL(movements[index].payout / 100)} · Efeito: {formatBRL(movements[index].delta / 100)}
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+
+                  {surebetRecalculated && (surebetRecalculated.minCashback || 0) > 0 && (
+                    <div className="min-w-0 border-t pt-3 text-sm">
+                      <p className="text-muted-foreground">Cashback extraível:</p>
+                      <p className="numero mt-1 font-semibold text-chart-4">
+                        {surebetRecalculated.minCashback === surebetRecalculated.maxCashback
+                          ? formatBRL(surebetRecalculated.minCashback)
+                          : `${formatBRL(surebetRecalculated.minCashback)} ~ ${formatBRL(surebetRecalculated.maxCashback)}`}
+                      </p>
+                    </div>
+                  )}
+                </AccordionContent>
+              </AccordionItem>
+            </Accordion>
+          )}
+
+          {autoCheck && (
+            <p className="flex min-w-0 items-start gap-1.5 text-xs leading-5 text-muted-foreground">
+              <Radar aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+              <span className="min-w-0">{autoCheck}</span>
+            </p>
+          )}
+
+          {bet.notes && (
+            <p className="whitespace-pre-wrap text-xs leading-5 text-muted-foreground">
+              <span className="sr-only">Observação: </span>
+              {bet.notes}
+            </p>
+          )}
         </div>
-        {isPending && onResolve && <Button size="sm" variant="outline" onClick={onResolve}>Finalizar</Button>}
-      </CardFooter>
+      )}
+
+      {isPending && onResolve && (
+        <CardFooter className="mt-auto flex min-w-0 justify-end p-0 xl:group-data-[layout=list]/historico:col-start-3 xl:group-data-[layout=list]/historico:row-start-1 xl:group-data-[layout=list]/historico:mt-0">
+          <Button
+            type="button"
+            variant="secondary"
+            className="min-h-10 px-4"
+            onClick={onResolve}
+          >
+            Finalizar
+          </Button>
+        </CardFooter>
+      )}
     </Card>
   );
 }
 
 function MetricBox({ label, value, valueClassName, hint }: { label: string; value: string; valueClassName?: string; hint?: string }) {
   return (
-    <div className="min-w-0 border-r p-2 last:border-r-0">
-      <p className="text-[10px] font-semibold text-muted-foreground">{label}</p>
-      <p className={cn("mt-0.5 break-words text-xs font-semibold tabular-nums sm:text-sm", valueClassName)}>{value}</p>
-      {hint && <p className="text-[10px] tabular-nums text-muted-foreground">{hint}</p>}
+    <div className="min-w-0">
+      <p className="text-xs leading-5 text-muted-foreground">{label}</p>
+      <p className={cn("numero mt-1 text-sm font-semibold leading-5", valueClassName)}>
+        {value}
+      </p>
+      {hint && (
+        <p className="numero mt-1 text-xs leading-4 text-muted-foreground">
+          {hint}
+        </p>
+      )}
     </div>
   );
 }

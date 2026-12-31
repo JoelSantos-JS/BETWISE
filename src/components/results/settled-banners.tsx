@@ -63,7 +63,11 @@ export function SettledBanners() {
   const shown = cards.slice(-MAX_CARDS).reverse();
   if (!shown.length) return null;
   return (
-    <div aria-live="polite" className="pointer-events-none fixed inset-x-0 top-3 z-[60] mx-auto flex w-full max-w-md flex-col gap-2 px-3">
+    <div
+      aria-live="polite"
+      aria-relevant="additions"
+      className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+0.75rem)] z-[60] mx-auto flex w-full max-w-[420px] flex-col gap-2 px-3 sm:inset-x-auto sm:right-5 sm:top-5 sm:mx-0 sm:px-0"
+    >
       {shown.map(card => <Banner key={noticeKey(card)} card={card} onShow={show} onClose={close} />)}
     </div>
   );
@@ -99,24 +103,28 @@ function Banner({ card, onShow, onClose }: { card: SettledCard; onShow: (card: S
       : { box: 'border-border', icon: 'bg-muted text-muted-foreground', amount: 'text-muted-foreground' };
   const detail = [card.market, card.event].filter(Boolean).join(' · ');
   return (
-    <div role="status" className={cn('pointer-events-auto flex items-start gap-3 rounded-xl border bg-card/95 p-3 text-card-foreground shadow-lg backdrop-blur animate-in fade-in slide-in-from-top-2', tone.box)}>
-      <span className={cn('mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full', tone.icon)}>
-        <Icon className="h-5 w-5" aria-hidden />
+    <div
+      role="status"
+      aria-atomic="true"
+      className={cn('pointer-events-auto flex min-w-0 items-start gap-3 rounded-xl border bg-popover py-3 pl-4 pr-2 text-popover-foreground shadow-lg', tone.box, 'border-border')}
+    >
+      <span className={cn('mt-0.5 flex size-5 shrink-0 items-center justify-center', tone.icon, 'bg-transparent', card.tone === 'green' ? 'text-ganho' : card.tone === 'red' ? 'text-perda' : 'text-muted-foreground')}>
+        <Icon className="size-[18px]" aria-hidden />
       </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold">
-          {card.headline}
-          {card.amount && <span className={cn('ml-1.5 tabular-nums', tone.amount)}>{card.amount}</span>}
+      <div className="min-w-0 flex-1 space-y-1">
+        <p className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-sm font-semibold leading-5">
+          <span className="min-w-0">{card.headline}</span>
+          {card.amount && <span className={cn('numero text-base font-semibold', tone.amount, card.tone === 'green' ? 'text-ganho' : card.tone === 'red' ? 'text-perda' : 'text-muted-foreground')}>{card.amount}</span>}
         </p>
-        {detail && <p className="truncate text-sm text-muted-foreground" title={detail}>{detail}</p>}
-        <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-          <Bot className="h-3.5 w-3.5" aria-hidden />
-          conferido pelo robô{card.score ? ` · ${card.score}` : ''}
+        {detail && <p className="line-clamp-2 text-[13px] leading-5 text-muted-foreground [overflow-wrap:anywhere]" title={detail}>{detail}</p>}
+        <p className="flex min-w-0 items-center gap-1.5 text-xs leading-5 text-muted-foreground">
+          <Bot className="size-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0 tabular-nums [overflow-wrap:anywhere]">conferido pelo robô{card.score ? ` · ${card.score}` : ''}</span>
         </p>
       </div>
       <button type="button" onClick={() => onClose(key)} aria-label="Fechar aviso"
-        className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <X className="h-4 w-4" />
+        className="acao-discreta -mt-2 size-10 shrink-0 p-0">
+        <X aria-hidden="true" className="size-4" />
       </button>
     </div>
   );

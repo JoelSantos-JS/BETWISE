@@ -1,6 +1,7 @@
 "use client";
 
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import Link from "next/link";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -13,7 +14,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/context/auth-context";
 import { useRouter } from "next/navigation";
-import { LogOut, Shield } from "lucide-react";
+import { ChevronUp, LogOut, Settings2, Shield } from "lucide-react";
 
 
 export function UserNav() {
@@ -33,10 +34,10 @@ export function UserNav() {
 
   if (!user) {
     return (
-        <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => router.push('/login')}>Login</Button>
-            <Button size="sm" onClick={() => router.push('/signup')}>Cadastrar</Button>
-        </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-1">
+        <Button variant="ghost" size="sm" className="min-h-10" onClick={() => router.push('/login')}>Entrar</Button>
+        <Button variant="secondary" size="sm" className="min-h-10" onClick={() => router.push('/signup')}>Cadastrar</Button>
+      </div>
     );
   }
 
@@ -45,37 +46,62 @@ export function UserNav() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="relative h-8 w-8 rounded-full">
-          <Avatar className="h-8 w-8">
-            <AvatarImage src="https://placehold.co/40x40" alt="User avatar" data-ai-hint="user avatar" />
-            <AvatarFallback>{user.email?.charAt(0).toUpperCase()}</AvatarFallback>
+        <Button
+          variant="ghost"
+          aria-label="Abrir menu da conta"
+          className="h-11 min-w-11 gap-2 rounded-lg px-1.5 hover:bg-muted lg:h-auto lg:w-full lg:justify-start lg:py-2"
+        >
+          <Avatar className="size-8 shrink-0">
+            <AvatarFallback className="bg-secondary text-sm font-semibold text-foreground">
+              {user.email?.charAt(0).toUpperCase() || "B"}
+            </AvatarFallback>
           </Avatar>
+
+          <span className="hidden min-w-0 flex-1 text-left lg:block">
+            <span className="block truncate text-sm font-medium">Minha conta</span>
+            <span className="block truncate text-xs font-normal text-muted-foreground">
+              {user.email}
+            </span>
+          </span>
+
+          <ChevronUp aria-hidden="true" className="hidden size-4 shrink-0 text-muted-foreground lg:block" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-56" align="end" forceMount>
+
+      <DropdownMenuContent className="w-64 max-w-[calc(100vw-2rem)] rounded-xl p-2" align="end" forceMount>
         <DropdownMenuLabel className="font-normal">
-          <div className="flex flex-col space-y-1">
-            <p className="text-sm font-medium leading-none">BetWise User</p>
-            <p className="text-xs leading-none text-muted-foreground">
+          <div className="flex min-w-0 flex-col gap-1 py-1">
+            <p className="text-sm font-medium">Minha conta</p>
+            <p className="break-all text-xs leading-5 text-muted-foreground">
               {user.email}
             </p>
-             {isGodMode && (
-              <p className="text-xs leading-none text-primary font-bold flex items-center gap-1 pt-1">
-                <Shield className="w-3 h-3"/> GOD MODE
+            {isGodMode && (
+              <p className="flex items-center gap-1.5 pt-1 text-xs font-semibold text-primary">
+                <Shield aria-hidden="true" className="size-3.5" /> GOD MODE
               </p>
             )}
           </div>
         </DropdownMenuLabel>
+
         <DropdownMenuSeparator />
+
         <DropdownMenuGroup>
-          <DropdownMenuItem>Profile</DropdownMenuItem>
-          <DropdownMenuItem>Billing</DropdownMenuItem>
-          <DropdownMenuItem>Settings</DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link href="/dashboard/configuracoes" className="min-h-11 gap-2">
+              <Settings2 aria-hidden="true" className="size-4" />
+              Configurações
+            </Link>
+          </DropdownMenuItem>
         </DropdownMenuGroup>
+
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={handleLogout}>
-          <LogOut className="mr-2 h-4 w-4" />
-          <span>Log out</span>
+
+        <DropdownMenuItem
+          onClick={handleLogout}
+          className="min-h-11 gap-2 text-perda focus:bg-perda/10 focus:text-perda"
+        >
+          <LogOut aria-hidden="true" className="size-4" />
+          <span>Sair da conta</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

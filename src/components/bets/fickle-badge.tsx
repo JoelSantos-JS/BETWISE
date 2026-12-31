@@ -14,11 +14,15 @@ export function FickleBadge({ mark }: { mark: FickleMark }) {
   const [missing, setMissing] = useState(imageMissing);
   const text = fickleText(mark);
   return (
-    <span title={text} aria-label={text} role="img"
-      className="ml-1 inline-flex h-5 shrink-0 items-center gap-0.5 rounded-full border border-amber-300/50 bg-amber-300/10 px-1 align-middle text-[10px] font-bold uppercase leading-none tracking-wide text-amber-200">
+    <span
+      title={text}
+      aria-label={text}
+      role="img"
+      className="ml-1.5 inline-flex min-h-5 shrink-0 items-center gap-1 whitespace-nowrap align-middle text-xs font-medium leading-5 tabular-nums text-aviso"
+    >
       {missing
-        ? <span aria-hidden="true" className="text-xs">😾</span>
-        : <img src={FICKLE_IMAGE} alt="" aria-hidden="true" className="size-4 rounded-full object-cover" onError={() => { imageMissing = true; setMissing(true); }} />}
+        ? <span aria-hidden="true" className="text-sm leading-none">😾</span>
+        : <img src={FICKLE_IMAGE} alt="" aria-hidden="true" className="size-4 shrink-0 rounded-full object-cover" onError={() => { imageMissing = true; setMissing(true); }} />}
       <span aria-hidden="true">{mark.greens}/{mark.picks}</span>
     </span>
   );

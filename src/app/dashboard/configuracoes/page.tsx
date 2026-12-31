@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { KeyRound, Loader2, Save, Sparkles, Trash2 } from "lucide-react";
+import { Loader2, Trash2 } from "lucide-react";
 
+import { Cabecalho, Carregando } from "@/components/base";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -110,121 +110,133 @@ export default function ConfiguracoesPage() {
 
   if (authLoading || !user) {
     return (
-      <div className="flex h-full w-full items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
+      <Carregando rotulo="Carregando configurações…" linhas={3} className="w-full max-w-5xl" />
     );
   }
 
   return (
-    <div className="space-y-4 sm:space-y-5">
-      <div className="space-y-2">
-        <h2 className="text-2xl font-bold tracking-tight md:text-3xl">Configurações</h2>
-        <p className="text-sm text-muted-foreground md:text-base">
-          Conferência automática dos resultados e a chave do Google Gemini usada na leitura de prints.
-        </p>
+    <div className="pagina w-full max-w-[1160px]">
+      <Cabecalho
+        titulo="Configurações"
+        descricao="Conferência automática dos resultados e a chave do Google Gemini usada na leitura de prints."
+      />
+
+      <div className="min-w-0 [&>div]:rounded-xl [&>div]:border-0 [&>div]:shadow-none [&_button]:min-h-10 [&_button]:whitespace-normal">
+        <PushCard uid={user.uid} />
       </div>
 
-      <PushCard uid={user.uid} />
       <ResultsSettingsCard uid={user.uid} />
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <KeyRound className="h-5 w-5 text-primary" />
-            Chave da API do Gemini
-          </CardTitle>
-          <CardDescription>
-            Opcional. Sem chave, o print é lido de graça no seu próprio aparelho. Com a chave, quem lê é o Gemini, que entende melhor prints difíceis.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="gemini-api-key">Chave de API (Google AI Studio)</Label>
-            <Input
-              id="gemini-api-key"
-              type="password"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder={hasSavedKey ? "•••••••••••••• (chave já configurada)" : "Cole sua chave AIza..."}
-              autoComplete="off"
-            />
-            <p className="text-xs text-muted-foreground">
-              Crie em{" "}
-              <a
-                href="https://aistudio.google.com/apikey"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-primary underline"
-              >
-                aistudio.google.com/apikey
-              </a>
-              . Gere uma chave restrita ao &quot;Gemini API&quot; (não use chave irrestrita).
-            </p>
-          </div>
+      {loading ? (
+        <Carregando rotulo="Carregando configurações do Gemini…" linhas={2} className="border-t pt-8" />
+      ) : (
+        <div className="min-w-0 divide-y border-t">
+          <section
+            aria-labelledby="gemini-key-title"
+            className="grid min-w-0 items-start gap-5 py-8 sm:py-10 xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.65fr)] xl:gap-14"
+          >
+            <div className="min-w-0 space-y-2">
+              <h2 id="gemini-key-title" className="text-lg font-semibold tracking-[-0.025em]">
+                Chave da API do Gemini
+              </h2>
+              <p className="max-w-prose text-sm leading-6 text-muted-foreground">
+                Opcional. Sem chave, o print é lido de graça no seu próprio aparelho. Com a chave, quem lê é o Gemini, que entende melhor prints difíceis.
+              </p>
+            </div>
+            <div className="min-w-0 space-y-5">
+              <div className="min-w-0 space-y-2">
+                <Label htmlFor="gemini-api-key" className="block text-sm leading-5">
+                  Chave de API (Google AI Studio)
+                </Label>
+                <Input
+                  id="gemini-api-key"
+                  type="password"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder={hasSavedKey ? "•••••••••••••• (chave já configurada)" : "Cole sua chave AIza..."}
+                  autoComplete="off"
+                  aria-describedby="gemini-key-help"
+                  className="h-12 min-w-0 bg-card px-3.5 text-base shadow-none sm:h-11 sm:text-sm"
+                />
+                <p id="gemini-key-help" className="text-sm leading-6 text-muted-foreground">
+                  Crie em{" "}
+                  <a
+                    href="https://aistudio.google.com/apikey"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-4 [overflow-wrap:anywhere] hover:text-primary"
+                  >
+                    aistudio.google.com/apikey
+                  </a>
+                  . Gere uma chave restrita ao &quot;Gemini API&quot; (não use chave irrestrita).
+                </p>
+              </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" onClick={handleSave} disabled={saving || !apiKey.trim()}>
-              {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-              Salvar chave
-            </Button>
-            {hasSavedKey && (
-              <Button type="button" variant="outline" onClick={handleClear} disabled={saving}>
-                <Trash2 className="mr-2 h-4 w-4" />
-                Remover
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2">
+                <Button type="button" variant="secondary" onClick={handleSave} disabled={saving || !apiKey.trim()} className="min-h-11 gap-2 px-5 shadow-none">
+                  {saving && <Loader2 aria-hidden="true" className="size-4 animate-spin" />}
+                  Salvar chave
+                </Button>
+                {hasSavedKey && (
+                  <Button type="button" variant="ghost" onClick={handleClear} disabled={saving} className="min-h-11 gap-2 px-3 text-perda hover:bg-perda/10 hover:text-perda">
+                    <Trash2 aria-hidden="true" className="size-4" />
+                    Remover
+                  </Button>
+                )}
+              </div>
+
+              <details className="min-w-0">
+                <summary className="min-h-10 w-fit max-w-full cursor-pointer rounded-sm py-2.5 text-sm font-medium text-muted-foreground hover:text-foreground">
+                  Como funciona
+                </summary>
+                <ul className="mt-2 list-disc space-y-2.5 pl-5 text-sm leading-6 text-muted-foreground marker:text-muted-foreground">
+                  <li>Na aba &quot;Adicionar Nova Aposta&quot;, envie um print do comprovante.</li>
+                  <li>Sem chave: a leitura é feita no seu aparelho e a imagem não é enviada. O que não der para confirmar fica em branco para você preencher.</li>
+                  <li>Com chave: a imagem vai para o Gemini, do Google. Se ele falhar ou a cota acabar, a leitura do aparelho assume.</li>
+                  <li>A chave fica armazenada apenas na sua conta (Firestore) e só atende você.</li>
+                </ul>
+              </details>
+            </div>
+          </section>
+
+          <section
+            aria-labelledby="gemini-model-title"
+            className="grid min-w-0 items-start gap-5 py-8 sm:py-10 xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.65fr)] xl:gap-14"
+          >
+            <div className="min-w-0 space-y-2">
+              <h2 id="gemini-model-title" className="text-lg font-semibold tracking-[-0.025em]">
+                Modelo de IA
+              </h2>
+              <p className="max-w-prose text-sm leading-6 text-muted-foreground">
+                Se estourar a cota gratuita do Gemini 2.5 Flash, troque para o Flash-Lite (cota muito maior).
+              </p>
+            </div>
+            <div className="min-w-0 space-y-5">
+              <div className="min-w-0 space-y-2">
+                <Label htmlFor="gemini-model" className="block text-sm leading-5">Modelo usado na extração</Label>
+                <Select value={model} onValueChange={(v) => setModel(v)}>
+                  <SelectTrigger id="gemini-model" aria-describedby="gemini-model-help" className="h-auto min-h-12 w-full min-w-0 gap-2 bg-card px-3.5 py-3 text-left text-base shadow-none sm:min-h-11 sm:text-sm [&>span]:line-clamp-none [&>span]:min-w-0 [&>span]:whitespace-normal [&>span]:break-words">
+                    <SelectValue placeholder="Selecione o modelo" />
+                  </SelectTrigger>
+                  <SelectContent className="max-w-[calc(100vw-2rem)]">
+                    {MODEL_OPTIONS.map((m) => (
+                      <SelectItem key={m.value} value={m.value} className="min-h-11 whitespace-normal py-2.5">
+                        {m.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p id="gemini-model-help" className="text-sm leading-6 text-muted-foreground">
+                  {MODEL_OPTIONS.find((m) => m.value === model)?.description}
+                </p>
+              </div>
+              <Button type="button" variant="secondary" onClick={handleSaveModel} disabled={saving} className="min-h-11 px-5 shadow-none">
+                Salvar modelo
               </Button>
-            )}
-          </div>
-
-          <div className="rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground">
-            <p className="flex items-center gap-2 font-semibold text-foreground">
-              <Sparkles className="h-3.5 w-3.5 text-primary" /> Como funciona
-            </p>
-            <ul className="mt-2 list-inside list-disc space-y-1">
-              <li>Na aba &quot;Adicionar Nova Aposta&quot;, envie um print do comprovante.</li>
-              <li>Sem chave: a leitura é feita no seu aparelho e a imagem não é enviada. O que não der para confirmar fica em branco para você preencher.</li>
-              <li>Com chave: a imagem vai para o Gemini, do Google. Se ele falhar ou a cota acabar, a leitura do aparelho assume.</li>
-              <li>A chave fica armazenada apenas na sua conta (Firestore) e só atende você.</li>
-            </ul>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-primary" />
-            Modelo de IA
-          </CardTitle>
-          <CardDescription>
-            Se estourar a cota gratuita do Gemini 2.5 Flash, troque para o Flash-Lite (cota muito maior).
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="gemini-model">Modelo usado na extração</Label>
-            <Select value={model} onValueChange={(v) => setModel(v)}>
-              <SelectTrigger id="gemini-model" className="min-h-11">
-                <SelectValue placeholder="Selecione o modelo" />
-              </SelectTrigger>
-              <SelectContent>
-                {MODEL_OPTIONS.map((m) => (
-                  <SelectItem key={m.value} value={m.value}>
-                    {m.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground">
-              {MODEL_OPTIONS.find((m) => m.value === model)?.description}
-            </p>
-          </div>
-          <Button type="button" variant="outline" onClick={handleSaveModel} disabled={saving}>
-            <Save className="mr-2 h-4 w-4" />
-            Salvar modelo
-          </Button>
-        </CardContent>
-      </Card>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

@@ -9,22 +9,52 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <>
       <AutoSettleRunner />
-      <SettledBanners />
-      <a href="#dashboard-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground">
+      <a
+        href="#dashboard-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
+      >
         Pular para o conteúdo
       </a>
-      <header className="border-b bg-background lg:sticky lg:top-0 lg:z-20 lg:bg-background/95 lg:backdrop-blur">
-        <div className="mx-auto flex w-full max-w-[1500px] flex-wrap items-center justify-between gap-x-5 gap-y-2 px-4 py-3 sm:px-7 lg:flex-nowrap">
-          <Link href="/dashboard" aria-label="BetWise: visão geral" className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <Brand />
-          </Link>
-          <MainNav aria-label="Navegação principal" className="order-last w-full border-t pt-2 lg:order-none lg:w-auto lg:border-0 lg:pt-0" />
-          <UserNav />
+
+      <div className="min-h-dvh min-w-0 lg:grid lg:grid-cols-[var(--nav-width)_minmax(0,1fr)]">
+        <header className="min-w-0 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col lg:border-r lg:border-sidebar-border lg:bg-sidebar">
+          <div className="flex min-h-14 items-center justify-between gap-3 px-4 pt-[env(safe-area-inset-top)] sm:px-6 lg:min-h-20 lg:px-6">
+            <Link
+              href="/dashboard"
+              aria-label="BetWise: visão geral"
+              className="inline-flex min-h-10 shrink-0 items-center rounded-lg"
+            >
+              <Brand />
+            </Link>
+
+            <div className="min-w-0 lg:hidden">
+              <UserNav />
+            </div>
+          </div>
+
+          <MainNav
+            aria-label="Navegação principal"
+            className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
+          />
+
+          <div className="hidden min-w-0 border-t border-sidebar-border p-4 lg:block">
+            <UserNav />
+          </div>
+        </header>
+
+        <div className="min-w-0">
+          <div className="mx-auto w-full min-w-0 max-w-[1500px] px-4 pb-[calc(var(--mobile-nav-height)+env(safe-area-inset-bottom)+2rem)] pt-4 sm:px-7 sm:pt-6 lg:px-8 lg:pb-14 lg:pt-8 xl:px-10 2xl:px-12">
+            <SettledBanners />
+            <main
+              id="dashboard-content"
+              tabIndex={-1}
+              className="w-full min-w-0 focus:outline-none"
+            >
+              {children}
+            </main>
+          </div>
         </div>
-      </header>
-      <main id="dashboard-content" tabIndex={-1} className="mx-auto w-full max-w-[1500px] min-w-0 px-4 py-5 focus:outline-none sm:px-7 sm:py-8">
-        {children}
-      </main>
+      </div>
     </>
   );
 }

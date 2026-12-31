@@ -21,7 +21,7 @@ function Badge({ src, name, className, photo = false }: { src: string | null | u
   const [failed, setFailed] = useState<string | null>(null);
   const ok = src && failed !== src;
   return (
-    <span className={cn('flex items-center justify-center overflow-hidden rounded-full border bg-muted font-bold text-muted-foreground', className)}>
+    <span className={cn('flex items-center justify-center overflow-hidden rounded-full bg-muted font-semibold text-muted-foreground', className)}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {ok ? <img src={src} alt="" loading="lazy" onError={() => setFailed(src)} className={photo ? 'h-full w-full object-cover object-top' : 'h-[72%] w-[72%] object-contain'} />
         : short(name)}
@@ -54,44 +54,55 @@ function Tile({ entry }: { entry: LiveEntry }) {
     : f?.status === 'postponed' ? 'Adiado' : entry.kickoff ? 'Aguardando' : 'Procurando o jogo';
   const market = bet.type === 'single' ? bet.betType : (bet.subBets ?? []).map(l => l.betType).filter(Boolean).join(' / ');
   return (
-    <li className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-3">
-      <div className="flex items-center gap-3">
+    <li className="superficie flex min-w-0 flex-col gap-3 p-4 sm:p-5">
+      <div className="flex min-w-0 items-center gap-3">
         {player ? (
-          <div className="relative h-12 w-12 shrink-0">
-            <Badge src={player.photo} name={player.name} photo className={cn('h-12 w-12 border-2 text-xs', live ? 'border-primary' : 'border-border')} />
-            {playerLogo && <Badge src={playerLogo} name="" className="absolute -bottom-1 -right-1 h-6 w-6 bg-card text-[8px]" />}
+          <div className="relative size-11 shrink-0">
+            <Badge src={player.photo} name={player.name} photo className="size-11 text-xs" />
+            {playerLogo && <Badge src={playerLogo} name="" className="absolute -bottom-1 -right-1 size-5 bg-card text-[8px] ring-2 ring-card" />}
           </div>
         ) : (
-          <div className="relative h-12 w-14 shrink-0" aria-hidden="true">
-            <Badge src={logo1} name={teams[0]} className={cn('absolute left-0 top-0 h-9 w-9 border-2 text-[10px]', live ? 'border-primary' : 'border-border')} />
-            <Badge src={logo2} name={teams[1] || teams[0]} className="absolute bottom-0 right-0 h-9 w-9 border-2 border-card text-[10px]" />
+          <div className="relative h-11 w-12 shrink-0" aria-hidden="true">
+            <Badge src={logo1} name={teams[0]} className="absolute left-0 top-0 size-8 text-[10px]" />
+            <Badge src={logo2} name={teams[1] || teams[0]} className="absolute bottom-0 right-0 size-8 text-[10px] ring-2 ring-card" />
           </div>
         )}
+
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold">{teams[0]}{teams[1] ? ` x ${teams[1]}` : ''}</p>
-          <p className="truncate text-xs text-muted-foreground">{market}</p>
+          <p className="break-words text-sm font-semibold leading-5">
+            {teams[0]}{teams[1] ? ` x ${teams[1]}` : ''}
+          </p>
+          <p className="mt-0.5 break-words text-xs leading-5 text-muted-foreground">{market}</p>
         </div>
-        <div className="text-right">
-          {a !== null ? <p className="text-lg font-bold tabular-nums">{a} x {b}</p>
-            : <p className="text-xs text-muted-foreground">{entry.kickoff ? dayTime(entry.kickoff) : 'Sem horário'}</p>}
-          {live && f?.clock && <p className="text-xs tabular-nums text-muted-foreground">{f.clock}</p>}
+
+        <div className="max-w-[35%] shrink-0 text-right">
+          {a !== null ? (
+            <p className="numero text-xl font-semibold">{a} x {b}</p>
+          ) : (
+            <p className="text-xs leading-5 text-muted-foreground">{entry.kickoff ? dayTime(entry.kickoff) : 'Sem horário'}</p>
+          )}
+
+          {live && f?.clock && <p className="numero text-xs text-muted-foreground">{f.clock}</p>}
         </div>
       </div>
+
       {progress && (
-        <div className="space-y-1">
-          <div className="flex items-baseline justify-between gap-2 text-sm">
-            <span className="font-semibold tabular-nums">{progress.text}</span>
-            <span className={cn('shrink-0 whitespace-nowrap text-xs font-semibold uppercase', progress.state === 'hit' ? 'text-emerald-600 dark:text-emerald-400'
-              : progress.state === 'broken' ? 'text-destructive' : 'text-muted-foreground')}>{progress.hint}</span>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-sm">
+            <span className="numero font-medium">{progress.text}</span>
+            <span className={cn('text-xs font-medium', progress.state === 'hit' ? 'text-ganho'
+              : progress.state === 'broken' ? 'text-perda' : 'text-muted-foreground')}>{progress.hint}</span>
           </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-            <div className={cn('h-full rounded-full', progress.state === 'broken' ? 'bg-destructive' : progress.state === 'hit' ? 'bg-emerald-500' : 'bg-primary')}
+          <div className="h-1 overflow-hidden rounded-full bg-secondary" aria-hidden="true">
+            <div className={cn('h-full rounded-full', progress.state === 'broken' ? 'bg-perda' : progress.state === 'hit' ? 'bg-ganho' : 'bg-muted-foreground')}
               style={{ width: `${Math.round(progress.ratio * 100)}%` }} />
           </div>
         </div>
       )}
-      <p className={cn('flex items-center gap-1.5 text-xs font-semibold uppercase', live ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground')}>
-        <span className={cn('h-1.5 w-1.5 rounded-full', live ? 'bg-emerald-500' : 'bg-primary/60')} aria-hidden="true" />{status}
+
+      <p className="mt-auto flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+        <span className={cn('size-1.5 shrink-0 rounded-full', live ? 'bg-primary' : 'bg-muted-foreground')} aria-hidden="true" />
+        {status}
       </p>
     </li>
   );
@@ -106,40 +117,49 @@ export function LiveBoard({ className, always = false }: { className?: string; a
   if (!entries.length && !always) return null;
   const liveCount = entries.filter(e => e.fixture?.status === 'live').length;
   return (
-    <section className={cn('rounded-2xl border p-4 sm:p-5', className)} aria-labelledby="live-board-title">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 id="live-board-title" className="flex items-center gap-2 text-base font-semibold">
-          <Radio className={cn('h-4 w-4', liveCount ? 'text-emerald-500' : 'text-muted-foreground')} aria-hidden="true" />
-          {always ? 'Futebol e jogos' : 'Ao vivo'} {liveCount ? `· ${liveCount} em campo` : ''}
+    <section className={cn('min-w-0', className)} aria-labelledby="live-board-title">
+      <div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h2 id="live-board-title" className="flex flex-wrap items-center gap-2 text-base font-semibold tracking-tight sm:text-lg">
+          {always ? 'Futebol e jogos' : 'Ao vivo'}
+          {liveCount > 0 && (
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium tracking-normal text-muted-foreground">
+              <Radio className="size-3.5 text-primary" aria-hidden="true" />
+              {liveCount} em campo
+            </span>
+          )}
         </h2>
-        <p className="text-xs text-muted-foreground" role="status">
+
+        <p className={cn("text-xs leading-5", error ? "text-perda" : "text-muted-foreground")} role="status">
           {error ?? (checkedAt ? `Atualização automática · última checagem às ${time(new Date(checkedAt).toISOString())}` : '')}
         </p>
       </div>
+
       {notice && (
-        <p className="mb-3 rounded-lg border border-amber-400/30 bg-amber-400/5 p-2 text-sm text-amber-200">
-          {notice} <Link href="/dashboard/configuracoes" className="underline">Abrir Configurações</Link>
+        <p className="mb-4 text-sm leading-6 text-aviso">
+          {notice} <Link href="/dashboard/configuracoes" className="inline-flex min-h-10 items-center underline underline-offset-4">Abrir Configurações</Link>
         </p>
       )}
+
       {entries.length > 0 ? (
-        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid min-w-0 gap-3 sm:grid-cols-2 2xl:grid-cols-3">
           {entries.map(e => <Tile key={e.bet.id} entry={e} />)}
         </ul>
       ) : always && (
-        <p className="text-sm text-muted-foreground">{ready ? 'Nenhuma aposta pendente com jogo agora ou nas próximas 24 horas.' : 'Carregando as apostas pendentes…'}</p>
+        <p role="status" className="py-5 text-sm text-muted-foreground">{ready ? 'Nenhuma aposta pendente com jogo agora ou nas próximas 24 horas.' : 'Carregando as apostas pendentes…'}</p>
       )}
+
       {always && skipped.length > 0 && (
-        <details className="mt-4 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 text-sm">
-          <summary className="flex cursor-pointer items-center gap-2 font-semibold text-amber-200">
+        <details className="mt-5 min-w-0 border-t pt-3 text-sm">
+          <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-medium text-aviso">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
             {skipped.length === 1 ? '1 aposta pendente ficou fora do painel' : `${skipped.length} apostas pendentes ficaram fora do painel`}
           </summary>
-          <ul className="mt-2 space-y-2">
+          <ul className="mt-2 divide-y">
             {skipped.map(({ bet, reason }) => (
-              <li key={bet.id} className="min-w-0 break-words">
+              <li key={bet.id} className="min-w-0 break-words py-3">
                 <span className="font-medium">{bet.type === 'single' ? bet.betType : (bet.subBets ?? []).map(l => l.betType).filter(Boolean).join(' / ')}</span>
                 {bet.event ? <span className="text-muted-foreground"> · {bet.event}</span> : null}
-                <br /><span className="text-xs text-muted-foreground">{reason}</span>
+                <br /><span className="text-xs leading-5 text-muted-foreground">{reason}</span>
               </li>
             ))}
           </ul>

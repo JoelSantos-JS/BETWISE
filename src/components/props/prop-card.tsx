@@ -15,7 +15,7 @@ import { gameWhen, loadInsight, n1, parseNum } from './data';
 
 export type PropRow = PlayerProp & { id: string; day: string; hitAt?: string | null; betId?: string | null; result?: PropResult | null; bookmaker?: string | null; stake?: number | null };
 
-const input = 'w-full min-w-0 rounded-lg border border-input bg-background px-2.5 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const input = 'mt-1.5 min-h-10 w-full min-w-0 rounded-lg border border-input bg-background px-2.5 py-2 text-base tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm';
 
 export function PropCard({ row, box, now, busy, onRemove, onEdit, marks = null }: {
   row: PropRow; box: BoxScore | null; now: Date; busy: boolean; marks?: FickleMarks | null;
@@ -61,50 +61,149 @@ export function PropCard({ row, box, now, busy, onRemove, onEdit, marks = null }
   }
 
   return (
-    <article id={`prop-${row.id}`} className={cn('min-w-0 scroll-mt-28 rounded-2xl border bg-background/40 p-3 sm:p-4', tone === 'live' && 'border-primary/40', tone === 'won' && 'border-emerald-400/40', tone === 'lost' && 'border-rose-400/40')}>
-      <div className="flex items-start gap-3">
-        <QuarterRing src={row.headshot} alt={row.athleteName} elapsed={elapsed} tone={tone} className="size-14 sm:size-[76px]" />
+    <article
+      id={`prop-${row.id}`}
+      aria-labelledby={`prop-name-${row.id}`}
+      className="superficie scroll-mt-24 px-4 py-4 target:ring-2 target:ring-ring sm:px-5 sm:py-5"
+    >
+      <div className="flex min-w-0 items-start gap-3">
+        <QuarterRing src={row.headshot} alt={row.athleteName} elapsed={elapsed} tone={tone} className="size-14 sm:size-16" />
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h3 className="flex min-w-0 items-center font-bold uppercase tracking-wide"><span className="truncate">{row.athleteName}</span><PlayerBadge name={row.athleteName} marks={marks} /></h3>
-              <p className="text-xs text-muted-foreground">{row.teamAbbr} {row.home ? 'x' : '@'} {row.opponentName} · {gameWhen(row.gameDate)}</p>
-            </div>
-            <span className={cn('rounded-full border px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide', stateChip.c)}>{stateChip.t}</span>
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <h3 id={`prop-name-${row.id}`} className="min-w-0 text-base font-semibold leading-6 tracking-[-0.025em] sm:text-lg">
+              {row.athleteName}
+              <PlayerBadge name={row.athleteName} marks={marks} />
+            </h3>
+            <span className={cn('inline-flex min-w-0 items-center gap-1.5 text-xs font-medium leading-5 tabular-nums [overflow-wrap:anywhere]', stateChip.c, 'border-0 bg-transparent')}>
+              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current"/>
+              {stateChip.t}
+            </span>
           </div>
-          <p className="mt-1 text-sm font-semibold">{over ? 'Mais de' : 'Menos de'} {n1(row.line)} {word.many}{row.odds ? ` · odd ${n1(row.odds)}` : ''}{row.stake ? ` · ${row.bookmaker ?? ''} R$ ${n1(row.stake)}` : ''}</p>
+          <p className="mt-0.5 text-xs leading-5 tabular-nums text-muted-foreground">
+            {row.teamAbbr} {row.home ? 'x' : '@'} {row.opponentName} · {gameWhen(row.gameDate)}
+          </p>
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-end gap-x-4 gap-y-2">
-        <p className="leading-none"><strong className="text-4xl font-black tabular-nums">{n1(shown)}</strong><span className="text-xl font-bold text-primary">{over ? `/${prog.target}` : ` de ${Math.max(0, prog.target)}`}</span> <span className="text-xs font-bold uppercase tracking-widest text-muted-foreground">{word.short}</span></p>
-        <div className="min-w-[8rem] flex-1">
-          {pips ? <div className="flex flex-wrap gap-1" aria-hidden="true">{Array.from({ length: pips }, (_, i) => <span key={i} className={cn('h-2.5 flex-1 rounded-sm', i < shown ? (tone === 'lost' ? 'bg-rose-400' : 'bg-emerald-400') : 'bg-muted')} style={{ minWidth: 8 }} />)}</div>
-            : <div className="h-2.5 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className={cn('h-full rounded-full', !over && prog.current !== null && prog.current > prog.target ? 'bg-rose-400' : 'bg-emerald-400')} style={{ width: `${Math.round((result ? 1 : prog.ratio) * 100)}%` }} /></div>}
-          <p className="mt-1 text-xs text-muted-foreground">{result ? (result.state === 'manual' ? result.note : `Fez ${propResultText(row, result)}`) : prog.hint}{prog.pace !== null ? ` · ritmo ~${n1(prog.pace)} no fim` : ''}{score ? ` · ${score}` : ''}</p>
+      <p className="mt-4 text-sm font-medium leading-6 tabular-nums">
+        {over ? 'Mais de' : 'Menos de'} {n1(row.line)} {word.many}
+        <span className="font-normal text-muted-foreground">
+          {row.odds ? ` · odd ${n1(row.odds)}` : ''}
+          {row.stake ? ` · ${row.bookmaker ?? ''} R$ ${n1(row.stake)}` : ''}
+        </span>
+      </p>
+
+      <div className="mt-4 min-w-0">
+        <div className="flex min-w-0 flex-wrap items-end justify-between gap-x-4 gap-y-2">
+          <p className="numero leading-none">
+            <strong className={cn('text-[2.5rem] font-semibold tracking-[-0.045em]', tone === 'won' && 'text-ganho', tone === 'lost' && 'text-perda')}>
+              {n1(shown)}
+            </strong>
+            <span className="ml-1 text-xl font-medium text-muted-foreground">
+              {over ? `/${prog.target}` : ` de ${Math.max(0, prog.target)}`}
+            </span>
+            <span className="ml-2 text-xs font-medium text-muted-foreground">{word.short}</span>
+          </p>
+          {score && <p className="numero pb-1 text-sm font-medium">{score}</p>}
+        </div>
+
+        <div className="mt-3 min-w-0">
+          {pips ? <div className="flex min-w-0 gap-1" aria-hidden="true">
+            {Array.from({ length: pips }, (_, i) => <span
+              key={i}
+              className={cn('h-1.5 min-w-0 flex-1 rounded-sm transition-colors', i < shown ? (tone === 'lost' ? 'bg-perda' : 'bg-ganho') : 'bg-secondary')}
+            />)}
+          </div>
+            : <div className="h-1.5 overflow-hidden rounded-full bg-secondary" aria-hidden="true">
+              <div
+                className={cn('h-full max-w-full rounded-full transition-[width] duration-300', !over && prog.current !== null && prog.current > prog.target ? 'bg-perda' : 'bg-ganho', tone === 'lost' && 'bg-perda')}
+                style={{ width: `${Math.round((result ? 1 : prog.ratio) * 100)}%` }}
+              />
+            </div>}
+          <p className="mt-2 text-xs leading-5 tabular-nums text-muted-foreground">
+            {result ? (result.state === 'manual' ? result.note : `Fez ${propResultText(row, result)}`) : prog.hint}
+            {prog.pace !== null ? ` · ritmo ~${n1(prog.pace)} no fim` : ''}
+          </p>
         </div>
       </div>
 
       {editing ? (
-        <form onSubmit={e => void save(e)} className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5 sm:items-end">
-          <label className="col-span-2 text-xs">Mercado<select name="market" defaultValue={row.market} className={input}>{Object.entries(PROP_MARKETS).map(([k, m]) => <option key={k} value={k}>{m.label}</option>)}</select></label>
-          <label className="text-xs">Tipo<select name="dir" defaultValue={row.dir} className={input}><option value="over">Mais de</option><option value="under">Menos de</option></select></label>
-          <label className="text-xs">Linha<input name="line" inputMode="decimal" defaultValue={n1(row.line)} className={input} /></label>
-          <label className="text-xs">Odd<input name="odds" inputMode="decimal" defaultValue={row.odds ? n1(row.odds) : ''} className={input} /></label>
-          <div className="col-span-2 flex gap-2 sm:col-span-5"><Button size="sm" disabled={busy}>Salvar</Button><Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancelar</Button></div>
+        <form onSubmit={e => void save(e)} className="mt-5 grid min-w-0 grid-cols-2 gap-3 border-t pt-4 sm:grid-cols-4">
+          <label className="col-span-2 min-w-0 text-sm font-medium sm:col-span-4">
+            Mercado
+            <select name="market" defaultValue={row.market} className={input}>
+              {Object.entries(PROP_MARKETS).map(([k, m]) => <option key={k} value={k}>{m.label}</option>)}
+            </select>
+          </label>
+          <label className="col-span-2 min-w-0 text-sm font-medium">
+            Tipo
+            <select name="dir" defaultValue={row.dir} className={input}>
+              <option value="over">Mais de</option>
+              <option value="under">Menos de</option>
+            </select>
+          </label>
+          <label className="min-w-0 text-sm font-medium">
+            Linha
+            <input name="line" inputMode="decimal" defaultValue={n1(row.line)} className={input} />
+          </label>
+          <label className="min-w-0 text-sm font-medium">
+            Odd
+            <input name="odds" inputMode="decimal" defaultValue={row.odds ? n1(row.odds) : ''} className={input} />
+          </label>
+          <div className="col-span-2 flex flex-wrap gap-2 sm:col-span-4">
+            <Button size="sm" variant="secondary" className="min-h-10" disabled={busy}>Salvar</Button>
+            <Button type="button" size="sm" variant="ghost" className="min-h-10" onClick={() => setEditing(false)}>Cancelar</Button>
+          </div>
         </form>
       ) : null}
-      {error && <p role="alert" className="mt-2 text-xs text-rose-300">{error}</p>}
 
-      <div className="mt-3 flex items-center gap-1 border-t border-border pt-2">
-        <Button type="button" variant="ghost" size="sm" className="-ml-2 px-2" aria-expanded={open} onClick={() => setOpen(x => !x)}><ChevronDown className={cn('mr-1 size-4 transition-transform', open && 'rotate-180')} aria-hidden="true" />Leitura e forma</Button>
+      {error && <p role="alert" className="mt-3 text-sm leading-5 text-perda">{error}</p>}
+
+      <div className="mt-4 flex min-w-0 flex-wrap items-center gap-1 border-t pt-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="-ml-2 min-h-10 gap-1.5 px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+          aria-expanded={open}
+          onClick={() => setOpen(x => !x)}
+        >
+          <ChevronDown className={cn('size-4 transition-transform', open && 'rotate-180')} aria-hidden="true" />
+          Leitura e forma
+        </Button>
         <span className="ml-auto" />
-        {!result && !started && !editing && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setEditing(true)}><Pencil className="size-3.5 sm:mr-1" aria-hidden="true" /><span className="sr-only sm:not-sr-only">Editar</span></Button>}
-        <Button type="button" variant="ghost" size="sm" disabled={busy} className="-mr-2 px-2 text-rose-300 hover:text-rose-200" onClick={() => onRemove(row)}><Trash2 className="size-3.5 sm:mr-1" aria-hidden="true" /><span className="sr-only sm:not-sr-only">Remover</span></Button>
+        {!result && !started && !editing && <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="min-h-10 min-w-10 gap-1.5 px-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+          disabled={busy}
+          onClick={() => setEditing(true)}
+        >
+          <Pencil className="size-4" aria-hidden="true" />
+          <span className="sr-only sm:not-sr-only">Editar</span>
+        </Button>}
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          className="-mr-2 ml-1 min-h-10 min-w-10 gap-1.5 px-2 text-muted-foreground hover:bg-perda/5 hover:text-perda"
+          onClick={() => onRemove(row)}
+        >
+          <Trash2 className="size-4" aria-hidden="true" />
+          <span className="sr-only sm:not-sr-only">Remover</span>
+        </Button>
       </div>
-      {open && <div className="mt-3 space-y-3">
-        {!insight ? <p role="status" className="text-sm text-muted-foreground">{error || 'Carregando os jogos do jogador…'}</p> : <>
-          <div className="flex flex-wrap items-center gap-2"><StatusBadge status={insight.status} /><span className="text-xs text-muted-foreground">{insight.status ? 'Status na última atualização da ESPN: confira a escalação perto do jogo.' : 'Sem lesão listada pela ESPN.'}</span></div>
+
+      {open && <div className="mt-3 min-w-0 space-y-5 border-t pt-4">
+        {!insight ? <p role="status" className="text-sm leading-5 text-muted-foreground">{error || 'Carregando os jogos do jogador…'}</p> : <>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <StatusBadge status={insight.status} />
+            <span className="min-w-0 text-xs leading-5 text-muted-foreground">
+              {insight.status ? 'Status na última atualização da ESPN: confira a escalação perto do jogo.' : 'Sem lesão listada pela ESPN.'}
+            </span>
+          </div>
           {projection && <ProjectionCard p={projection} market={row.market} />}
           {projection && <FormTiles p={projection} market={row.market} dir={row.dir} line={row.line} />}
         </>}

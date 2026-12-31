@@ -1,5 +1,5 @@
-import { BetsWorkspace } from '@/components/dashboard/bets-workspace';
+import { VisaoGeral } from "@/components/dashboard/visao-geral";
 
 export default function DashboardPage() {
-  return <BetsWorkspace view="overview" />;
+  return <VisaoGeral />;
 }

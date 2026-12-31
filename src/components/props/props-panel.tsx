@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, deleteDoc, doc, getDocs, query, runTransaction, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
-import { Plus, X } from 'lucide-react';
+import { ChevronDown, Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Carregando, EstadoErro, EstadoVazio, Secao } from '@/components/base';
 import { useBets } from '@/context/bet-provider';
 import { db } from '@/lib/firebase';
 import { liveQuery } from '@/lib/live-query';
@@ -221,29 +222,79 @@ export function PropsPanel({ uid, day, today, marks = null }: { uid: string; day
 
   const live = shown.filter(r => !r.result && boxes[r.eventId]?.state === 'in').length;
   return (
-    <section aria-labelledby="op-props" className="rounded-2xl border bg-card p-4 text-card-foreground sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 id="op-props" className="text-lg font-semibold">Props de jogadores · NBA</h2>
-          <p className="text-sm text-muted-foreground">Leitura antes do jogo, progresso ao vivo e conferência pelo box score da ESPN.{live ? ` ${live} ao vivo agora.` : ''}</p>
-        </div>
-        <Button type="button" variant={adding ? 'ghost' : 'default'} onClick={() => setAdding(x => !x)}>{adding ? <><X className="mr-1 size-4" aria-hidden="true" />Fechar</> : <><Plus className="mr-1 size-4" aria-hidden="true" />Novo prop</>}</Button>
-      </div>
-      <p role="status" aria-live="polite" className={feedback ? 'mt-2 text-sm text-primary' : 'sr-only'}>{feedback}</p>
-      {adding && <div className="mt-4 rounded-2xl border border-border bg-background/40 p-3 sm:p-4"><PropForm bookmakers={bookmakers} busy={busy} onSave={save} /></div>}
-      {error ? <p role="alert" className="mt-3 text-sm text-rose-300">{error}</p>
-        : !rows ? <p role="status" className="mt-3 text-sm text-muted-foreground">Carregando os props…</p>
-        : !shown.length ? <p className="mt-3 text-sm text-muted-foreground">Nenhum prop {day === today ? 'aberto ou de hoje' : 'neste dia'}.</p>
-        : <>{shown.length > 1 && <PropsStrip rows={shown} boxes={boxes} />}<div className="mt-4 grid gap-3 lg:grid-cols-2">{shown.map(r => <PropCard key={r.id} row={r} box={boxes[r.eventId] ?? null} now={now} busy={busy} onRemove={remove} onEdit={edit} marks={marks} />)}</div></>}
+    <Secao
+      titulo={
+        <span id="op-props" className="inline-flex flex-wrap items-center gap-x-2">
+          Props de jogadores
+          <span className="font-normal text-muted-foreground">· NBA</span>
+        </span>
+      }
+      descricao={
+        <span className="block max-w-2xl leading-5">
+          Leitura antes do jogo, progresso ao vivo e conferência pelo box score da ESPN.
+          {live ? <span className="ml-1 inline-flex items-center gap-1.5 font-medium tabular-nums text-primary">
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-primary"/>
+            {`${live} ao vivo agora.`}
+          </span> : ''}
+        </span>
+      }
+      acoes={
+        <Button
+          type="button"
+          variant={adding ? 'ghost' : 'default'}
+          className="min-h-10 gap-2 px-4"
+          aria-expanded={adding}
+          onClick={() => setAdding(x => !x)}
+        >
+          {adding ? <><X className="size-4" aria-hidden="true" />Fechar</> : <><Plus className="size-4" aria-hidden="true" />Novo prop</>}
+        </Button>
+      }
+      conteudoClassName="min-w-0"
+    >
+      <p role="status" aria-live="polite" className={feedback ? 'mb-4 text-sm leading-5 text-foreground' : 'sr-only'}>{feedback}</p>
+
+      {adding && <div className="superficie mb-6 mt-4 px-4 py-5 sm:px-6 sm:py-6">
+        <PropForm bookmakers={bookmakers} busy={busy} onSave={save} />
+      </div>}
+
+      {error ? <EstadoErro titulo={error} className="mt-4" />
+        : !rows ? <Carregando rotulo="Carregando os props…" linhas={2} className="mt-5" />
+        : !shown.length ? <EstadoVazio
+          titulo={`Nenhum prop ${day === today ? 'aberto ou de hoje' : 'neste dia'}.`}
+          className="min-h-0 items-start px-0 py-4 text-left"
+        />
+        : <>
+          {shown.length > 1 && <PropsStrip rows={shown} boxes={boxes} />}
+          <div className="mt-5 grid min-w-0 items-start gap-4 xl:grid-cols-2 xl:gap-5">
+            {shown.map(r => <PropCard key={r.id} row={r} box={boxes[r.eventId] ?? null} now={now} busy={busy} onRemove={remove} onEdit={edit} marks={marks} />)}
+          </div>
+        </>}
+
       {day === today && unlinked.length > 0 && (
-        <details className="mt-4 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 text-sm">
-          <summary className="cursor-pointer font-semibold text-amber-200">{unlinked.length === 1 ? '1 aposta de jogador pendente ficou fora do painel' : `${unlinked.length} apostas de jogador pendentes ficaram fora do painel`}</summary>
-          <ul className="mt-2 space-y-2">{unlinked.map(({ b, note, pick }) => <li key={b.id}><span className="font-medium">{b.betType}</span>{b.event ? <span className="text-muted-foreground"> · {b.event}</span> : null}<br /><span className="text-xs text-muted-foreground">{note}</span>
-            {pick && <div className="mt-1 flex flex-wrap gap-1">{PICKS.map(m => <Button key={m} type="button" size="sm" variant="outline" disabled={busy} onClick={() => void pickMarket(b, m)}>{PROP_MARKETS[m].label}</Button>)}</div>}</li>)}</ul>
-          <p className="mt-2 text-xs text-muted-foreground">Ao escolher o mercado ou corrigir o texto em Minhas apostas, a aposta entra no painel sozinha.</p>
+        <details className="group mt-4 min-w-0 border-t py-2 text-sm">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-sm font-medium text-aviso [&::-webkit-details-marker]:hidden">
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {unlinked.length === 1 ? '1 aposta de jogador pendente ficou fora do painel' : `${unlinked.length} apostas de jogador pendentes ficaram fora do painel`}
+            </span>
+            <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
+          </summary>
+          <ul className="min-w-0 divide-y divide-border/70">
+            {unlinked.map(({ b, note, pick }) => <li key={b.id} className="min-w-0 py-3">
+              <p className="font-medium leading-5">
+                {b.betType}
+                {b.event ? <span className="font-normal text-muted-foreground"> · {b.event}</span> : null}
+              </p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">{note}</p>
+              {pick && <div className="mt-3 flex min-w-0 flex-wrap gap-1.5">
+                {PICKS.map(m => <Button key={m} type="button" size="sm" variant="secondary" className="min-h-10 max-w-full whitespace-normal px-3" disabled={busy} onClick={() => void pickMarket(b, m)}>{PROP_MARKETS[m].label}</Button>)}
+              </div>}
+            </li>)}
+          </ul>
+          <p className="mt-2 text-xs leading-5 text-muted-foreground">Ao escolher o mercado ou corrigir o texto em Minhas apostas, a aposta entra no painel sozinha.</p>
         </details>
       )}
-      {day === today && <PushCard uid={uid} compact className="mt-4 bg-background/40" />}
-    </section>
+
+      {day === today && <PushCard uid={uid} compact className="mt-4 border-t pt-4" />}
+    </Secao>
   );
 }

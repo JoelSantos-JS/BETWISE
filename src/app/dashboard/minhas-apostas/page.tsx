@@ -1,5 +1,5 @@
-import { BetsWorkspace } from '@/components/dashboard/bets-workspace';
+import { HistoricoApostas } from "@/components/dashboard/historico-apostas";
 
-export default function MyBetsPage() {
-  return <BetsWorkspace view="history" />;
+export default function MinhasApostasPage() {
+  return <HistoricoApostas />;
 }

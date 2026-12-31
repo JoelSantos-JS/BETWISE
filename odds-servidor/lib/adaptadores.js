@@ -1,0 +1,586 @@
+'use strict';
+
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
+const { classificar } = require('./ligas');
+const TIMEOUT_MS = 15000;
+const MAX_POR_CASA = 1000;
+const MAX_PAGINAS = 10;
+
+const SEM_COLETA = {
+  bingocasa: 'acesso automático bloqueado',
+  betfury: 'acesso automático bloqueado',
+  fut365: 'acesso automático bloqueado',
+  futamina: 'acesso automático bloqueado',
+  betako: 'acesso automático bloqueado'
+};
+
+function num(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(String(v).replace(',', '.'));
+  return Number.isFinite(n) && n > 1 ? n : null;
+}
+
+function normalizar(s) {
+  return String(s || null)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function baseLimpa(base) {
+  return String(base || '').replace(/\/+$/, '');
+}
+
+async function fetchTexto(url) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  try {
+    const r = await fetch(url, {
+      headers: { 'User-Agent': UA, Accept: 'application/json,text/html,*/*;q=0.8', 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8' },
+      signal: ctrl.signal,
+      redirect: 'follow'
+    });
+    const texto = await r.text();
+    if (!r.ok) return { texto, erro: `HTTP ${r.status}` };
+    return { texto, erro: null };
+  } catch (err) {
+    return { texto: '', erro: err && err.name === 'AbortError' ? 'timeout (15s)' : String(err.message || err) };
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+// ---------- datas ----------
+
+const TZ_BR = -3 * 3600 * 1000; // America/Sao_Paulo, sem DST desde 2019
+
+function diaSaoPaulo(ts) {
+  const d = new Date(ts + TZ_BR);
+  const s = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  return s;
+}
+
+function inicioISO(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') {
+    const ms = v > 1e12 ? v : v * 1000;
+    const d = new Date(ms);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  const s = String(v).trim();
+  // sem fuso explícito não dá para saber a hora certa: descarta
+  if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(s)) return null;
+  const d = new Date(s);
+  if (!Number.isNaN(d.getTime())) return d.toISOString();
+  return null;
+}
+
+// ---------- odds 1/X/2 ----------
+
+function limpar(odds) {
+  const out = {};
+  for (const k of ['1', 'X', '2']) {
+    const v = odds && odds[k];
+    if (!v) continue;
+    out[k] = { pa: num(v.pa), sem_pa: num(v.sem_pa) };
+  }
+  return out;
+}
+
+function mercadoValido(odds) {
+  if (!odds) return false;
+  for (const k of ['1', 'X', '2']) {
+    const v = odds[k];
+    if (!v) return false;
+    if (v.pa === null && v.sem_pa === null) return false;
+  }
+  return true;
+}
+
+function montarEvento(base, odds) {
+  const o = limpar(odds);
+  if (!mercadoValido(o)) return null;
+  return {
+    id: String(base.id),
+    casa: base.casa,
+    nome: `${base.mandante} x ${base.visitante}`,
+    mandante: base.mandante,
+    visitante: base.visitante,
+    liga: base.liga,
+    inicio: base.inicio,
+    aqua: false,
+    odds: o
+  };
+}
+
+function indexarPorId(eventos) {
+  const vistos = new Set();
+  const out = [];
+  for (const e of eventos) {
+    if (!e) continue;
+    const id = String(e.id);
+    if (vistos.has(id)) continue;
+    vistos.add(id);
+    out.push(e);
+    if (out.length >= MAX_POR_CASA) break;
+  }
+  return out;
+}
+
+// ---------- TIPO "matches" (superscore, amazonia, chute, jogada7) ----------
+
+function extrairMatches(json, casaId, agora = new Date()) {
+  const agoraMs = agora instanceof Date ? agora.getTime() : Number(agora) || Date.now();
+  const raws = Array.isArray(json) ? json : (json && Array.isArray(json.matches) ? json.matches : []);
+  const eventos = [];
+
+  for (const m of raws) {
+    if (!m || typeof m !== 'object') continue;
+    if (m.sport && String(m.sport).toLowerCase() !== 'soccer') continue;
+    if (m.status && String(m.status).toLowerCase() !== 'scheduled') continue;
+    if (m.live === true) continue;
+    const inicio = inicioISO(m.start);
+    if (!inicio) continue;
+    if (new Date(inicio).getTime() <= agoraMs) continue;
+
+    const mandante = (m.teams && m.teams.home && m.teams.home.name) ? String(m.teams.home.name).trim() : '';
+    const visitante = (m.teams && m.teams.away && m.teams.away.name) ? String(m.teams.away.name).trim() : '';
+    if (!mandante || !visitante) continue;
+
+    const liga = `${(m.country || '').trim()} ${(m.competition || '').trim()}`.trim();
+    const principais = (m.odds && Array.isArray(m.odds.main)) ? m.odds.main : [];
+    const odds = {};
+    const esperados = { home: '1', draw: 'X', away: '2' };
+
+    for (const mercado of principais) {
+      const sel = Array.isArray(mercado && mercado.selections) ? mercado.selections : [];
+      // o tipo do mercado vem em cada seleção; todas precisam ser do mesmo
+      const tipos = new Set(sel.map(s => String((s && s.canonical && s.canonical.market) || '').toLowerCase()));
+      if (tipos.size !== 1) continue;
+      const market = [...tipos][0];
+      if (market !== '1x2' && market !== '1x2_ep') continue;
+
+      const tmp = {};
+      let completos = 0;
+      for (const s of sel) {
+        const c = s && s.canonical;
+        if (!c || !c.outcome) continue;
+        const k = esperados[String(c.outcome).toLowerCase()];
+        if (!k) continue;
+        if (tmp[k] !== undefined) { completos = -1; break; }
+        tmp[k] = num(s.price);
+        if (tmp[k] !== null) completos++;
+      }
+      if (completos !== 3) continue;
+
+      const campo = market === '1x2_ep' ? 'pa' : 'sem_pa';
+      for (const k of ['1', 'X', '2']) {
+        if (!odds[k]) odds[k] = { pa: null, sem_pa: null };
+        odds[k][campo] = tmp[k];
+      }
+    }
+
+    const ev = montarEvento({
+      id: `${casaId}:${m.id !== undefined ? m.id : `${mandante}|${visitante}|${inicio}`}`,
+      casa: casaId,
+      mandante,
+      visitante,
+      liga,
+      inicio
+    }, odds);
+    if (ev) eventos.push(ev);
+  }
+
+  return indexarPorId(eventos);
+}
+
+// ---------- TIPO "recsports" ----------
+
+function extrairRecsports(json, casaId, agora = new Date()) {
+  const agoraMs = agora instanceof Date ? agora.getTime() : Number(agora) || Date.now();
+  const hoje = diaSaoPaulo(agoraMs);
+  const data = json && json.data;
+  const blocos = [];
+  if (data && Array.isArray(data.today)) blocos.push(...data.today);
+  if (data && Array.isArray(data.upcoming)) blocos.push(...data.upcoming);
+
+  const eventos = [];
+
+  for (const pais of blocos) {
+    const country = pais && pais.country ? String(pais.country).trim() : '';
+    const ligas = (pais && Array.isArray(pais.leagues)) ? pais.leagues : [];
+    for (const liga of ligas) {
+      const ligaNome = [country, (liga && liga.leagueName) ? String(liga.leagueName).trim() : ''].filter(Boolean).join(' ');
+      const fixtures = (liga && Array.isArray(liga.fixtures)) ? liga.fixtures : [];
+      for (const f of fixtures) {
+        if (!f || typeof f !== 'object') continue;
+        if (f.sportId !== undefined && Number(f.sportId) !== 6046) continue;
+        if (f.isLive === true) continue;
+        if (f.status && String(f.status).toUpperCase() !== 'NOT_STARTED') continue;
+
+        const inicio = inicioISO(f.startTime);
+        if (!inicio) continue;
+        const ms = new Date(inicio).getTime();
+        if (ms <= agoraMs) continue;
+
+        const mandante = (f.home && f.home.name) ? String(f.home.name).trim() : '';
+        const visitante = (f.away && f.away.name) ? String(f.away.name).trim() : '';
+        if (!mandante || !visitante) continue;
+
+        const mm = f.mainMarket;
+        const outcomes = (mm && Array.isArray(mm.outcomes)) ? mm.outcomes : [];
+        const odds = { '1': { pa: null, sem_pa: null }, X: { pa: null, sem_pa: null }, '2': { pa: null, sem_pa: null } };
+        let achou = 0;
+        let invalido = false;
+        const alvos = { '1': mandante, X: 'empate', '2': visitante };
+
+        for (const o of outcomes) {
+          if (!o) continue;
+          const nome = normalizar(o.name);
+          let k = null;
+          if (nome === 'empate' || nome === 'draw') k = 'X';
+          else if (nome === normalizar(mandante)) k = '1';
+          else if (nome === normalizar(visitante)) k = '2';
+          if (!k) continue;
+          const odd = num(o.odds);
+          if (odd === null) invalido = true;
+          if (odds[k].sem_pa !== null) { invalido = true; break; }
+          odds[k].sem_pa = odd;
+          if (odd !== null) achou++;
+        }
+        if (invalido || achou !== 3) continue;
+
+        const ev = montarEvento({
+          id: `${casaId}:${f.id !== undefined ? f.id : `${mandante}|${visitante}|${inicio}`}`,
+          casa: casaId,
+          mandante,
+          visitante,
+          liga: ligaNome,
+          inicio
+        }, odds);
+        if (ev) eventos.push(ev);
+      }
+    }
+  }
+
+  return indexarPorId(eventos);
+}
+
+// ---------- TIPO "v2" (betaro, 99play) ----------
+
+function acharObjetosEvento(obj, out, depth = 0) {
+  if (depth > 8 || obj === null || typeof obj !== 'object') return;
+  if (Array.isArray(obj)) {
+    for (const x of obj) acharObjetosEvento(x, out, depth + 1);
+    return;
+  }
+  if (Array.isArray(obj.competitors) && Array.isArray(obj.markets)) {
+    out.push(obj);
+  }
+  for (const k of Object.keys(obj)) {
+    const v = obj[k];
+    if (v && typeof v === 'object') acharObjetosEvento(v, out, depth + 1);
+  }
+}
+
+function extrairV2(json, casaId, agora = new Date()) {
+  const agoraMs = agora instanceof Date ? agora.getTime() : Number(agora) || Date.now();
+  const brutos = [];
+  acharObjetosEvento(json, brutos);
+
+  const eventos = [];
+  for (const e of brutos) {
+    if (e.sportId !== undefined && Number(e.sportId) !== 66) continue;
+    if (e.live === true) continue;
+
+    const inicio = inicioISO(e.startDate || e.start || e.date);
+    if (!inicio) continue;
+    if (new Date(inicio).getTime() <= agoraMs) continue;
+
+    const comps = Array.isArray(e.competitors) ? e.competitors : [];
+    const nomes = comps.map(c => c && c.name ? String(c.name).trim() : '').filter(Boolean);
+    if (nomes.length < 2) continue;
+    const mandante = nomes[0];
+    const visitante = nomes[1];
+    if (!mandante || !visitante) continue;
+
+    const mercado = (Array.isArray(e.markets) ? e.markets : []).find(m => Number(m && m.typeId) === 1);
+    if (!mercado) continue;
+
+    const odds = {};
+    let temMercado = false;
+    const lados = { 1: '1', 2: 'X', 3: '2' };
+    for (const o of (Array.isArray(mercado.odds) ? mercado.odds : [])) {
+      if (!o) continue;
+      const k = lados[Number(o.typeId)];
+      if (!k) continue;
+      const suspenso = o.status !== undefined && Number(o.status) !== 0;
+      const preco = suspenso ? null : num(o.price);
+      if (odds[k] && odds[k].sem_pa !== null) continue;
+      odds[k] = { pa: null, sem_pa: preco };
+      temMercado = true;
+    }
+    if (!temMercado) continue;
+
+    const ev = montarEvento({
+      id: `${casaId}:${e.id !== undefined ? e.id : `${mandante}|${visitante}|${inicio}`}`,
+      casa: casaId,
+      mandante,
+      visitante,
+      liga: [e.category, e.championship].filter(Boolean).join(' ').trim(),
+      inicio
+    }, odds);
+    if (ev) eventos.push(ev);
+  }
+
+  return indexarPorId(eventos);
+}
+
+async function buscarV2(casa) {
+  const base = baseLimpa(casa.base || casa.site);
+  const rMenu = await fetchTexto(`${base}/menu/championships?sportId=66`);
+  if (rMenu.erro) return { eventos: [], erro: `campeonatos: ${rMenu.erro}` };
+  let menu;
+  try { menu = JSON.parse(rMenu.texto); } catch (e) { return { eventos: [], erro: 'campeonatos: JSON inválido' }; }
+  const camps = (menu && Array.isArray(menu.data)) ? menu.data : [];
+  const alvos = camps
+    .filter(c => c && c.id !== undefined && Number(c.count) > 0 && classificar(`${c.category || ''} ${c.name || ''}`))
+    .sort((a, b) => Number(b.count) - Number(a.count));
+
+  if (!alvos.length) return { eventos: [], erro: null };
+
+  const todos = [];
+  let ultimoErro = null;
+  let indice = 0;
+
+  async function worker() {
+    while (indice < alvos.length) {
+      const c = alvos[indice++];
+      for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
+        const r = await fetchTexto(`${base}/events?championshipId=${encodeURIComponent(c.id)}&pageSize=40&page=${pagina}`);
+        if (r.erro) { ultimoErro = ultimoErro || `eventos: ${r.erro}`; break; }
+        let json;
+        try { json = JSON.parse(r.texto); } catch (e) { ultimoErro = ultimoErro || 'eventos: JSON inválido'; break; }
+        for (const ev of extrairV2(json, casa.id)) todos.push(ev);
+        if (!(json && json.data && json.data.hasMore)) break;
+      }
+      if (todos.length >= MAX_POR_CASA) return;
+    }
+  }
+
+  await Promise.all([worker(), worker(), worker(), worker()]);
+
+  return { eventos: indexarPorId(todos), erro: todos.length ? null : ultimoErro };
+}
+
+// ---------- TIPO "bota" (HTML) ----------
+
+function decodeHtml(s) {
+  return String(s || '')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#x27;/gi, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)));
+}
+
+function lerAtributos(tag) {
+  const attrs = {};
+  const re = /([a-zA-Z0-9_\-:]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
+  let m;
+  while ((m = re.exec(tag))) {
+    attrs[m[1].toLowerCase()] = decodeHtml(m[2] !== undefined ? m[2] : (m[3] !== undefined ? m[3] : m[4]));
+  }
+  return attrs;
+}
+
+function isoDeHorarioSaoPaulo(texto, agora) {
+  const s = String(texto || '').replace(/\s+/g, ' ').trim();
+  if (!s) return null;
+  const agoraMs = agora instanceof Date ? agora.getTime() : Number(agora) || Date.now();
+  const baseBr = new Date(agoraMs + TZ_BR);
+  const hoje = { y: baseBr.getUTCFullYear(), m: baseBr.getUTCMonth(), d: baseBr.getUTCDate() };
+
+  const hhmm = s.match(/\b(\d{1,2})[:h](\d{2})\b/);
+  if (!hhmm) return null;
+  const hh = Number(hhmm[1]);
+  const mi = Number(hhmm[2]);
+  if (hh > 23 || mi > 59) return null;
+
+  let y = null, mo = null, d = null;
+  const ddmm = s.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+  if (ddmm) {
+    d = Number(ddmm[1]);
+    mo = Number(ddmm[2]) - 1;
+    if (ddmm[3]) {
+      const yy = Number(ddmm[3]);
+      y = yy < 100 ? 2000 + yy : yy;
+    } else {
+      y = baseBr.getUTCFullYear();
+      // em dezembro, um jogo de janeiro é do ano que vem
+      if (mo < hoje.m - 6) y += 1;
+    }
+  } else if (/amanh[aã]/i.test(s)) {
+    const t = new Date(Date.UTC(hoje.y, hoje.m, hoje.d + 1));
+    y = t.getUTCFullYear(); mo = t.getUTCMonth(); d = t.getUTCDate();
+  } else if (/hoje/i.test(s)) {
+    y = hoje.y; mo = hoje.m; d = hoje.d;
+  } else {
+    return null;
+  }
+
+  if (d < 1 || d > 31 || mo < 0 || mo > 11) return null;
+  const utcMs = Date.UTC(y, mo, d, hh, mi, 0) - TZ_BR;
+  const dt = new Date(utcMs);
+  if (Number.isNaN(dt.getTime())) return null;
+  const br = new Date(utcMs + TZ_BR); // confere a data no fuso de São Paulo
+  if (br.getUTCFullYear() !== y || br.getUTCMonth() !== mo || br.getUTCDate() !== d) return null;
+  return dt.toISOString();
+}
+
+function extrairBota(html, casaId, agora = new Date()) {
+  const agoraMs = agora instanceof Date ? agora.getTime() : Number(agora) || Date.now();
+  const texto = String(html || '');
+  const eventos = [];
+
+  const reCard = /<article\b[^>]*class\s*=\s*["'][^"']*\bsbl-card\b[^"']*["'][^>]*>([\s\S]*?)<\/article>/gi;
+  let mc;
+  while ((mc = reCard.exec(texto))) {
+    const card = mc[1];
+    const attrsCard = lerAtributos(mc[0]);
+    const eventoId = attrsCard['data-sbl-jogo'] || '';
+
+    const quandoTag = card.match(/<span\b[^>]*class\s*=\s*["'][^"']*\bsbl-quando\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i);
+    const quandoTxt = quandoTag ? decodeHtml(quandoTag[1].replace(/<[^>]+>/g, ' ')) : '';
+    const inicio = isoDeHorarioSaoPaulo(quandoTxt, agora);
+    if (!inicio) continue;
+    if (new Date(inicio).getTime() <= agoraMs) continue;
+
+    const compTag = card.match(/<span\b[^>]*class\s*=\s*["'][^"']*\bsbl-comp\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i);
+    const liga = compTag ? decodeHtml(compTag[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim() : '';
+
+    const odds = { '1': { pa: null, sem_pa: null }, X: { pa: null, sem_pa: null }, '2': { pa: null, sem_pa: null } };
+    let mandante = '';
+    let visitante = '';
+    let nomeEvento = '';
+    let invalido = false;
+
+    const reBtn = /<button\b[^>]*>([\s\S]*?)<\/button>/gi;
+    let mb;
+    while ((mb = reBtn.exec(card))) {
+      const abertura = mb[0].slice(0, mb[0].length - mb[1].length - '</button>'.length);
+      const attrs = lerAtributos(abertura);
+      const suspenso = /\sdisabled(?=[\s=>\/])/i.test(abertura.replace(/"[^"]*"/g, '""')) || attrs['aria-disabled'] === 'true';
+      const mercado = attrs['data-mercado'];
+      if (!mercado || normalizar(mercado) !== 'resultado final') continue;
+      const lado = normalizar(attrs['data-lado']);
+      let k = null;
+      if (lado === 'casa') k = '1';
+      else if (lado === 'meio') k = 'X';
+      else if (lado === 'fora') k = '2';
+      if (!k) continue;
+
+      if (odds[k].sem_pa !== null) { invalido = true; break; }
+      odds[k].sem_pa = suspenso ? null : num(attrs['data-odd']);
+      if (k === '1' && !mandante) mandante = String(attrs['data-rotulo'] || '').trim();
+      if (k === '2' && !visitante) visitante = String(attrs['data-rotulo'] || '').trim();
+      if (!nomeEvento && attrs['data-evento']) nomeEvento = String(attrs['data-evento']).trim();
+    }
+    if (invalido) continue;
+
+    if (!mandante || !visitante) {
+      const m = nomeEvento.match(/^(.+?)\s+[xX×]\s+(.+)$/);
+      if (m) {
+        mandante = mandante || m[1].trim();
+        visitante = visitante || m[2].trim();
+      }
+    }
+    if (!mandante || !visitante) continue;
+
+    const ev = montarEvento({
+      id: `${casaId}:${eventoId || `${mandante}|${visitante}|${inicio}`}`,
+      casa: casaId,
+      mandante,
+      visitante,
+      liga,
+      inicio
+    }, odds);
+    if (ev) eventos.push(ev);
+  }
+
+  return indexarPorId(eventos);
+}
+
+// ---------- busca por casa ----------
+
+async function buscarMatches(casa) {
+  const site = baseLimpa(casa.base || casa.site);
+  const agoraMs = Date.now();
+  const hoje = diaSaoPaulo(agoraMs);
+  const dias = [hoje, diaSaoPaulo(agoraMs + 24 * 3600 * 1000), diaSaoPaulo(agoraMs + 48 * 3600 * 1000)];
+  const url = dia => `${site}/api/matches?status=prematch&esporte=soccer&dia=${dia}&limite=100`;
+
+  const todos = [];
+  let ultimoErro = null;
+
+  for (const dia of dias) {
+    const r = await fetchTexto(url(dia));
+    if (r.erro) { ultimoErro = ultimoErro || `dia ${dia}: ${r.erro}`; continue; }
+    let json;
+    try { json = JSON.parse(r.texto); } catch (e) { ultimoErro = ultimoErro || `dia ${dia}: JSON inválido`; continue; }
+    const lista = extrairMatches(json, casa.id);
+    for (const ev of lista) todos.push(ev);
+    if (todos.length >= MAX_POR_CASA) break;
+  }
+
+  return { eventos: todos.slice(0, MAX_POR_CASA), erro: todos.length ? null : ultimoErro };
+}
+
+async function buscarRecsports(casa) {
+  const site = baseLimpa(casa.base || casa.site);
+  const r = await fetchTexto(`${site}/api/esportes?sport_id=all&date=all&limit=1000`);
+  if (r.erro) return { eventos: [], erro: r.erro };
+  let json;
+  try { json = JSON.parse(r.texto); } catch (e) { return { eventos: [], erro: 'JSON inválido' }; }
+  return { eventos: extrairRecsports(json, casa.id), erro: null };
+}
+
+async function buscarBota(casa) {
+  const site = baseLimpa(casa.base || casa.site);
+  const r = await fetchTexto(`${site}/esportes/odds?esporte=futebol`);
+  if (r.erro) return { eventos: [], erro: r.erro };
+  return { eventos: extrairBota(r.texto, casa.id), erro: null };
+}
+
+async function buscarCasa(casa) {
+  if (!casa) return { eventos: [], erro: 'casa ausente' };
+  const coleta = casa.coleta || null;
+  if (coleta === null || coleta === '') {
+    const motivo = casa.motivo || SEM_COLETA[casa.id] || 'sem coleta';
+    return { eventos: [], erro: motivo };
+  }
+
+  let resultado;
+  try {
+    if (coleta === 'matches') resultado = await buscarMatches(casa);
+    else if (coleta === 'recsports') resultado = await buscarRecsports(casa);
+    else if (coleta === 'v2') resultado = await buscarV2(casa);
+    else if (coleta === 'bota') resultado = await buscarBota(casa);
+    else return { eventos: [], erro: `coleta desconhecida: ${coleta}` };
+  } catch (err) {
+    return { eventos: [], erro: String(err && err.message ? err.message : err) };
+  }
+
+  return { eventos: indexarPorId(resultado.eventos || []), erro: resultado.erro || null };
+}
+
+module.exports = {
+  buscarCasa,
+  extrairMatches,
+  extrairRecsports,
+  extrairV2,
+  extrairBota,
+  fetchTexto,
+  SEM_COLETA
+};

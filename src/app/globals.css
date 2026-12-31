@@ -5,57 +5,218 @@
 @layer base {
   :root {
     color-scheme: dark;
+
     --background: 214 26% 8%;
     --foreground: 168 24% 95%;
-    --card: 213 21% 12%;
+
+    --card: 213 21% 11.5%;
     --card-foreground: 168 24% 95%;
-    --popover: 213 21% 14%;
+    --popover: 213 20% 15%;
     --popover-foreground: 168 24% 95%;
+
     --primary: 157 72% 66%;
     --primary-foreground: 158 43% 9%;
-    --secondary: 213 18% 18%;
+
+    --secondary: 213 17% 20%;
     --secondary-foreground: 168 24% 95%;
-    --muted: 213 18% 17%;
-    --muted-foreground: 211 15% 71%;
-    --accent: 160 25% 19%;
+    --muted: 213 17% 16%;
+    --muted-foreground: 211 14% 70%;
+
+    --accent: 160 25% 18%;
     --accent-foreground: 157 65% 85%;
-    --destructive: 0 67% 50%;
+
+    --destructive: 0 69% 43%;
     --destructive-foreground: 0 0% 100%;
-    --border: 211 17% 23%;
-    --input: 211 17% 35%;
+
+    --border: 211 16% 21%;
+    --input: 211 15% 40%;
     --ring: 157 72% 66%;
+
     --chart-1: 157 72% 66%;
     --chart-2: 203 79% 69%;
     --chart-3: 40 86% 67%;
     --chart-4: 263 76% 76%;
-    --chart-5: 0 77% 69%;
-    --sidebar-background: 213 21% 12%;
+    --chart-5: 0 85% 74%;
+
+    --sidebar-background: 214 24% 9.5%;
     --sidebar-foreground: 168 24% 95%;
     --sidebar-primary: 157 72% 66%;
     --sidebar-primary-foreground: 158 43% 9%;
-    --sidebar-accent: 160 25% 19%;
+    --sidebar-accent: 160 25% 17%;
     --sidebar-accent-foreground: 157 65% 85%;
-    --sidebar-border: 211 17% 23%;
+    --sidebar-border: 211 16% 18%;
     --sidebar-ring: 157 72% 66%;
-    --radius: 0.75rem;
+
+    --ganho: 157 72% 66%;
+    --perda: 0 85% 74%;
+    --aviso: 40 86% 67%;
+    --odds: 157 72% 66%;
+
+    --radius: 0.625rem;
+    --nav-width: 14rem;
+    --mobile-nav-height: 4.25rem;
   }
 
-  * { @apply border-border; }
-  body { @apply bg-background text-foreground; }
-  ::selection { @apply bg-primary text-primary-foreground; }
+  * {
+    @apply border-border;
+    box-sizing: border-box;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    scrollbar-gutter: stable;
+    scroll-padding-top: 1.5rem;
+  }
+
+  body {
+    @apply bg-background font-body text-foreground antialiased;
+    min-height: 100dvh;
+    font-feature-settings: "kern" 1, "liga" 1;
+  }
+
+  :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 3px;
+  }
+
+  :where(button, a, summary) {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :where(input, textarea, select) {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  :where(h1, h2, h3, h4, p, dd, dt) {
+    overflow-wrap: anywhere;
+  }
+
+  ::selection {
+    @apply bg-primary text-primary-foreground;
+  }
+
+  @media (max-width: 1023px) {
+    html {
+      scroll-padding-bottom: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom) + 1rem);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
 
 @layer components {
+  .pagina {
+    @apply min-w-0 space-y-7 sm:space-y-9;
+  }
+
+  .superficie {
+    @apply min-w-0 rounded-xl bg-card text-card-foreground;
+  }
+
+  .acao-discreta {
+    @apply inline-flex min-h-10 min-w-10 items-center justify-center gap-2 rounded-lg px-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .link-acao {
+    @apply inline-flex min-h-10 items-center gap-1.5 rounded-sm text-sm font-medium text-foreground underline-offset-4 transition-colors hover:text-primary hover:underline;
+  }
+
+  .numero {
+    @apply tabular-nums tracking-tight;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  .tabela-responsiva {
+    @apply min-w-0 max-w-full overflow-x-auto overscroll-x-contain;
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--input)) transparent;
+  }
+
   .betwise-hero {
-    background-color: hsl(var(--card));
-    background-image:
-      radial-gradient(ellipse at 93% 0%, hsl(160 51% 28% / .6), transparent 68%),
-      linear-gradient(hsl(var(--border) / .30) 1px, transparent 1px),
-      linear-gradient(90deg, hsl(var(--border) / .30) 1px, transparent 1px);
-    background-size: auto, 30px 30px, 30px 30px;
+    @apply min-w-0;
+    background: transparent;
   }
 
   .betwise-eyebrow {
-    @apply text-xs font-semibold uppercase tracking-[0.15em] text-primary;
+    @apply text-sm font-medium normal-case tracking-normal text-muted-foreground;
+  }
+
+  .nav-principal {
+    @apply flex min-h-11 min-w-0 items-center gap-3 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground;
+  }
+
+  .nav-principal[data-active="true"] {
+    @apply bg-sidebar-accent text-primary;
+  }
+
+  .nav-secundaria {
+    @apply flex min-h-10 items-center rounded-md px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground;
+  }
+
+  .nav-secundaria[aria-current="page"] {
+    @apply font-medium text-primary;
+  }
+
+  .nav-celular {
+    @apply flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-medium leading-4 text-muted-foreground;
+  }
+
+  .nav-celular[data-active="true"] {
+    @apply text-primary;
+  }
+
+  .entrada-rapida :where(fieldset, label, select) {
+    min-width: 0;
+  }
+
+  .entrada-rapida :where(button) {
+    min-height: 2.5rem;
+  }
+
+  .entrada-rapida :where(select) {
+    text-overflow: ellipsis;
+  }
+
+  .entrada-rapida :where(button:not([aria-label])) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+.betwise-hero[class*="border"] {
+  border: 0;
+}
+
+.betwise-hero[class*="p-"] {
+  padding: 0;
+}
+
+.betwise-hero h1 {
+  font-size: clamp(1.375rem, 2.2vw, 1.75rem);
+  line-height: 1.25;
+  letter-spacing: -0.035em;
+  font-weight: 600;
+}
+
+.betwise-hero .betwise-eyebrow {
+  margin-bottom: 0.25rem;
+}
+
+@media (max-width: 639px) {
+  .entrada-rapida input,
+  .entrada-rapida select,
+  .entrada-rapida textarea {
+    font-size: 1rem;
   }
 }

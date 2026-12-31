@@ -1,0 +1,4 @@
+# Troque pelo domínio que aponta para a VPS. O Caddy cria o https sozinho (portas 80 e 443 abertas).
+odds.seu-dominio.com {
+	reverse_proxy 127.0.0.1:3000
+}

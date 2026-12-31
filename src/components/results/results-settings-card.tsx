@@ -2,10 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { CheckCircle2, Loader2, Radar, Save } from 'lucide-react';
+import { CheckCircle2, Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -91,79 +90,114 @@ export function ResultsSettingsCard({ uid }: { uid: string }) {
 
   const info = PROVIDERS[provider];
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Radar className="h-5 w-5 text-primary" />Conferência automática</CardTitle>
-        <CardDescription>
+    <section
+      aria-labelledby="results-settings-title"
+      className="grid min-w-0 items-start gap-6 border-t pt-8 sm:pt-10 xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.65fr)] xl:gap-14"
+    >
+      <div className="min-w-0 space-y-2">
+        <h2 id="results-settings-title" className="text-lg font-semibold tracking-[-0.025em]">
+          Conferência automática
+        </h2>
+        <p className="max-w-prose text-sm leading-6 text-muted-foreground">
           As apostas pendentes são acompanhadas ao vivo e conferidas sozinhas: o app acha o jogo, mostra placar e estatística na tela e, no fim, marca green, red ou devolvida (inclusive meio green e meio red em asiático).
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex items-center justify-between gap-3 rounded-md border p-3">
-          <Label htmlFor="results-enabled" className="text-sm">Conferir pendentes sozinho</Label>
-          <Switch id="results-enabled" checked={enabled} disabled={busy !== null || (!anySource && !enabled)}
-            onCheckedChange={v => { setEnabled(v); void save({ enabled: v, provider, espn }); }} />
-        </div>
-        <div className="flex items-start justify-between gap-3 rounded-md border p-3">
-          <div className="space-y-1">
-            <Label htmlFor="results-espn" className="text-sm">Placar ao vivo da ESPN (grátis, sem chave)</Label>
-            <p className="text-xs text-muted-foreground">
-              Primeira fonte: placar, minuto, escanteios, faltas, chutes e cartões ao vivo de mais de 50 ligas e da NBA. Não é uma API oficial e pode mudar sem aviso; se falhar ou não tiver o jogo, o app passa para as fontes abaixo.
-            </p>
+        </p>
+      </div>
+
+      <div className="min-w-0 space-y-7">
+        <div className="min-w-0 divide-y">
+          <div className="flex min-w-0 items-center justify-between gap-4 pb-4">
+            <Label htmlFor="results-enabled" className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center text-[15px] font-medium leading-6">
+              Conferir pendentes sozinho
+            </Label>
+            <Switch id="results-enabled" checked={enabled} disabled={busy !== null || (!anySource && !enabled)}
+              className="relative shrink-0 after:absolute after:-inset-y-2.5 after:inset-x-0 after:content-['']"
+              onCheckedChange={v => { setEnabled(v); void save({ enabled: v, provider, espn }); }} />
           </div>
-          <Switch id="results-espn" checked={espn} disabled={busy !== null}
-            onCheckedChange={v => { setEspn(v); void save({ enabled, provider, espn: v }); }} />
+          <div className="flex min-w-0 items-start justify-between gap-4 pt-4">
+            <div className="min-w-0 flex-1 space-y-1">
+              <Label htmlFor="results-espn" className="flex min-h-11 cursor-pointer items-center text-sm font-medium leading-5">
+                Placar ao vivo da ESPN (grátis, sem chave)
+              </Label>
+              <p id="results-espn-help" className="text-sm leading-6 text-muted-foreground">
+                Primeira fonte: placar, minuto, escanteios, faltas, chutes e cartões ao vivo de mais de 50 ligas e da NBA. Não é uma API oficial e pode mudar sem aviso; se falhar ou não tiver o jogo, o app passa para as fontes abaixo.
+              </p>
+            </div>
+            <Switch id="results-espn" checked={espn} disabled={busy !== null}
+              aria-describedby="results-espn-help"
+              className="relative mt-2.5 shrink-0 after:absolute after:-inset-y-2.5 after:inset-x-0 after:content-['']"
+              onCheckedChange={v => { setEspn(v); void save({ enabled, provider, espn: v }); }} />
+          </div>
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="results-provider">Fonte 2: placares do dia (futebol, opcional)</Label>
-          <Select value={provider} onValueChange={v => setProvider(v as DailyProviderId)}>
-            <SelectTrigger id="results-provider" className="min-h-11"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {(Object.keys(PROVIDERS) as DailyProviderId[]).map(p => <SelectItem key={p} value={p}>{PROVIDERS[p].label}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <p className="text-xs text-muted-foreground">{info.help}</p>
+
+        <div className="min-w-0 space-y-5 border-t pt-6">
+          <div className="min-w-0 space-y-2">
+            <Label htmlFor="results-provider" className="block text-sm font-medium leading-5">Fonte 2: placares do dia (futebol, opcional)</Label>
+            <Select value={provider} onValueChange={v => setProvider(v as DailyProviderId)}>
+              <SelectTrigger id="results-provider" aria-describedby="results-provider-help" className="h-auto min-h-12 w-full min-w-0 gap-2 bg-card px-3.5 py-3 text-left text-base shadow-none sm:min-h-11 sm:text-sm [&>span]:line-clamp-none [&>span]:min-w-0 [&>span]:whitespace-normal">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="max-w-[calc(100vw-2rem)]">
+                {(Object.keys(PROVIDERS) as DailyProviderId[]).map(p => <SelectItem key={p} value={p} className="min-h-11 whitespace-normal py-2.5">{PROVIDERS[p].label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <p id="results-provider-help" className="text-sm leading-6 text-muted-foreground">{info.help}</p>
+          </div>
+
+          <div className="min-w-0 space-y-2">
+            <Label htmlFor="results-token" className="block text-sm leading-5">Chave da fonte 2</Label>
+            <Input id="results-token" type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)}
+              aria-describedby="results-token-help"
+              className="h-12 min-w-0 bg-card px-3.5 text-base shadow-none sm:h-11 sm:text-sm"
+              placeholder={savedToken ? '•••••••••••• (chave já configurada)' : 'Cole a chave aqui'} />
+            <p id="results-token-help" className="text-sm leading-6 text-muted-foreground">
+              Crie em <a href={info.link} target="_blank" rel="noopener noreferrer" className="rounded-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-4 [overflow-wrap:anywhere] hover:text-primary">{info.linkText}</a>. A chave fica só na sua conta.
+            </p>
+            <Button type="button" variant="ghost" onClick={() => void runTest()} disabled={busy !== null || !tokenToUse} className="-ml-2 min-h-10 gap-2 px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground">
+              {busy === 'test' ? <Loader2 aria-hidden="true" className="size-4 animate-spin" /> : <CheckCircle2 aria-hidden="true" className="size-4" />}Testar fonte 2
+            </Button>
+          </div>
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="results-token">Chave da fonte 2</Label>
-          <Input id="results-token" type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)}
-            placeholder={savedToken ? '•••••••••••• (chave já configurada)' : 'Cole a chave aqui'} />
-          <p className="text-xs text-muted-foreground">
-            Crie em <a href={info.link} target="_blank" rel="noopener noreferrer" className="text-primary underline">{info.linkText}</a>. A chave fica só na sua conta.
-          </p>
-        </div>
-        <div className="space-y-2 rounded-md border p-3">
-          <Label htmlFor="results-serp">Fonte 3: SerpApi (busca do Google, opcional)</Label>
+
+        <div className="min-w-0 space-y-2 border-t pt-6">
+          <Label htmlFor="results-serp" className="block text-sm font-medium leading-5">Fonte 3: SerpApi (busca do Google, opcional)</Label>
           <Input id="results-serp" type="password" autoComplete="off" value={serp} onChange={e => setSerp(e.target.value)}
+            aria-describedby="results-serp-help"
+            className="h-12 min-w-0 bg-card px-3.5 text-base shadow-none sm:h-11 sm:text-sm"
             placeholder={savedSerp ? '•••••••••••• (chave já configurada)' : 'Cole a chave da SerpApi aqui'} />
-          <p className="text-xs text-muted-foreground">
+          <p id="results-serp-help" className="text-sm leading-6 text-muted-foreground">
             Grátis com 250 buscas por mês. O app gasta no máximo 3 buscas por aposta, só depois do horário de fim do jogo.
             Ela só entra quando a ESPN e a fonte 2 não têm o jogo.
-            Crie em <a href="https://serpapi.com/users/sign_up" target="_blank" rel="noopener noreferrer" className="text-primary underline">serpapi.com</a>.
+            Crie em <a href="https://serpapi.com/users/sign_up" target="_blank" rel="noopener noreferrer" className="rounded-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-4 hover:text-primary">serpapi.com</a>.
           </p>
-          <Button type="button" variant="outline" size="sm" onClick={() => void testSerp()} disabled={busy !== null || !serpToUse}>
-            {busy === 'serp' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />}Testar SerpApi
+          <Button type="button" variant="ghost" size="sm" onClick={() => void testSerp()} disabled={busy !== null || !serpToUse} className="-ml-2 min-h-10 gap-2 px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground">
+            {busy === 'serp' ? <Loader2 aria-hidden="true" className="size-4 animate-spin" /> : <CheckCircle2 aria-hidden="true" className="size-4" />}Testar SerpApi
           </Button>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" onClick={() => void save()} disabled={busy !== null}>
-            {busy === 'save' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}Salvar
-          </Button>
-          <Button type="button" variant="outline" onClick={() => void runTest()} disabled={busy !== null || !tokenToUse}>
-            {busy === 'test' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />}Testar fonte 2
-          </Button>
+
+        <div className="min-w-0 space-y-4">
+          {test && <p role="status" className="rounded-lg bg-muted px-4 py-3 text-sm leading-6 text-foreground [overflow-wrap:anywhere]">{test}</p>}
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <Button type="button" onClick={() => void save()} disabled={busy !== null} className="min-h-11 gap-2 px-6 shadow-none">
+              {busy === 'save' && <Loader2 aria-hidden="true" className="size-4 animate-spin" />}Salvar
+            </Button>
+          </div>
         </div>
-        {test && <p role="status" className="text-sm text-muted-foreground">{test}</p>}
-        <ul className="list-inside list-disc space-y-1 rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground">
-          <li>Com o site fechado, o servidor confere a cada poucos minutos (precisa das chaves do servidor configuradas). Com o app aberto, também confere na hora.</li>
-          <li>O evento precisa estar como &quot;Time A x Time B&quot;. Informe o horário do jogo no registro para achar mais rápido.</li>
-          <li>Futebol: resultado, dupla chance, empate anula, handicap asiático, gols (total e por time), ambas marcam e placar exato, no jogo e no 1º tempo.</li>
-          <li>Pela ESPN, também totais de escanteios, faltas, chutes, chutes no gol e cartões (jogo ou time, 90 minutos). Com prorrogação ou cartão vermelho, esses ficam para você. 1º tempo e jogador também.</li>
-          <li>Basquete (NBA): vencedor, handicap e total de pontos (jogo, time e 1º tempo), com a prorrogação incluída. Quartos e jogador ficam para você.</li>
-          <li>Futebol americano (NFL e universitário), hóquei (NHL) e beisebol (MLB): vencedor, handicap e total, com prorrogação incluída. Mercado de tempo normal fica para você.</li>
-          <li>Surebet e P.A. Surebet fecham sozinhas com o retorno na casa que bateu. No P.A., conta como pago quando o time abriu 2 gols de vantagem: se ele abriu e não venceu, ou se mais de uma perna pagou, fica para você finalizar.</li>
-        </ul>
-      </CardContent>
-    </Card>
+
+        <details className="min-w-0">
+          <summary className="min-h-10 w-fit max-w-full cursor-pointer rounded-sm py-2.5 text-sm font-medium text-muted-foreground hover:text-foreground">
+            Funcionamento e mercados cobertos
+          </summary>
+          <ul className="mt-3 list-disc space-y-3 pl-5 text-sm leading-6 text-muted-foreground">
+            <li>Com o site fechado, o servidor confere a cada poucos minutos (precisa das chaves do servidor configuradas). Com o app aberto, também confere na hora.</li>
+            <li>O evento precisa estar como &quot;Time A x Time B&quot;. Informe o horário do jogo no registro para achar mais rápido.</li>
+            <li><span className="font-medium text-foreground">Futebol:</span> resultado, dupla chance, empate anula, handicap asiático, gols (total e por time), ambas marcam e placar exato, no jogo e no 1º tempo.</li>
+            <li>Pela ESPN, também totais de escanteios, faltas, chutes, chutes no gol e cartões (jogo ou time, 90 minutos). Com prorrogação ou cartão vermelho, esses ficam para você. 1º tempo e jogador também.</li>
+            <li><span className="font-medium text-foreground">Basquete (NBA):</span> vencedor, handicap e total de pontos (jogo, time e 1º tempo), com a prorrogação incluída. Quartos e jogador ficam para você.</li>
+            <li><span className="font-medium text-foreground">Futebol americano (NFL e universitário), hóquei (NHL) e beisebol (MLB):</span> vencedor, handicap e total, com prorrogação incluída. Mercado de tempo normal fica para você.</li>
+            <li><span className="font-medium text-foreground">Surebet e P.A.</span> Surebet fecham sozinhas com o retorno na casa que bateu. No P.A., conta como pago quando o time abriu 2 gols de vantagem: se ele abriu e não venceu, ou se mais de uma perna pagou, fica para você finalizar.</li>
+          </ul>
+        </details>
+      </div>
+    </section>
   );
 }

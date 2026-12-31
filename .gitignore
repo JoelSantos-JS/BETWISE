@@ -45,3 +45,6 @@ firebase-debug.log
 firestore-debug.log
 # local dev logs
 dev-server.log
+
+# servidor de odds: dados gerados na VPS
+odds-servidor/data/

@@ -1,9 +1,16 @@
 import type {Metadata, Viewport} from 'next';
+import { Inter } from 'next/font/google';
 import './globals.css';
 import { Toaster } from "@/components/ui/toaster"
 import { AuthProvider } from '@/context/auth-context';
 import { BetProvider } from '@/context/bet-provider';
 import { ServiceWorkerRegister } from '@/components/pwa/service-worker-register';
+
+const inter = Inter({
+  subsets: ['latin'],
+  variable: '--font-inter',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   title: 'BetWise | Controle de apostas',
@@ -21,7 +28,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="pt-BR" className="dark" suppressHydrationWarning>
+    <html lang="pt-BR" className={`dark ${inter.variable}`} suppressHydrationWarning>
       <body suppressHydrationWarning className="font-body antialiased bg-background">
         <AuthProvider>
           <BetProvider loadHistory={false}>

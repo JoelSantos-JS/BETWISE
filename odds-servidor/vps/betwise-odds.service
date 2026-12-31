@@ -1,0 +1,22 @@
+# /etc/systemd/system/betwise-odds.service (o instalar.sh coloca aqui)
+[Unit]
+Description=Servidor de odds do BetWise
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=betwise-odds
+WorkingDirectory=/opt/betwise-odds
+# Contém ODDS_API_TOKEN e PORT; só o root lê
+EnvironmentFile=/etc/betwise-odds.env
+ExecStart=/usr/bin/env node server.js
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/betwise-odds/data
+
+[Install]
+WantedBy=multi-user.target

@@ -5,6 +5,8 @@ This is a NextJS starter in Firebase Studio.
 To get started, take a look at src/app/page.tsx.
 # BETWISE
 
+Ligar a área Odds (servidor na VPS): [docs/LIGAR_ODDS_NA_VPS.md](docs/LIGAR_ODDS_NA_VPS.md).
+
 ### Painel: previsto e movimentos por casa
 
 - **Ver previsto** é uma preferência da conta em `settings/dashboard`. O gráfico usa a data informada no registro. Ele exibe cenários de pendentes de hoje em diante, separados do liquidado; a meta diária usa apenas resultados liquidados. Não é uma probabilidade, promessa de resultado ou recomendação de aposta.

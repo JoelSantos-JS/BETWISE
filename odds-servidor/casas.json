@@ -1,0 +1,132 @@
+{
+  "casas": [
+    {
+      "id": "superscore",
+      "nome": "SuperScore",
+      "site": "https://superscore4.com",
+      "coleta": "matches",
+      "base": "https://superscore4.com",
+      "motivo": null
+    },
+    {
+      "id": "chute",
+      "nome": "Chute da Sorte",
+      "site": "https://br-chutedasorte.com",
+      "coleta": "matches",
+      "base": "https://br-chutedasorte.com",
+      "motivo": null
+    },
+    {
+      "id": "amazonia",
+      "nome": "AmazoniaSports",
+      "site": "https://www.amazoniasports.net",
+      "coleta": "matches",
+      "base": "https://www.amazoniasports.net",
+      "motivo": null
+    },
+    {
+      "id": "jogada7",
+      "nome": "Jogada7",
+      "site": "https://jogada7.fun",
+      "coleta": "matches",
+      "base": "https://jogada7.fun",
+      "motivo": null
+    },
+    {
+      "id": "recsports",
+      "nome": "RecSports",
+      "site": "https://recsports.io",
+      "coleta": "recsports",
+      "base": "https://recsports.io",
+      "motivo": null
+    },
+    {
+      "id": "bota",
+      "nome": "BotaFicha",
+      "site": "https://botaficha.bet",
+      "coleta": "bota",
+      "base": "https://botaficha.bet",
+      "motivo": null
+    },
+    {
+      "id": "bingocasa",
+      "nome": "Bingo em Casa",
+      "site": "https://www.bingoemcasa19.com",
+      "coleta": null,
+      "base": "https://www.bingoemcasa19.com",
+      "motivo": "acesso automático bloqueado"
+    },
+    {
+      "id": "betfury",
+      "nome": "BetFury",
+      "site": "https://betfury.com",
+      "coleta": null,
+      "base": "https://betfury.com",
+      "motivo": "acesso automático bloqueado"
+    },
+    {
+      "id": "99play",
+      "nome": "99play",
+      "site": "https://99play.io",
+      "coleta": "v2",
+      "base": "https://sports.ctech.site/api/v2",
+      "motivo": null
+    },
+    {
+      "id": "betaro",
+      "nome": "Betaro",
+      "site": "https://betarobet.com",
+      "coleta": "v2",
+      "base": "https://sports.partnerzz.app/betaro/api/v2",
+      "motivo": null
+    },
+    {
+      "id": "br365",
+      "nome": "BR365",
+      "site": "https://br365.xyz",
+      "coleta": "v2",
+      "base": "https://br365.xyz/sports-native-api/api/v2",
+      "motivo": null
+    },
+    {
+      "id": "velvet",
+      "nome": "VelvetSpin",
+      "site": "https://velvetspin.fun",
+      "coleta": "v2",
+      "base": "https://velvetspin.fun/sports-native-api-apuesterapido4/api/v2",
+      "motivo": null
+    },
+    {
+      "id": "bettou",
+      "nome": "Bettou",
+      "site": "https://bettou.com",
+      "coleta": "v2",
+      "base": "https://bettou.com/sports-native-api/api/v2",
+      "motivo": null
+    },
+    {
+      "id": "betako",
+      "nome": "Betako",
+      "site": "https://betako.space",
+      "coleta": null,
+      "base": null,
+      "motivo": "acesso automático bloqueado"
+    },
+    {
+      "id": "futamina",
+      "nome": "Futamina",
+      "site": "https://futamina.com",
+      "coleta": null,
+      "base": "https://futamina.com",
+      "motivo": "acesso automático bloqueado"
+    },
+    {
+      "id": "fut365",
+      "nome": "Fut365",
+      "site": "https://fut365.fun",
+      "coleta": null,
+      "base": "https://fut365.fun",
+      "motivo": "acesso automático bloqueado"
+    }
+  ]
+}

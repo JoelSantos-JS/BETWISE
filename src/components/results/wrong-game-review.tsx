@@ -83,25 +83,84 @@ export function WrongGameReview({ className }: { className?: string }) {
 
   if (!rows.length) return null;
   return (
-    <section aria-labelledby="wrong-game-title" className={cn('rounded-xl border border-amber-400/40 bg-card p-4', className)}>
-      <h2 id="wrong-game-title" className="flex items-center gap-2 text-lg font-semibold"><AlertTriangle className="h-5 w-5 shrink-0 text-amber-400" aria-hidden />Confira o jogo destas apostas ({rows.length})</h2>
-      <p className="mt-1 text-sm text-muted-foreground">O robô usou um jogo que pode não ser o da aposta. Reabrir volta a aposta para pendente.</p>
-      <ul className="mt-3 divide-y divide-border">
+    <section
+      aria-labelledby="wrong-game-title"
+      className={cn('superficie min-w-0 px-4 py-5 sm:px-6 sm:py-6', className)}
+    >
+      <div className="min-w-0 space-y-1.5">
+        <h2
+          id="wrong-game-title"
+          className="flex min-w-0 items-start gap-2 text-base font-semibold tracking-tight sm:text-lg"
+        >
+          <AlertTriangle
+            className="mt-0.5 size-5 shrink-0 text-aviso"
+            aria-hidden
+          />
+          <span>
+            Confira o jogo destas apostas{" "}
+            <span className="tabular-nums text-aviso">({rows.length})</span>
+          </span>
+        </h2>
+        <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+          O robô usou um jogo que pode não ser o da aposta. Reabrir volta a aposta para pendente.
+        </p>
+      </div>
+
+      <ul className="mt-4 min-w-0 divide-y divide-border/70 border-t">
         {rows.slice(0, all ? undefined : FIRST).map(b => (
-          <li key={b.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0">
-              <p className="break-words font-medium">{b.event}</p>
-              <p className="break-words text-sm text-muted-foreground">{betMarket(b)} · registrada {when(b.date)}</p>
-              <p className="break-words text-sm">{RESULT[b.status] ?? 'Conferida'} com {b.autoCheck?.fixture?.split(' · ')[0] ?? 'outro jogo'}, {when(b.autoCheck!.kickoff!)}{wrongGame(b) === 'antigo' ? ', que acabou antes do registro' : ', que parece ser de outro time'}</p>
+          <li
+            key={b.id}
+            aria-busy={busy === b.id}
+            className="flex min-w-0 flex-col gap-3 py-4 last:pb-0 lg:flex-row lg:items-center lg:justify-between lg:gap-6"
+          >
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold leading-5">{b.event}</p>
+              <p className="mt-1 text-xs leading-5 tabular-nums text-muted-foreground">
+                {betMarket(b)} · registrada {when(b.date)}
+              </p>
+              <p className="mt-2 text-sm leading-6">
+                {RESULT[b.status] ?? 'Conferida'} com {b.autoCheck?.fixture?.split(' · ')[0] ?? 'outro jogo'}, {when(b.autoCheck!.kickoff!)}{wrongGame(b) === 'antigo' ? ', que acabou antes do registro' : ', que parece ser de outro time'}
+              </p>
             </div>
-            <div className="flex shrink-0 gap-2">
-              <Button size="sm" disabled={busy !== null} onClick={() => void act(b, true)}>Reabrir</Button>
-              <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void act(b, false)}>O jogo é esse</Button>
+            <div className="flex min-w-0 flex-wrap items-center gap-2 lg:shrink-0">
+              <Button
+                size="sm"
+                variant="secondary"
+                className="min-h-11 px-4"
+                disabled={busy !== null}
+                onClick={() => void act(b, true)}
+              >
+                Reabrir
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="min-h-11 px-3 text-muted-foreground"
+                disabled={busy !== null}
+                onClick={() => void act(b, false)}
+              >
+                O jogo é esse
+              </Button>
+              {busy === b.id && (
+                <span role="status" className="text-xs text-muted-foreground">
+                  Salvando…
+                </span>
+              )}
             </div>
           </li>
         ))}
       </ul>
-      {!all && rows.length > FIRST && <Button className="mt-2" size="sm" variant="ghost" onClick={() => setAll(true)}>Mostrar todas</Button>}
+
+      {!all && rows.length > FIRST && (
+        <Button
+          className="mt-4 min-h-11"
+          size="sm"
+          variant="ghost"
+          onClick={() => setAll(true)}
+        >
+          Mostrar todas
+        </Button>
+      )}
     </section>
   );
 }

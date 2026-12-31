@@ -67,36 +67,91 @@ export function BetEvaluation({ fields, uid }: { fields: EvalFields; uid: string
   };
 
   return (
-    <div className="space-y-2">
-      <Button type="button" variant="outline" size="sm" className="w-full sm:w-auto" onClick={run} disabled={!ready || loading}
-        title={ready ? 'Mostra quem deve ganhar e compara a odd com os jogos recentes e com o seu histórico' : 'Preencha o evento'}>
-        {loading ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Scale className="mr-2 size-4" />}
-        {loading ? 'Avaliando…' : state ? 'Avaliar de novo' : fields.betType?.trim() ? 'Avaliar aposta' : 'Comparar os times'}
-      </Button>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {stale && !loading && <p className="text-sm text-muted-foreground">Você mudou a aposta depois da última avaliação.</p>}
+    <div className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="-ml-2 min-h-10 max-w-full gap-2 whitespace-normal px-2 text-sm font-medium text-muted-foreground hover:text-foreground"
+          onClick={run}
+          disabled={!ready || loading}
+          aria-busy={loading}
+          title={ready ? 'Mostra quem deve ganhar e compara a odd com os jogos recentes e com o seu histórico' : 'Preencha o evento'}
+        >
+          {loading
+            ? <Loader2 aria-hidden="true" className="size-4 shrink-0 animate-spin" />
+            : <Scale aria-hidden="true" className="size-4 shrink-0" />}
+          {loading ? 'Avaliando…' : state ? 'Avaliar de novo' : fields.betType?.trim() ? 'Avaliar aposta' : 'Comparar os times'}
+        </Button>
+
+        {!ready && (
+          <span className="text-xs leading-5 text-muted-foreground">
+            Preencha o evento
+          </span>
+        )}
+      </div>
+
+      {error && (
+        <p role="alert" className="text-sm leading-5 text-perda">
+          {error}
+        </p>
+      )}
+
+      {stale && !loading && (
+        <p role="status" className="text-sm leading-5 text-muted-foreground">
+          Você mudou a aposta depois da última avaliação.
+        </p>
+      )}
+
       {result && (
-        <section aria-live="polite" aria-label="Avaliação da aposta" className="space-y-2 rounded-lg border bg-card p-3 text-base">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={cn('rounded-full border px-2 py-0.5 text-sm font-semibold', TONE[result.verdict])}>{VERDICT_LABEL[result.verdict]}</span>
-            {result.sample > 0 && <span className="text-sm text-muted-foreground">{result.sample} jogos analisados</span>}
+        <section
+          aria-live="polite"
+          aria-label="Avaliação da aposta"
+          className="min-w-0 space-y-3 border-t pt-4 text-sm leading-6"
+        >
+          <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h4
+              className={cn(
+                TONE[result.verdict],
+                'bg-transparent text-base font-semibold tracking-tight',
+                result.verdict === 'valor' && 'text-ganho',
+                result.verdict === 'equilibrado' && 'text-aviso',
+                (result.verdict === 'cara' || result.verdict === 'fora') && 'text-perda'
+              )}
+            >
+              {VERDICT_LABEL[result.verdict]}
+            </h4>
+
+            {result.sample > 0 && (
+              <span className="numero text-xs text-muted-foreground sm:text-sm">
+                {result.sample} jogos analisados
+              </span>
+            )}
           </div>
-          <ul className="space-y-1">
+
+          <ul className="min-w-0 space-y-1.5">
             {result.reasons.map(r => <li key={r}>{r}</li>)}
           </ul>
+
           {result.history.length > 0 && (
-            <ul className="space-y-1 border-t pt-2">
+            <ul className="min-w-0 space-y-1.5 border-t pt-3 tabular-nums">
               {result.history.map(h => <li key={h}>{h}</li>)}
             </ul>
           )}
+
           {result.thin.length > 0 && (
-            <ul className="space-y-1 text-sm text-muted-foreground">
+            <ul className="min-w-0 space-y-1 text-sm leading-5 text-muted-foreground">
               {result.thin.map(t => <li key={t}>{t}</li>)}
             </ul>
           )}
-          <p className="text-sm text-muted-foreground">Estimativa pelos jogos recentes na ESPN. Não garante resultado e não impede salvar.</p>
+
+          <p className="text-xs leading-5 text-muted-foreground sm:text-sm">
+            Estimativa pelos jogos recentes na ESPN. Não garante resultado e não impede salvar.
+          </p>
         </section>
       )}
+
       {matchup && <MatchupCard data={matchup} />}
     </div>
   );

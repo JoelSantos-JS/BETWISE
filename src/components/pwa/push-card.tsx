@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { BellRing, Download, Loader2, Smartphone } from 'lucide-react';
+import { Download, Loader2, Smartphone } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { currentSubscription, disablePush, enablePush, isStandalone, pushSupport, testPush, type PushSupport } from '@/lib/pwa/push-client';
@@ -50,12 +50,16 @@ export function PushCard({ uid, compact = false, className }: { uid: string; com
   if (support === null) return null;
   if (compact && on) return null;
   return (
-    <section aria-labelledby="push-title" className={cn('rounded-2xl border bg-card p-4 text-card-foreground', className)}>
-      <div className="flex flex-wrap items-start gap-3">
-        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary"><BellRing className="size-5" aria-hidden="true" /></span>
-        <div className="min-w-0 flex-1">
-          <h2 id="push-title" className="font-semibold">Aviso no celular quando o jogo acabar</h2>
-          <p className="text-sm text-muted-foreground">
+    <section
+      aria-labelledby="push-title"
+      className={cn('min-w-0', compact ? 'py-1' : 'superficie px-4 py-5 sm:px-6', className)}
+    >
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <div className="min-w-0 flex-1 basis-64">
+          <h2 id="push-title" className={cn('font-medium leading-5 tracking-tight', compact ? 'text-sm' : 'text-base font-semibold')}>
+            Aviso no celular quando o jogo acabar
+          </h2>
+          <p className={cn('mt-1 max-w-2xl leading-5 text-muted-foreground', compact ? 'text-xs sm:text-sm' : 'text-sm')}>
             {on ? 'Ligado neste aparelho. O resultado das pendentes e dos props chega mesmo com o app fechado.'
               : support === 'ios_needs_install' ? 'No iPhone: toque em Compartilhar e depois em "Adicionar à Tela de Início". Abra o BetWise pelo ícone e ligue aqui.'
               : support === 'denied' ? 'As notificações deste site estão bloqueadas. Libere nas configurações do navegador e tente de novo.'
@@ -63,18 +67,29 @@ export function PushCard({ uid, compact = false, className }: { uid: string; com
               : 'Funciona como app, sem loja: instale pelo navegador e ligue os avisos.'}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {install && !installed && <Button type="button" variant="outline" size="sm" onClick={() => void doInstall()}><Download className="mr-1 size-4" aria-hidden="true" />Instalar app</Button>}
+
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+          {install && !installed && <Button type="button" variant="ghost" size="sm" className="min-h-10 gap-2 px-3 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => void doInstall()}>
+            <Download className="size-4" aria-hidden="true" />
+            Instalar app
+          </Button>}
           {support !== 'ios_needs_install' && support !== 'unsupported' && (
-            <Button type="button" size="sm" variant={on ? 'outline' : 'default'} disabled={busy || on === null} onClick={() => void toggle()}>
-              {busy ? <Loader2 className="mr-1 size-4 animate-spin" aria-hidden="true" /> : <Smartphone className="mr-1 size-4" aria-hidden="true" />}
+            <Button
+              type="button"
+              size="sm"
+              variant={on || compact ? 'ghost' : 'secondary'}
+              className="min-h-10 gap-2 px-3 text-sm font-medium hover:bg-muted hover:text-foreground"
+              disabled={busy || on === null}
+              onClick={() => void toggle()}
+            >
+              {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Smartphone className="size-4" aria-hidden="true" />}
               {on ? 'Desligar aqui' : 'Ligar avisos'}
             </Button>
           )}
-          {on && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void test()}>Testar</Button>}
+          {on && <Button type="button" size="sm" variant="ghost" className="min-h-10 px-3 text-muted-foreground hover:bg-muted hover:text-foreground" disabled={busy} onClick={() => void test()}>Testar</Button>}
         </div>
       </div>
-      <p role="status" aria-live="polite" className={message ? 'mt-2 text-sm text-primary' : 'sr-only'}>{message}</p>
+      <p role="status" aria-live="polite" className={message ? 'mt-3 text-sm leading-5 text-foreground' : 'sr-only'}>{message}</p>
     </section>
   );
 }
