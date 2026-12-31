@@ -42,10 +42,10 @@ interface BetCardProps {
 }
 
 const statusMap = {
-  pending: { label: "Pendente", color: "bg-amber-400/10 text-amber-200 border-amber-400/30", icon: Hourglass },
-  won: { label: "Ganha", color: "bg-emerald-400/10 text-emerald-200 border-emerald-400/30", icon: TrendingUp },
-  lost: { label: "Perdida", color: "bg-rose-400/10 text-rose-200 border-rose-400/30", icon: TrendingDown },
-  cashed_out: { label: "Cash Out", color: "bg-sky-400/10 text-sky-200 border-sky-400/30", icon: DollarSign },
+  pending: { label: "Pendente", color: "bg-aviso/10 text-aviso border-aviso/30", icon: Hourglass },
+  won: { label: "Ganha", color: "bg-ganho/10 text-ganho border-ganho/30", icon: TrendingUp },
+  lost: { label: "Perdida", color: "bg-perda/10 text-perda border-perda/30", icon: TrendingDown },
+  cashed_out: { label: "Cash Out", color: "bg-chart-2/10 text-chart-2 border-chart-2/30", icon: DollarSign },
   void: { label: "Anulada", color: "bg-muted text-muted-foreground border-border", icon: GitCommitHorizontal },
 };
 
@@ -81,7 +81,7 @@ export function BetCard({ bet, onEdit, onDelete, onResolve }: BetCardProps) {
     <Card
       role="article"
       aria-label={bet.event}
-      className="flex h-full min-w-0 flex-col gap-4 rounded-xl border-0 bg-card p-4 shadow-none [overflow-wrap:anywhere] sm:p-5 group-data-[layout=list]/historico:h-auto group-data-[layout=list]/historico:rounded-none group-data-[layout=list]/historico:bg-transparent group-data-[layout=list]/historico:px-0 group-data-[layout=list]/historico:py-4 xl:group-data-[layout=list]/historico:grid xl:group-data-[layout=list]/historico:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_7rem] xl:group-data-[layout=list]/historico:items-center xl:group-data-[layout=list]/historico:gap-x-6 xl:group-data-[layout=list]/historico:gap-y-2"
+      className="flex h-full min-w-0 flex-col gap-4 rounded-xl border bg-card p-4 shadow-none [overflow-wrap:anywhere] sm:p-5 group-data-[layout=list]/historico:h-auto group-data-[layout=list]/historico:rounded-none group-data-[layout=list]/historico:border-0 group-data-[layout=list]/historico:bg-transparent group-data-[layout=list]/historico:px-0 group-data-[layout=list]/historico:py-4 xl:group-data-[layout=list]/historico:grid xl:group-data-[layout=list]/historico:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_7rem] xl:group-data-[layout=list]/historico:items-center xl:group-data-[layout=list]/historico:gap-x-6 xl:group-data-[layout=list]/historico:gap-y-2"
     >
       <CardHeader className="min-w-0 space-y-0 p-0 xl:group-data-[layout=list]/historico:col-start-1 xl:group-data-[layout=list]/historico:row-start-1">
         <div className="flex min-w-0 items-start justify-between gap-2">
@@ -359,8 +359,8 @@ export function BetCard({ bet, onEdit, onDelete, onResolve }: BetCardProps) {
         <CardFooter className="mt-auto flex min-w-0 justify-end p-0 xl:group-data-[layout=list]/historico:col-start-3 xl:group-data-[layout=list]/historico:row-start-1 xl:group-data-[layout=list]/historico:mt-0">
           <Button
             type="button"
-            variant="secondary"
-            className="min-h-10 px-4"
+            variant="ghost"
+            className="min-h-11 border border-primary/50 bg-primary/15 px-4 text-[15px] font-semibold text-primary hover:bg-primary hover:text-primary-foreground"
             onClick={onResolve}
           >
             Finalizar

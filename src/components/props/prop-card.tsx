@@ -15,7 +15,7 @@ import { gameWhen, loadInsight, n1, parseNum } from './data';
 
 export type PropRow = PlayerProp & { id: string; day: string; hitAt?: string | null; betId?: string | null; result?: PropResult | null; bookmaker?: string | null; stake?: number | null };
 
-const input = 'mt-1.5 min-h-10 w-full min-w-0 rounded-lg border border-input bg-background px-2.5 py-2 text-base tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm';
+const input = 'mt-1.5 min-h-11 w-full min-w-0 rounded-lg border border-input bg-background px-2.5 py-2 text-base tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 export function PropCard({ row, box, now, busy, onRemove, onEdit, marks = null }: {
   row: PropRow; box: BoxScore | null; now: Date; busy: boolean; marks?: FickleMarks | null;
@@ -43,9 +43,9 @@ export function PropCard({ row, box, now, busy, onRemove, onEdit, marks = null }
   const pips = over && prog.target <= 15 ? prog.target : 0;
   const score = box && box.state !== 'pre' ? `${box.away.abbr} ${box.away.score ?? 0} x ${box.home.score ?? 0} ${box.home.abbr}` : '';
   const stateChip = result
-    ? result.state === 'manual' ? { t: 'Conferir à mão', c: 'border-amber-300/50 text-amber-200' }
-      : settled === 'win' ? { t: 'Green', c: 'border-emerald-400/50 bg-emerald-400/10 text-emerald-300' }
-      : settled === 'loss' ? { t: 'Red', c: 'border-rose-400/50 bg-rose-400/10 text-rose-300' } : { t: 'Devolvida', c: 'border-border text-muted-foreground' }
+    ? result.state === 'manual' ? { t: 'Conferir à mão', c: 'border-aviso/50 text-aviso' }
+      : settled === 'win' ? { t: 'Green', c: 'border-ganho/50 bg-ganho/10 text-ganho' }
+      : settled === 'loss' ? { t: 'Red', c: 'border-perda/50 bg-perda/10 text-perda' } : { t: 'Devolvida', c: 'border-border text-muted-foreground' }
     : box?.state === 'in' ? { t: `Ao vivo · ${box.detail}`, c: 'border-primary/50 bg-primary/10 text-primary' }
     : box?.state === 'post' ? { t: 'Encerrado · conferindo', c: 'border-border text-muted-foreground' }
     : { t: started ? 'Começando' : `Aguardando · ${gameWhen(row.gameDate).split(' · ').pop()}`, c: 'border-border text-muted-foreground' };
@@ -74,18 +74,18 @@ export function PropCard({ row, box, now, busy, onRemove, onEdit, marks = null }
               {row.athleteName}
               <PlayerBadge name={row.athleteName} marks={marks} />
             </h3>
-            <span className={cn('inline-flex min-w-0 items-center gap-1.5 text-xs font-medium leading-5 tabular-nums [overflow-wrap:anywhere]', stateChip.c, 'border-0 bg-transparent')}>
+            <span className={cn('inline-flex min-w-0 items-center gap-1.5 text-sm font-medium leading-5 tabular-nums [overflow-wrap:anywhere]', stateChip.c, 'border-0 bg-transparent')}>
               <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current"/>
               {stateChip.t}
             </span>
           </div>
-          <p className="mt-0.5 text-xs leading-5 tabular-nums text-muted-foreground">
+          <p className="mt-0.5 text-sm leading-5 tabular-nums text-muted-foreground">
             {row.teamAbbr} {row.home ? 'x' : '@'} {row.opponentName} · {gameWhen(row.gameDate)}
           </p>
         </div>
       </div>
 
-      <p className="mt-4 text-sm font-medium leading-6 tabular-nums">
+      <p className="mt-4 text-base font-medium leading-6 tabular-nums">
         {over ? 'Mais de' : 'Menos de'} {n1(row.line)} {word.many}
         <span className="font-normal text-muted-foreground">
           {row.odds ? ` · odd ${n1(row.odds)}` : ''}
@@ -102,7 +102,7 @@ export function PropCard({ row, box, now, busy, onRemove, onEdit, marks = null }
             <span className="ml-1 text-xl font-medium text-muted-foreground">
               {over ? `/${prog.target}` : ` de ${Math.max(0, prog.target)}`}
             </span>
-            <span className="ml-2 text-xs font-medium text-muted-foreground">{word.short}</span>
+            <span className="ml-2 text-sm font-medium text-muted-foreground">{word.short}</span>
           </p>
           {score && <p className="numero pb-1 text-sm font-medium">{score}</p>}
         </div>
@@ -120,7 +120,7 @@ export function PropCard({ row, box, now, busy, onRemove, onEdit, marks = null }
                 style={{ width: `${Math.round((result ? 1 : prog.ratio) * 100)}%` }}
               />
             </div>}
-          <p className="mt-2 text-xs leading-5 tabular-nums text-muted-foreground">
+          <p className="mt-2 text-sm leading-5 tabular-nums text-muted-foreground">
             {result ? (result.state === 'manual' ? result.note : `Fez ${propResultText(row, result)}`) : prog.hint}
             {prog.pace !== null ? ` · ritmo ~${n1(prog.pace)} no fim` : ''}
           </p>
@@ -151,20 +151,20 @@ export function PropCard({ row, box, now, busy, onRemove, onEdit, marks = null }
             <input name="odds" inputMode="decimal" defaultValue={row.odds ? n1(row.odds) : ''} className={input} />
           </label>
           <div className="col-span-2 flex flex-wrap gap-2 sm:col-span-4">
-            <Button size="sm" variant="secondary" className="min-h-10" disabled={busy}>Salvar</Button>
-            <Button type="button" size="sm" variant="ghost" className="min-h-10" onClick={() => setEditing(false)}>Cancelar</Button>
+            <Button className="min-h-11 px-5 font-semibold" disabled={busy}>Salvar</Button>
+            <Button type="button" variant="ghost" className="min-h-11 border border-input px-4" onClick={() => setEditing(false)}>Cancelar</Button>
           </div>
         </form>
       ) : null}
 
       {error && <p role="alert" className="mt-3 text-sm leading-5 text-perda">{error}</p>}
 
-      <div className="mt-4 flex min-w-0 flex-wrap items-center gap-1 border-t pt-2">
+      <div className="mt-4 flex min-w-0 flex-wrap items-center gap-2 border-t pt-3">
         <Button
           type="button"
           variant="ghost"
           size="sm"
-          className="-ml-2 min-h-10 gap-1.5 px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="min-h-11 gap-1.5 border border-input px-3 text-sm text-foreground hover:bg-secondary"
           aria-expanded={open}
           onClick={() => setOpen(x => !x)}
         >
@@ -176,7 +176,7 @@ export function PropCard({ row, box, now, busy, onRemove, onEdit, marks = null }
           type="button"
           variant="ghost"
           size="sm"
-          className="min-h-10 min-w-10 gap-1.5 px-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="min-h-11 min-w-11 gap-1.5 border border-input px-3 text-foreground hover:bg-secondary"
           disabled={busy}
           onClick={() => setEditing(true)}
         >
@@ -188,7 +188,7 @@ export function PropCard({ row, box, now, busy, onRemove, onEdit, marks = null }
           variant="ghost"
           size="sm"
           disabled={busy}
-          className="-mr-2 ml-1 min-h-10 min-w-10 gap-1.5 px-2 text-muted-foreground hover:bg-perda/5 hover:text-perda"
+          className="min-h-11 min-w-11 gap-1.5 px-3 text-perda hover:bg-perda/15 hover:text-perda"
           onClick={() => onRemove(row)}
         >
           <Trash2 className="size-4" aria-hidden="true" />
@@ -200,7 +200,7 @@ export function PropCard({ row, box, now, busy, onRemove, onEdit, marks = null }
         {!insight ? <p role="status" className="text-sm leading-5 text-muted-foreground">{error || 'Carregando os jogos do jogador…'}</p> : <>
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             <StatusBadge status={insight.status} />
-            <span className="min-w-0 text-xs leading-5 text-muted-foreground">
+            <span className="min-w-0 text-sm leading-5 text-muted-foreground">
               {insight.status ? 'Status na última atualização da ESPN: confira a escalação perto do jogo.' : 'Sem lesão listada pela ESPN.'}
             </span>
           </div>

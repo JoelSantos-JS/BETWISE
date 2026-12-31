@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 /** Foto do jogador dentro de um anel com os 4 quartos do jogo: cada arco enche conforme o relógio anda. */
 export function QuarterRing({ src, alt, elapsed, tone, size = 76, className }: { src?: string | null; alt: string; elapsed: number; tone: 'idle' | 'live' | 'won' | 'lost'; size?: number; className?: string }) {
   const r = 34, c = 2 * Math.PI * r, gap = 5, seg = c / 4 - gap;
-  const stroke = tone === 'won' ? 'stroke-emerald-400' : tone === 'lost' ? 'stroke-rose-400' : tone === 'live' ? 'stroke-primary' : 'stroke-muted-foreground/40';
+  const stroke = tone === 'won' ? 'stroke-ganho' : tone === 'lost' ? 'stroke-perda' : tone === 'live' ? 'stroke-primary' : 'stroke-muted-foreground/40';
   const ot = elapsed > 1;
   return (
     <div className={cn('relative isolate shrink-0', className)} style={className ? undefined : { width: size, height: size }}>

@@ -118,11 +118,11 @@ export function SurebetCalculator() {
             </CardHeader>
             <CardContent className="space-y-4">
                 <div className={cn("md:col-span-3 p-4 border rounded-lg flex items-center gap-3",
-                    isSurebet ? "bg-green-500/5 border-green-500/20" : "bg-red-500/5 border-red-500/20"
+                    isSurebet ? "bg-ganho/5 border-ganho/20" : "bg-perda/5 border-perda/20"
                 )}>
-                    {isSurebet ? <ShieldCheck className="w-6 h-6 text-green-500" /> : <AlertCircle className="w-6 h-6 text-red-500" />}
+                    {isSurebet ? <ShieldCheck className="w-6 h-6 text-ganho" /> : <AlertCircle className="w-6 h-6 text-perda" />}
                     <div>
-                        <h3 className={cn("font-bold", isSurebet ? "text-green-500" : "text-red-500")}>
+                        <h3 className={cn("font-bold", isSurebet ? "text-ganho" : "text-perda")}>
                             {isSurebet ? "LUCRO GARANTIDO (SUREBET)" : "PREJUÍZO CALCULADO"}
                         </h3>
                         <p className="text-sm text-muted-foreground">
@@ -141,13 +141,13 @@ export function SurebetCalculator() {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div className='p-4 bg-background rounded-lg'>
                         <p className="text-sm text-muted-foreground flex items-center gap-2 mb-1"><DollarSign /> Lucro/Prejuízo</p>
-                        <p className={cn("text-2xl font-bold", isSurebet ? "text-green-500" : "text-destructive")}>
+                        <p className={cn("text-2xl font-bold", isSurebet ? "text-ganho" : "text-destructive")}>
                             {calculation.lucro.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                         </p>
                     </div>
                         <div className='p-4 bg-background rounded-lg'>
                         <p className="text-sm text-muted-foreground flex items-center gap-2 mb-1"><Percent /> Retorno sobre Investimento (ROI)</p>
-                        <p className={cn("text-2xl font-bold", isSurebet ? "text-green-500" : "text-destructive")}>
+                        <p className={cn("text-2xl font-bold", isSurebet ? "text-ganho" : "text-destructive")}>
                             {calculation.roi.toFixed(2)}%
                         </p>
                     </div>

@@ -97,9 +97,9 @@ function Banner({ card, onShow, onClose }: { card: SettledCard; onShow: (card: S
 
   const Icon = card.tone === 'green' ? Trophy : card.tone === 'red' ? XCircle : Undo2;
   const tone = card.tone === 'green'
-    ? { box: 'border-emerald-500/40', icon: 'bg-emerald-500/15 text-emerald-500', amount: 'text-emerald-500' }
+    ? { box: 'border-ganho/40', icon: 'bg-ganho/15 text-ganho', amount: 'text-ganho' }
     : card.tone === 'red'
-      ? { box: 'border-rose-500/40', icon: 'bg-rose-500/15 text-rose-500', amount: 'text-rose-500' }
+      ? { box: 'border-perda/40', icon: 'bg-perda/15 text-perda', amount: 'text-perda' }
       : { box: 'border-border', icon: 'bg-muted text-muted-foreground', amount: 'text-muted-foreground' };
   const detail = [card.market, card.event].filter(Boolean).join(' · ');
   return (

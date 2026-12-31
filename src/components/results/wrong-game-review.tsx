@@ -85,7 +85,7 @@ export function WrongGameReview({ className }: { className?: string }) {
   return (
     <section
       aria-labelledby="wrong-game-title"
-      className={cn('superficie min-w-0 px-4 py-5 sm:px-6 sm:py-6', className)}
+      className={cn('superficie min-w-0 border-aviso/40 px-4 py-5 sm:px-6 sm:py-6', className)}
     >
       <div className="min-w-0 space-y-1.5">
         <h2
@@ -114,19 +114,19 @@ export function WrongGameReview({ className }: { className?: string }) {
             className="flex min-w-0 flex-col gap-3 py-4 last:pb-0 lg:flex-row lg:items-center lg:justify-between lg:gap-6"
           >
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold leading-5">{b.event}</p>
-              <p className="mt-1 text-xs leading-5 tabular-nums text-muted-foreground">
+              <p className="text-base font-semibold leading-6">{b.event}</p>
+              <p className="mt-0.5 text-sm leading-6 tabular-nums text-muted-foreground">
                 {betMarket(b)} · registrada {when(b.date)}
               </p>
-              <p className="mt-2 text-sm leading-6">
+              <p className="mt-1 text-[15px] leading-6">
                 {RESULT[b.status] ?? 'Conferida'} com {b.autoCheck?.fixture?.split(' · ')[0] ?? 'outro jogo'}, {when(b.autoCheck!.kickoff!)}{wrongGame(b) === 'antigo' ? ', que acabou antes do registro' : ', que parece ser de outro time'}
               </p>
             </div>
             <div className="flex min-w-0 flex-wrap items-center gap-2 lg:shrink-0">
               <Button
                 size="sm"
-                variant="secondary"
-                className="min-h-11 px-4"
+                variant="ghost"
+                className="min-h-11 gap-2 border border-primary/50 bg-primary/15 px-4 text-[15px] font-semibold text-primary hover:bg-primary hover:text-primary-foreground"
                 disabled={busy !== null}
                 onClick={() => void act(b, true)}
               >
@@ -135,7 +135,7 @@ export function WrongGameReview({ className }: { className?: string }) {
               <Button
                 size="sm"
                 variant="ghost"
-                className="min-h-11 px-3 text-muted-foreground"
+                className="min-h-11 border border-input px-3.5 text-sm font-medium text-foreground hover:bg-secondary"
                 disabled={busy !== null}
                 onClick={() => void act(b, false)}
               >

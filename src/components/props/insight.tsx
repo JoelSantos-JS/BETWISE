@@ -40,7 +40,7 @@ export function ProjectionCard({ p, market, className }: { p: Projection; market
       {p.chance !== null && (
         <dl className="mt-5 grid min-w-0 grid-cols-3 items-end gap-x-3 sm:gap-x-5">
           {([['Chance estimada', pct(p.chance), ''], ['Odd pede', p.implied !== null ? pct(p.implied) : '—', ''],
-            ['EV estimado', p.ev !== null ? (p.ev > 0 ? '+' : '') + pct(p.ev) : '—', p.ev === null ? '' : p.ev > 0 ? 'text-emerald-300' : 'text-rose-300']] as const).map(([l, val, c]) => (
+            ['EV estimado', p.ev !== null ? (p.ev > 0 ? '+' : '') + pct(p.ev) : '—', p.ev === null ? '' : p.ev > 0 ? 'text-ganho' : 'text-perda']] as const).map(([l, val, c]) => (
             <div key={l} className="min-w-0">
               <dt className="text-xs font-medium leading-5 text-muted-foreground">{l}</dt>
               <dd className={cn('numero mt-1 text-lg font-semibold leading-tight sm:text-xl', c)}>{val}</dd>

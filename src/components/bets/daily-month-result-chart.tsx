@@ -11,10 +11,10 @@ import { cn, formatBRL } from "@/lib/utils";
 import type { DayResult } from "@/lib/daily-results";
 
 const compact = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
-const realizedColor = "#44d7a8";
-const negativeColor = "#fb7185";
-const forecastColor = "#fbbf63";
-const accumulatedColor = "#7dd3fc";
+const realizedColor = "hsl(var(--ganho))";
+const negativeColor = "hsl(var(--perda))";
+const forecastColor = "hsl(var(--aviso))";
+const accumulatedColor = "hsl(var(--chart-2))";
 
 type Props = {
   data: DayResult[]; monthLabel: string; firstWeekday: number; isLoading?: boolean;
@@ -45,7 +45,7 @@ function DailyPanel({ data, monthLabel, firstWeekday, isLoading, showForecast, s
   const best = settledDays.reduce<DayResult | null>((top, d) => !top || d.profit > top.profit ? d : top, null);
 
   return (
-    <Card aria-label="Resultados por dia do mês" className="superficie border-0 shadow-none">
+    <Card aria-label="Resultados por dia do mês" className="superficie shadow-none">
       <CardHeader className="flex flex-wrap gap-x-5 gap-y-3 space-y-0 p-4 pb-5 sm:flex-row sm:items-center sm:justify-between sm:p-6 sm:pb-6">
         <div className="min-w-0">
           <h2 className="text-base font-semibold tracking-[-0.025em] sm:text-lg">
@@ -178,7 +178,7 @@ function DailyPanel({ data, monthLabel, firstWeekday, isLoading, showForecast, s
                 <ComposedChart data={points} margin={{ left: 0, right: 7, top: 9, bottom: 0 }}>
                   <defs>
                     <pattern id={patternId} width={7} height={7} patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
-                      <rect width={7} height={7} fill="#40331b" />
+                      <rect width={7} height={7} fill="hsl(var(--aviso) / 0.2)" />
                       <path d="M0 0V7" stroke={forecastColor} strokeWidth={2} />
                     </pattern>
                   </defs>

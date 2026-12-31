@@ -125,13 +125,13 @@ export function TradingCalculator() {
                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-center">
                     <div className="p-4 bg-muted rounded-lg">
                         <p className="text-sm text-muted-foreground">Se ganhar na Casa (Back vence)</p>
-                        <p className={cn("text-2xl font-bold", calculatedValues.profitIfBackWins >= 0 ? "text-green-500" : "text-destructive")}>
+                        <p className={cn("text-2xl font-bold", calculatedValues.profitIfBackWins >= 0 ? "text-ganho" : "text-destructive")}>
                            {calculatedValues.profitIfBackWins.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                         </p>
                     </div>
                      <div className="p-4 bg-muted rounded-lg">
                         <p className="text-sm text-muted-foreground">Se ganhar na Exchange (Lay vence)</p>
-                        <p className={cn("text-2xl font-bold", calculatedValues.profitIfLayWins >= 0 ? "text-green-500" : "text-destructive")}>
+                        <p className={cn("text-2xl font-bold", calculatedValues.profitIfLayWins >= 0 ? "text-ganho" : "text-destructive")}>
                            {calculatedValues.profitIfLayWins.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                         </p>
                     </div>

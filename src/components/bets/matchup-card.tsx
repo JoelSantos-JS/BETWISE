@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const odd = (n: number) => new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
-const BAR = { team1: 'bg-primary', draw: 'bg-muted-foreground/40', team2: 'bg-amber-500' } as const;
+const BAR = { team1: 'bg-primary', draw: 'bg-muted-foreground/40', team2: 'bg-aviso' } as const;
 
 const absenceText = (a: Absence) => `${a.name} (${a.note})`;
 

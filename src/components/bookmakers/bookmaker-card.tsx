@@ -57,9 +57,9 @@ export function BookmakerCard({ bookmaker, onEdit, onDelete, hideCurrentBalance 
                          </div>
                     </div>
                      <div className="flex items-center gap-2">
-                        {profit >= 0 ? <TrendingUp className="w-5 h-5 text-green-500" /> : <TrendingDown className="w-5 h-5 text-destructive" />}
+                        {profit >= 0 ? <TrendingUp className="w-5 h-5 text-ganho" /> : <TrendingDown className="w-5 h-5 text-destructive" />}
                          <div>
-                            <p className={cn("font-semibold", profit >= 0 ? "text-green-500" : "text-destructive")}>
+                            <p className={cn("font-semibold", profit >= 0 ? "text-ganho" : "text-destructive")}>
                                 {hideCurrentBalance ? hiddenValue : profit.toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'})}
                             </p>
                             <p className="text-xs text-muted-foreground">Lucro/Prejuízo</p>

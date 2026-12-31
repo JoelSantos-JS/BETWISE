@@ -242,7 +242,7 @@ export function PropsPanel({ uid, day, today, marks = null }: { uid: string; day
         <Button
           type="button"
           variant={adding ? 'ghost' : 'default'}
-          className="min-h-10 gap-2 px-4"
+          className="min-h-11 gap-2 px-4 text-[15px] font-semibold"
           aria-expanded={adding}
           onClick={() => setAdding(x => !x)}
         >
@@ -271,7 +271,7 @@ export function PropsPanel({ uid, day, today, marks = null }: { uid: string; day
         </>}
 
       {day === today && unlinked.length > 0 && (
-        <details className="group mt-4 min-w-0 border-t py-2 text-sm">
+        <details className="group mt-4 min-w-0 border-t py-2 text-[15px]">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-sm font-medium text-aviso [&::-webkit-details-marker]:hidden">
             <span className="min-w-0 [overflow-wrap:anywhere]">
               {unlinked.length === 1 ? '1 aposta de jogador pendente ficou fora do painel' : `${unlinked.length} apostas de jogador pendentes ficaram fora do painel`}
@@ -284,13 +284,13 @@ export function PropsPanel({ uid, day, today, marks = null }: { uid: string; day
                 {b.betType}
                 {b.event ? <span className="font-normal text-muted-foreground"> · {b.event}</span> : null}
               </p>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">{note}</p>
+              <p className="mt-1 text-sm leading-5 text-muted-foreground">{note}</p>
               {pick && <div className="mt-3 flex min-w-0 flex-wrap gap-1.5">
-                {PICKS.map(m => <Button key={m} type="button" size="sm" variant="secondary" className="min-h-10 max-w-full whitespace-normal px-3" disabled={busy} onClick={() => void pickMarket(b, m)}>{PROP_MARKETS[m].label}</Button>)}
+                {PICKS.map(m => <Button key={m} type="button" size="sm" variant="secondary" className="min-h-11 max-w-full whitespace-normal px-3" disabled={busy} onClick={() => void pickMarket(b, m)}>{PROP_MARKETS[m].label}</Button>)}
               </div>}
             </li>)}
           </ul>
-          <p className="mt-2 text-xs leading-5 text-muted-foreground">Ao escolher o mercado ou corrigir o texto em Minhas apostas, a aposta entra no painel sozinha.</p>
+          <p className="mt-2 text-sm leading-5 text-muted-foreground">Ao escolher o mercado ou corrigir o texto em Minhas apostas, a aposta entra no painel sozinha.</p>
         </details>
       )}
 

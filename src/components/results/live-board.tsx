@@ -69,20 +69,20 @@ function Tile({ entry }: { entry: LiveEntry }) {
         )}
 
         <div className="min-w-0 flex-1">
-          <p className="break-words text-sm font-semibold leading-5">
+          <p className="break-words text-base font-semibold leading-6">
             {teams[0]}{teams[1] ? ` x ${teams[1]}` : ''}
           </p>
-          <p className="mt-0.5 break-words text-xs leading-5 text-muted-foreground">{market}</p>
+          <p className="mt-0.5 break-words text-sm leading-5 text-muted-foreground">{market}</p>
         </div>
 
         <div className="max-w-[35%] shrink-0 text-right">
           {a !== null ? (
-            <p className="numero text-xl font-semibold">{a} x {b}</p>
+            <p className="numero text-2xl font-semibold leading-7">{a} x {b}</p>
           ) : (
-            <p className="text-xs leading-5 text-muted-foreground">{entry.kickoff ? dayTime(entry.kickoff) : 'Sem horário'}</p>
+            <p className="text-sm leading-5 text-muted-foreground">{entry.kickoff ? dayTime(entry.kickoff) : 'Sem horário'}</p>
           )}
 
-          {live && f?.clock && <p className="numero text-xs text-muted-foreground">{f.clock}</p>}
+          {live && f?.clock && <p className="numero text-sm text-muted-foreground">{f.clock}</p>}
         </div>
       </div>
 
@@ -90,17 +90,17 @@ function Tile({ entry }: { entry: LiveEntry }) {
         <div className="space-y-2">
           <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-sm">
             <span className="numero font-medium">{progress.text}</span>
-            <span className={cn('text-xs font-medium', progress.state === 'hit' ? 'text-ganho'
+            <span className={cn('text-sm font-medium', progress.state === 'hit' ? 'text-ganho'
               : progress.state === 'broken' ? 'text-perda' : 'text-muted-foreground')}>{progress.hint}</span>
           </div>
-          <div className="h-1 overflow-hidden rounded-full bg-secondary" aria-hidden="true">
-            <div className={cn('h-full rounded-full', progress.state === 'broken' ? 'bg-perda' : progress.state === 'hit' ? 'bg-ganho' : 'bg-muted-foreground')}
+          <div className="h-1.5 overflow-hidden rounded-full bg-secondary" aria-hidden="true">
+            <div className={cn('h-full rounded-full', progress.state === 'broken' ? 'bg-perda' : progress.state === 'hit' ? 'bg-ganho' : 'bg-primary')}
               style={{ width: `${Math.round(progress.ratio * 100)}%` }} />
           </div>
         </div>
       )}
 
-      <p className="mt-auto flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+      <p className="mt-auto flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
         <span className={cn('size-1.5 shrink-0 rounded-full', live ? 'bg-primary' : 'bg-muted-foreground')} aria-hidden="true" />
         {status}
       </p>
@@ -122,14 +122,14 @@ export function LiveBoard({ className, always = false }: { className?: string; a
         <h2 id="live-board-title" className="flex flex-wrap items-center gap-2 text-base font-semibold tracking-tight sm:text-lg">
           {always ? 'Futebol e jogos' : 'Ao vivo'}
           {liveCount > 0 && (
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium tracking-normal text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5 text-sm font-medium tracking-normal text-muted-foreground">
               <Radio className="size-3.5 text-primary" aria-hidden="true" />
               {liveCount} em campo
             </span>
           )}
         </h2>
 
-        <p className={cn("text-xs leading-5", error ? "text-perda" : "text-muted-foreground")} role="status">
+        <p className={cn("text-sm leading-5", error ? "text-perda" : "text-muted-foreground")} role="status">
           {error ?? (checkedAt ? `Atualização automática · última checagem às ${time(new Date(checkedAt).toISOString())}` : '')}
         </p>
       </div>
@@ -159,7 +159,7 @@ export function LiveBoard({ className, always = false }: { className?: string; a
               <li key={bet.id} className="min-w-0 break-words py-3">
                 <span className="font-medium">{bet.type === 'single' ? bet.betType : (bet.subBets ?? []).map(l => l.betType).filter(Boolean).join(' / ')}</span>
                 {bet.event ? <span className="text-muted-foreground"> · {bet.event}</span> : null}
-                <br /><span className="text-xs leading-5 text-muted-foreground">{reason}</span>
+                <br /><span className="text-sm leading-5 text-muted-foreground">{reason}</span>
               </li>
             ))}
           </ul>

@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { addDays, eachDayOfInterval, endOfMonth, format, startOfMonth } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { addDoc, collection, deleteDoc, doc, getDocs, query, updateDoc, where } from 'firebase/firestore';
-import { ArrowLeft, ArrowRight, CalendarDays, ChevronDown, Clock3, Plus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown, Clock3, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Cabecalho, Carregando, EstadoErro, EstadoVazio, Secao } from '@/components/base';
 import { useAuth } from '@/context/auth-context';
@@ -36,10 +36,20 @@ type Balance = {owner: string; rows: {id: string; name: string; free: number; op
 const statuses = {pending:'Pendente',won:'Green',lost:'Red',void:'Devolvida',cashed_out:'Cashout'};
 const style = {
  panel:'min-w-0 py-1',
- input:'min-h-10 w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2 text-base text-foreground tabular-nums placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm',
- muted:'text-sm leading-5 text-muted-foreground',
+ input:'min-h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2 text-base text-foreground tabular-nums placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+ muted:'text-sm leading-6 text-muted-foreground',
+ // Botões da tela: o de finalizar chama primeiro; os outros têm contorno para parecer botão.
+ principal:'min-h-11 gap-2 border border-primary/50 bg-primary/15 px-4 text-[15px] font-semibold text-primary hover:bg-primary hover:text-primary-foreground',
+ comum:'min-h-11 gap-2 border border-input bg-transparent px-3.5 text-sm font-medium text-foreground hover:bg-secondary',
 };
-const tone = (n: number) => n>0?'text-emerald-300':n<0?'text-rose-300':'text-muted-foreground';
+const situacao = {
+ pending:'bg-aviso/15 text-aviso',won:'bg-ganho/15 text-ganho',lost:'bg-perda/15 text-perda',
+ cashed_out:'bg-chart-4/15 text-chart-4',void:'bg-secondary text-muted-foreground',
+};
+const Situacao = ({status}: {status: Bet['status']}) => <span className={'inline-flex shrink-0 items-center rounded-md px-2.5 py-1 text-[13px] font-semibold leading-5 '+(situacao[status]??situacao.void)}>{statuses[status]??status}</span>;
+/** Pendentes primeiro; o resto fica na ordem em que veio. */
+const pendentesPrimeiro = (bets: Bet[]) => [...bets.filter(b=>b.status==='pending'),...bets.filter(b=>b.status!=='pending')];
+const tone = (n: number) => n>0?'text-ganho':n<0?'text-perda':'text-muted-foreground';
 const num = new Intl.NumberFormat('pt-BR',{maximumFractionDigits:2});
 const signed = (n: number) => (n>0?'+':'')+brl(n);
 
@@ -177,22 +187,24 @@ export function OperationWorkspace() {
       setEditing(null);setFeedback('Lançamento corrigido.');
     }catch{setFeedback('Não consegui corrigir o lançamento.');}finally{setBusy(false);}
   }
-  const resolveButton=(b:Bet)=><Button type="button" size="sm" variant="ghost" className={'min-h-10 px-3 text-sm font-medium '+(b.status==='pending'?'text-foreground hover:bg-muted':'text-muted-foreground hover:bg-muted hover:text-foreground')} disabled={busy} onClick={()=>setResolving(b)}>{b.status==='pending'?'Finalizar':'Corrigir'}</Button>;
-  const autoLine=(b:Bet)=>{const t=autoCheckText(b);return t?<p className="mt-1 text-xs leading-5 text-muted-foreground">{t}</p>:null;};
+  const resolveButton=(b:Bet,largo='')=>{const aberta=b.status==='pending';return <Button type="button" className={(aberta?style.principal:style.comum)+' '+largo} disabled={busy} onClick={()=>setResolving(b)}>
+    {aberta?<Check aria-hidden="true"/>:<Pencil aria-hidden="true"/>}{aberta?'Finalizar':'Corrigir'}
+  </Button>;};
+  const autoLine=(b:Bet)=>{const t=autoCheckText(b);return t?<p className="mt-1.5 text-sm leading-5 text-muted-foreground">{t}</p>:null;};
   const move=(d:string)=>{if(localDate(d)){setPicked(d);setFeedback('');}};
   if(authLoading)return <Carregando rotulo="Restaurando sessão…" linhas={3}/>;
   if(!uid)return <EstadoVazio titulo="Acesso restrito" acao={<Link href="/login" className="link-acao">Entrar para acessar a operação</Link>}/>;
   const noteForm = (kind:OperationEntry['kind']) => (
     <form onSubmit={ev=>void save(ev,kind)} className="mt-4 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end">
-      <label className="grid min-w-0 flex-1 gap-1.5 text-sm font-medium">
+      <label className="grid min-w-0 flex-1 gap-1.5 text-[15px] font-medium">
         {kind==='note'?'Nova conferência':'Descrição do ajuste'}
         <input required maxLength={180} autoComplete="off" name="title" className={style.input}/>
       </label>
-      {kind==='adjustment'&&<label className="grid min-w-0 gap-1.5 text-sm font-medium sm:w-40">
+      {kind==='adjustment'&&<label className="grid min-w-0 gap-1.5 text-[15px] font-medium sm:w-40">
         Valor em R$
         <input required name="amount" type="text" placeholder="-7,00" autoComplete="off" className={style.input}/>
       </label>}
-      <Button variant="secondary" className="min-h-10" disabled={busy||!current}>{kind==='note'?'Anotar':'Lançar ajuste'}</Button>
+      <Button className="min-h-11 px-5 text-[15px] font-semibold" disabled={busy||!current}>{kind==='note'?'Anotar':'Lançar ajuste'}</Button>
     </form>
   );
   const renderEntry=(x:OperationEntry)=>editing===x.id
@@ -207,17 +219,17 @@ export function OperationWorkspace() {
           <input required name="amount" type="text" autoComplete="off" defaultValue={num.format((x.amountCents??0)/100)} className={style.input}/>
         </label>}
         <div className="flex flex-wrap gap-1">
-          <Button size="sm" variant="secondary" className="min-h-10" disabled={busy}>Salvar</Button>
-          <Button type="button" size="sm" variant="ghost" className="min-h-10" onClick={()=>setEditing(null)}>Cancelar</Button>
+          <Button className="min-h-11 px-5 font-semibold" disabled={busy}>Salvar</Button>
+          <Button type="button" variant="ghost" className={style.comum} onClick={()=>setEditing(null)}>Cancelar</Button>
         </div>
       </form>
     </li>
-    :<li key={x.id} className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 py-3 text-sm">
+    :<li key={x.id} className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 py-3 text-[15px]">
       <span className="mr-auto min-w-0 [overflow-wrap:anywhere]">{x.title}</span>
       {x.kind!=='note'&&<strong className={'numero font-semibold '+tone(x.amountCents??0)}>{signed(x.amountCents??0)}</strong>}
-      <span className="flex flex-wrap items-center gap-3">
-        <Button type="button" variant="ghost" size="sm" className="min-h-10 text-muted-foreground" disabled={busy} aria-label={'Corrigir '+x.title} onClick={()=>setEditing(x.id)}>Corrigir</Button>
-        <Button type="button" variant="ghost" size="sm" className="min-h-10 text-muted-foreground hover:bg-perda/5 hover:text-perda" disabled={busy} aria-label={'Remover '+x.title} onClick={()=>void remove(x.id)}>Remover</Button>
+      <span className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="ghost" className={style.comum} disabled={busy} aria-label={'Corrigir '+x.title} onClick={()=>setEditing(x.id)}><Pencil aria-hidden="true"/>Corrigir</Button>
+        <Button type="button" variant="ghost" className="min-h-11 gap-2 px-3 text-perda hover:bg-perda/15 hover:text-perda" disabled={busy} aria-label={'Remover '+x.title} onClick={()=>void remove(x.id)}><Trash2 aria-hidden="true"/>Remover</Button>
       </span>
     </li>;
   return <div className="pagina text-foreground">
@@ -232,23 +244,23 @@ export function OperationWorkspace() {
         </>
       }
       acoes={
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
-          <Button size="icon" variant="ghost" className="size-10 shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Dia anterior" onClick={()=>move(shiftDay(day,-1))}>
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+          <Button size="icon" variant="ghost" className="size-11 shrink-0 border border-input text-foreground hover:bg-secondary" aria-label="Dia anterior" onClick={()=>move(shiftDay(day,-1))}>
             <ArrowLeft className="size-4" aria-hidden="true"/>
           </Button>
           <label className="flex min-w-0 items-center gap-2">
             <CalendarDays className="hidden size-4 shrink-0 text-muted-foreground sm:block" aria-hidden="true"/>
-            <input aria-label="Data da operação" className="h-10 min-w-0 max-w-[10.5rem] rounded-lg bg-muted px-2.5 text-base font-medium tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm" type="date" value={day} onChange={e=>move(e.target.value)}/>
+            <input aria-label="Data da operação" className="h-11 min-w-0 max-w-[10.5rem] rounded-lg border border-input bg-card px-2.5 text-base font-medium tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" type="date" value={day} onChange={e=>move(e.target.value)}/>
           </label>
-          <Button size="icon" variant="ghost" className="size-10 shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Dia seguinte" onClick={()=>move(shiftDay(day,1))}>
+          <Button size="icon" variant="ghost" className="size-11 shrink-0 border border-input text-foreground hover:bg-secondary" aria-label="Dia seguinte" onClick={()=>move(shiftDay(day,1))}>
             <ArrowRight className="size-4" aria-hidden="true"/>
           </Button>
-          {day!==today&&<Button variant="ghost" className="min-h-10 px-2 text-sm" onClick={()=>setPicked(null)}>Hoje</Button>}
+          {day!==today&&<Button variant="ghost" className={style.comum} onClick={()=>setPicked(null)}>Hoje</Button>}
         </div>
       }
     />
 
-    <div role="status" aria-live="polite" className={feedback?'superficie px-4 py-3 text-sm leading-5':'sr-only'}>{feedback}</div>
+    <div role="status" aria-live="polite" className={feedback?'rounded-xl border border-primary/40 bg-primary/10 px-4 py-3 text-[15px] leading-6':'sr-only'}>{feedback}</div>
 
     {error?.key===key?
       <EstadoErro titulo={error.text} descricao={<Button variant="ghost" className="min-h-10 px-0 text-foreground hover:bg-transparent hover:underline" onClick={()=>setRound(x=>x+1)}>Tentar de novo</Button>}/>:
@@ -262,7 +274,7 @@ export function OperationWorkspace() {
             <dd className={'numero mt-2 text-[clamp(2rem,5vw,3.25rem)] font-semibold leading-[1.1] tracking-[-0.045em] '+tone(s.realized)}>
               {brl(s.realized)}
             </dd>
-            <dd className={'mt-3 text-xs leading-5 '+(s.unverified?'text-aviso':'text-muted-foreground')}>
+            <dd className={'mt-3 text-[15px] leading-6 '+(s.unverified?'text-aviso':'text-muted-foreground')}>
               {s.unverified?s.unverified+' com resultado a conferir':'Resultado realizado'}
             </dd>
           </div>
@@ -274,16 +286,16 @@ export function OperationWorkspace() {
               ['Apostas do dia',String(s.total),'',s.done+' concluídas · '+s.pending+' pendentes'],
             ]).map(([label,value,c,help])=>
               <div key={label} className="min-w-0 last:col-span-2 last:grid last:grid-cols-[1fr_auto] last:items-center last:gap-x-3 last:border-t last:pt-4 sm:last:col-span-1 sm:last:block sm:last:border-0 sm:last:pt-0">
-                <dt className="text-xs font-medium leading-5 text-muted-foreground sm:text-sm">{label}</dt>
+                <dt className="text-sm font-medium leading-5 text-muted-foreground sm:text-[15px]">{label}</dt>
                 <dd className={'numero mt-1 text-lg font-semibold leading-tight sm:text-xl 2xl:text-2xl '+c}>{value}</dd>
-                <dd className="col-span-2 mt-1.5 text-xs leading-5 text-muted-foreground">{help}</dd>
+                <dd className="col-span-2 mt-1.5 text-sm leading-5 text-muted-foreground">{help}</dd>
               </div>
             )}
           </div>
         </dl>
 
         <details className="group mt-5 min-w-0 border-t pt-2">
-          <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-3 rounded-sm text-sm font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-sm text-[15px] font-medium text-foreground [&::-webkit-details-marker]:hidden">
             Evolução e calendário
             <ChevronDown aria-hidden="true" className="size-4 shrink-0 transition-transform group-open:rotate-180"/>
           </summary>
@@ -293,7 +305,7 @@ export function OperationWorkspace() {
                 <h2 className="text-base font-semibold tracking-tight">Resultado por dia</h2>
                 <div className="flex gap-1">
                   {(['month','week'] as const).map(x=>
-                    <Button key={x} size="sm" variant={mode===x?'secondary':'ghost'} className="min-h-10" aria-pressed={mode===x} onClick={()=>setMode(x)}>
+                    <Button key={x} size="sm" variant={mode===x?'secondary':'ghost'} className="min-h-11 px-4" aria-pressed={mode===x} onClick={()=>setMode(x)}>
                       {x==='month'?'Mês':'7 dias'}
                     </Button>
                   )}
@@ -302,7 +314,7 @@ export function OperationWorkspace() {
               <div className="my-5 grid min-w-0 grid-cols-2 gap-4 text-sm sm:grid-cols-4">
                 {[['Líquido',brl(total)],['Média/dia',brl(Math.round(total/Math.max(1,validDays.length)))],['Melhor dia',best==null?'—':brl(best)],['Dias positivos',String(validDays.filter(x=>x.n>0).length)]].map(([l,v])=>
                   <div key={l} className="min-w-0">
-                    <p className="text-xs leading-5 text-muted-foreground">{l}</p>
+                    <p className="text-sm leading-5 text-muted-foreground">{l}</p>
                     <strong className="numero mt-1 block font-semibold">{v}</strong>
                   </div>
                 )}
@@ -310,7 +322,7 @@ export function OperationWorkspace() {
               <div className="tabela-responsiva pb-2">
                 <div className="grid h-40 auto-cols-fr grid-flow-col gap-px" style={{minWidth:mode==='week'?0:seriesPoints.length*16}}>
                   {seriesPoints.map(({d,n},i)=>
-                    <button type="button" key={d} aria-current={d===day?'date':undefined} aria-label={d+' '+signed(n)} title={d+' '+signed(n)} onClick={()=>move(d)} className={'relative flex min-w-0 items-end justify-center rounded-sm px-px pb-0.5 text-[11px] tabular-nums text-muted-foreground hover:bg-muted focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring '+(d===day?'bg-accent text-primary':'')}>
+                    <button type="button" key={d} aria-current={d===day?'date':undefined} aria-label={d+' '+signed(n)} title={d+' '+signed(n)} onClick={()=>move(d)} className={'relative flex min-w-0 items-end justify-center rounded-sm px-px pb-0.5 text-xs tabular-nums text-muted-foreground hover:bg-muted focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring '+(d===day?'bg-accent text-primary':'')}>
                       <span aria-hidden="true" className="absolute inset-x-0 top-1/2 h-px bg-border"/>
                       <span aria-hidden="true" className={'absolute inset-x-[18%] rounded-sm '+(n<0?'top-1/2 bg-perda':n>0?'bottom-1/2 bg-ganho':'bottom-1/2 bg-border')} style={{height:n?Math.max(3,Math.abs(n)*36/max)+'%':'1px'}}/>
                       {mode==='week'||i===0||(i+1)%5===0?Number(d.slice(-2)):''}
@@ -321,11 +333,11 @@ export function OperationWorkspace() {
             </section>
 
             <section className="min-w-0 xl:border-l xl:pl-6" aria-label="Calendário da operação">
-              <h2 className="text-sm font-semibold first-letter:uppercase">{format(date,"MMMM 'de' yyyy",{locale:ptBR})}</h2>
+              <h2 className="text-base font-semibold first-letter:uppercase">{format(date,"MMMM 'de' yyyy",{locale:ptBR})}</h2>
               <div className="mt-4 grid grid-cols-7 gap-y-1 text-center sm:gap-1">
-                {['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map(x=><span key={x} className="pb-1 text-xs text-muted-foreground">{x}</span>)}
+                {['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map(x=><span key={x} className="pb-1 text-[13px] text-muted-foreground">{x}</span>)}
                 {Array.from({length:startOfMonth(date).getDay()},(_,i)=><span key={'gap'+i} aria-hidden="true"/>)}
-                {days.map(d=>{const n=sum(d).realized;return <button key={d} type="button" aria-current={d===day?'date':undefined} aria-label={d+(d===today?' hoje':'')+' '+signed(n)} title={signed(n)} onClick={()=>move(d)} className={'relative min-h-10 min-w-0 rounded-lg text-sm font-medium tabular-nums hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring '+(d===day?'bg-accent ring-1 ring-inset ring-primary ':'')+(n>0?'text-ganho':n<0?'text-perda':'text-muted-foreground')}>
+                {days.map(d=>{const n=sum(d).realized;return <button key={d} type="button" aria-current={d===day?'date':undefined} aria-label={d+(d===today?' hoje':'')+' '+signed(n)} title={signed(n)} onClick={()=>move(d)} className={'relative min-h-11 min-w-0 rounded-lg text-[15px] font-medium tabular-nums hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring '+(d===day?'ring-2 ring-inset ring-primary ':'')+(n>0?'bg-ganho/10 text-ganho':n<0?'bg-perda/10 text-perda':'text-muted-foreground')}>
                   {Number(d.slice(-2))}
                   {d===today&&<span className="absolute bottom-1 left-1/2 size-1 -translate-x-1/2 rounded-full bg-primary" aria-hidden="true"/>}
                 </button>;})}
@@ -343,7 +355,7 @@ export function OperationWorkspace() {
       <Secao
         titulo={<span id="op-sures">Surebets</span>}
         acoes={
-          <Link href="/dashboard/add-bet" className="link-acao">
+          <Link href="/dashboard/add-bet" className={"inline-flex items-center rounded-md "+style.comum}>
             <Plus aria-hidden="true" className="size-4"/>
             Registrar aposta já feita
           </Link>
@@ -354,82 +366,83 @@ export function OperationWorkspace() {
           <EstadoVazio titulo="Nenhuma surebet neste dia." className="min-h-0 items-start px-0 py-4 text-left"/>
         }
 
-        <div className="min-w-0 divide-y divide-border/70">
-          {bets.filter(b=>b.type!=='single').map(b=>{
+        <div className="grid min-w-0 gap-3 sm:gap-4">
+          {pendentesPrimeiro(bets).filter(b=>b.type!=='single').map(b=>{
             const net=betNet(b), cover=confirmedCover(b), possible=coverCandidate(b);
-            return <article key={b.id} className="min-w-0 py-5 first:pt-2">
-              <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-5 gap-y-2">
-                <div className="min-w-0 flex-1 basis-48">
-                  <h3 className="text-[15px] font-semibold leading-6 tracking-tight sm:text-base">
+            return <article key={b.id} className="superficie min-w-0 p-4 sm:p-5">
+              <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+                <div className="min-w-0 flex-1">
+                  <div className="mb-2 flex flex-wrap items-center gap-2">
+                    <Situacao status={b.status}/>
+                    <span className="text-sm text-muted-foreground">{b.type==='pa_surebet'?'P.A. Surebet':'Surebet'}</span>
+                  </div>
+                  <h3 className="text-[17px] font-semibold leading-6 tracking-tight sm:text-lg">
                     <EventWithBadges event={b.event} marks={marks}/>
                   </h3>
-                  <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs leading-5 text-muted-foreground sm:text-sm">
-                    {b.type==='pa_surebet'?'P.A. Surebet':'Surebet'}
-                    <span aria-hidden="true">·</span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span aria-hidden="true" className={'size-1.5 rounded-full '+(b.status==='pending'?'bg-aviso':b.status==='won'?'bg-ganho':b.status==='lost'?'bg-perda':b.status==='cashed_out'?'bg-chart-4':'bg-muted-foreground')}/>
-                      {statuses[b.status]}
-                    </span>
-                  </p>
                   {autoLine(b)}
                 </div>
-                <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm sm:justify-end">
-                  <div className="numero min-w-0 font-semibold sm:text-right">
-                    {b.status==='pending'?cover?
-                      <span className={tone(cover.net)}>Confirmado: {signed(cover.net)}{cover.pct!=null&&' · '+num.format(cover.pct)+'%'}</span>:
-                      <span className="text-aviso">Cobertura a conferir</span>:
-                      net===null?<span className="text-aviso">Resultado a conferir</span>:
-                      <span className={tone(net)}>Realizado: {signed(net)}</span>}
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-5 gap-y-3 sm:shrink-0 sm:justify-end">
+                  <div className="min-w-0 sm:text-right">
+                    {b.status==='pending'?cover?<>
+                      <p className="text-sm text-muted-foreground">Confirmado{cover.pct!=null&&' · '+num.format(cover.pct)+'%'}</p>
+                      <p className={'numero text-xl font-semibold leading-7 '+tone(cover.net)}>{signed(cover.net)}</p></>:
+                      <p className="text-[15px] font-medium text-aviso">Cobertura a conferir</p>:
+                      net===null?<p className="text-[15px] font-medium text-aviso">Resultado a conferir</p>:<>
+                      <p className="text-sm text-muted-foreground">Realizado</p>
+                      <p className={'numero text-xl font-semibold leading-7 '+tone(net)}>{signed(net)}</p></>}
                   </div>
                   {resolveButton(b)}
                 </div>
               </div>
 
-              {!!b.subBets?.length&&<ul className="mt-4 grid min-w-0 gap-x-8 gap-y-3 sm:grid-cols-2 2xl:grid-cols-3">
+              {!!b.subBets?.length&&<ul className="mt-4 grid min-w-0 gap-2.5 sm:grid-cols-2 2xl:grid-cols-3">
                 {b.subBets.map((leg,i)=>{
                   const recorded=b.houseReturns?.[i], status=b.status==='pending'?'Pendente':b.status==='void'?'Devolvida':b.status==='cashed_out'?'Cashout':recorded==null?'Sem confirmação':recorded>0?'Bateu':'Não bateu';
                   const lay=recordedLayAmounts(leg.odds,leg.lay);
-                  return <li key={leg.id??i} className="min-w-0 text-sm">
-                    <p className="font-medium leading-5">
-                      {leg.bookmaker}
-                      <span className="font-normal text-muted-foreground"> · {leg.betType}</span>
+                  return <li key={leg.id??i} className={'min-w-0 rounded-lg border-l-[3px] bg-muted px-3.5 py-3 '+(status==='Bateu'?'border-ganho':status==='Não bateu'?'border-perda/60':'border-input')}>
+                    <div className="flex min-w-0 items-start justify-between gap-3">
+                      <p className="min-w-0 text-[15px] font-semibold leading-6 [overflow-wrap:anywhere]">{leg.bookmaker}</p>
+                      <p className="numero shrink-0 text-[15px] font-semibold leading-6">{num.format(leg.odds)}</p>
+                    </div>
+                    <p className="text-sm leading-5 text-muted-foreground [overflow-wrap:anywhere]">{leg.betType}</p>
+                    <p className="mt-2 text-sm leading-6 tabular-nums">
+                      <span className="text-muted-foreground">{lay?'Responsabilidade':'Stake'}</span> {brl(moneyCents(lay?.liabilityBrl??leg.stake))}
                     </p>
-                    <p className="mt-1 text-xs leading-5 tabular-nums text-muted-foreground sm:text-sm">
-                      Odd {num.format(leg.odds)} · {lay?'Responsabilidade':'Stake'} {brl(moneyCents(lay?.liabilityBrl??leg.stake))}
-                    </p>
-                    <p className="text-xs leading-5 tabular-nums text-muted-foreground">
-                      {recorded!=null?'Crédito '+brl(moneyCents(recorded)):b.status==='pending'&&!needsLayConfirmation(leg)?'Retorno possível '+brl(moneyCents(winningLegReturn(leg))):''}
-                      {(recorded!=null||(b.status==='pending'&&!needsLayConfirmation(leg)))&&' · '}
-                      {status}
+                    <p className="text-sm leading-6 tabular-nums">
+                      {recorded!=null?<><span className="text-muted-foreground">Crédito</span> {brl(moneyCents(recorded))}</>:b.status==='pending'&&!needsLayConfirmation(leg)?<><span className="text-muted-foreground">Retorno possível</span> {brl(moneyCents(winningLegReturn(leg)))}</>:null}
+                      {b.status!=='pending'&&<>
+                        {recorded!=null&&' · '}
+                        <span className={status==='Bateu'?'font-semibold text-ganho':'text-muted-foreground'}>{status}</span>
+                      </>}
                     </p>
                   </li>;
                 })}
               </ul>}
 
               {possible&&<div className="mt-3">
-                <label className="flex min-h-10 cursor-pointer items-start gap-3 py-2 text-sm leading-5 text-muted-foreground">
-                  <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" checked={!!cover} disabled={busy} onChange={ev=>void update(b,{operationCoverage:ev.target.checked?possible.signature:null})}/>
+                <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-input px-3.5 py-2.5 text-[15px] leading-6">
+                  <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-primary" checked={!!cover} disabled={busy} onChange={ev=>void update(b,{operationCoverage:ev.target.checked?possible.signature:null})}/>
                   <span>Conferi que os lados cobrem todos os desfechos, com um vencedor por vez.</span>
                 </label>
               </div>}
-              {!possible&&b.status==='pending'&&<p className="mt-3 text-xs leading-5 text-aviso">Sem cobertura confirmável neste cenário; não entra no previsto.</p>}
+              {!possible&&b.status==='pending'&&<p className="mt-3 text-sm leading-6 text-aviso">Sem cobertura confirmável neste cenário; não entra no previsto.</p>}
             </article>;
           })}
         </div>
 
         <ul className="min-w-0 divide-y divide-border/70">{entries.filter(x=>x.kind==='simple_surebet').map(renderEntry)}</ul>
 
-        <details className="group min-w-0 border-t pt-2">
-          <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-sm text-sm font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <details className="group mt-3 min-w-0">
+          <summary className="flex min-h-11 w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-lg border border-input px-3.5 py-2 text-[15px] font-medium hover:bg-secondary [&::-webkit-details-marker]:hidden">
             <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true"/>
             Lançar uma surebet simples só pelo resultado
           </summary>
           <form onSubmit={ev=>void save(ev,'simple_surebet')} className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
-            <label className="grid min-w-0 gap-1.5 text-sm">
+            <label className="grid min-w-0 gap-1.5 text-[15px] font-medium">
               Resultado líquido em R$
               <input required name="amount" type="text" placeholder="4,50" autoComplete="off" className={style.input}/>
             </label>
-            <Button variant="secondary" className="min-h-10" disabled={busy}>Salvar resultado</Button>
+            <Button className="min-h-11 px-5 font-semibold" disabled={busy}>Salvar resultado</Button>
           </form>
           <p className={'mt-2 '+style.muted}>Só para uma operação já liquidada e que ainda não está no histórico.</p>
         </details>
@@ -441,16 +454,16 @@ export function OperationWorkspace() {
       >
         {!bets.some(b=>b.type==='single')?
           <EstadoVazio titulo="Nenhuma tip neste dia." className="min-h-0 items-start px-0 py-4 text-left"/>:
-          <div className="min-w-0">
-            <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1.45fr)_minmax(0,1.1fr)_minmax(0,.85fr)_minmax(0,.9fr)_minmax(0,1.15fr)] gap-x-5 border-b pb-3 pt-2 text-xs font-medium text-muted-foreground xl:grid">
+          <div className="min-w-0 xl:rounded-xl xl:border xl:bg-card">
+            <div aria-hidden="true" className="hidden xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_minmax(0,.85fr)_minmax(0,.9fr)_minmax(0,1.5fr)] gap-x-5 border-b px-5 py-3.5 text-sm font-medium text-muted-foreground xl:grid">
               {['Jogo','Mercado / odd','Casa','Stake / resultado','Status / horário'].map(x=><span key={x}>{x}</span>)}
             </div>
-            <ul className="min-w-0 divide-y divide-border/70">
-              {bets.filter(b=>b.type==='single').map(b=>{
+            <ul className="grid min-w-0 gap-3 xl:block xl:divide-y">
+              {pendentesPrimeiro(bets).filter(b=>b.type==='single').map(b=>{
                 const n=betNet(b), pot=Number(b.odds)>1?moneyCents(Number(b.stake??0)*(Number(b.odds)-1)):null;
-                return <li key={b.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 py-4 text-sm xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1.1fr)_minmax(0,.85fr)_minmax(0,.9fr)_minmax(0,1.15fr)] xl:gap-x-5">
+                return <li key={b.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-2.5 rounded-xl border bg-card p-4 text-[15px] leading-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_minmax(0,.85fr)_minmax(0,.9fr)_minmax(0,1.5fr)] xl:items-center xl:gap-x-5 xl:rounded-none xl:border-x-0 xl:border-b-0 xl:bg-transparent xl:px-5 xl:first:border-t-0">
                   <div className="col-span-2 min-w-0 xl:col-span-1">
-                    <h3 className="font-semibold leading-5">
+                    <h3 className="text-base font-semibold leading-6">
                       <EventWithBadges event={b.event} marks={marks}/>
                     </h3>
                     {autoLine(b)}
@@ -459,7 +472,7 @@ export function OperationWorkspace() {
                   <div className="min-w-0 [overflow-wrap:anywhere]">
                     <span className="sr-only">Mercado / odd: </span>
                     {b.betType??'—'}<PlayerPickBadge bet={b} marks={marks}/>
-                    {b.odds!=null&&<div className="mt-0.5 text-xs leading-5 tabular-nums text-muted-foreground">Odd {num.format(b.odds)}</div>}
+                    {b.odds!=null&&<div className="text-sm leading-6 tabular-nums text-muted-foreground">Odd {num.format(b.odds)}</div>}
                   </div>
 
                   <div className="col-start-1 row-start-3 min-w-0 text-muted-foreground [overflow-wrap:anywhere] xl:col-auto xl:row-auto xl:text-foreground">
@@ -470,32 +483,32 @@ export function OperationWorkspace() {
                   <div className="numero col-start-2 row-start-2 min-w-0 max-w-[42vw] text-right xl:col-auto xl:row-auto xl:max-w-none xl:text-left">
                     <span className="sr-only">Stake / resultado: </span>
                     {brl(moneyCents(b.stake))}
-                    <div className={'mt-0.5 font-medium leading-5 '+(b.status==='pending'||n==null?'text-muted-foreground':tone(n))}>
+                    <div className={'font-semibold leading-6 '+(b.status==='pending'||n==null?'text-sm font-normal text-muted-foreground':tone(n))}>
                       {b.status==='pending'?(pot==null?'—':'pot. '+signed(pot)):b.status==='void'?'Devolvida':n==null?'A conferir':signed(n)}
                     </div>
                   </div>
 
                   <div className="col-span-2 min-w-0 xl:col-span-1">
                     <span className="sr-only">Status / horário: </span>
-                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 xl:-mt-2">
-                      <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-                        <span aria-hidden="true" className={'size-1.5 shrink-0 rounded-full '+(b.status==='pending'?'bg-aviso':b.status==='won'?'bg-ganho':b.status==='lost'?'bg-perda':b.status==='cashed_out'?'bg-chart-4':'bg-muted-foreground')}/>
-                        {statuses[b.status]}
+                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t pt-3 xl:border-0 xl:pt-0">
+                      <span className="flex items-center gap-2">
+                        <Situacao status={b.status}/>
+                        {liveByTime(b,now)&&<span className="whitespace-nowrap text-sm font-semibold text-perda">● LIVE</span>}
                       </span>
-                      {liveByTime(b,now)&&<span className="whitespace-nowrap text-xs font-semibold text-perda">● LIVE</span>}
                       {resolveButton(b)}
                     </div>
-                    {b.status==='pending'&&<details className="group min-w-0">
-                      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-sm text-xs font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
-                        <Clock3 aria-hidden="true" className="size-3.5 shrink-0"/>
+                    {b.status==='pending'&&<details className="group mt-1 min-w-0">
+                      <summary className="flex min-h-11 w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+                        <Clock3 aria-hidden="true" className="size-4 shrink-0"/>
                         <span className="min-w-0 tabular-nums [overflow-wrap:anywhere]">
-                          {b.tipKickoff?b.tipKickoff.replace('T',' '):'Horário de Brasília'}
+                          {b.tipKickoff?'Jogo '+b.tipKickoff.replace(/^\d{4}-(\d\d)-(\d\d)T/,'$2/$1 às '):'Informar horário'}
                         </span>
-                        <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 transition-transform group-open:rotate-180"/>
+                        <ChevronDown aria-hidden="true" className="size-4 shrink-0 transition-transform group-open:rotate-180"/>
                       </summary>
                       <form key={b.tipKickoff??'none'} className="mt-1 flex min-w-0 flex-wrap items-center gap-2 pb-2" onSubmit={ev=>{ev.preventDefault();const value=String(new FormData(ev.currentTarget).get('kickoff')??'');if(value&&(!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(value)||!localDate(value.slice(0,10)))){setFeedback('Informe uma data e hora válidas.');return;}void update(b,{tipKickoff:value||null});}}>
                         <input aria-label={'Horário de Brasília para '+b.event} className={style.input} name="kickoff" type="datetime-local" defaultValue={b.tipKickoff??''}/>
-                        <Button size="sm" variant="secondary" className="min-h-10" disabled={busy}>Salvar</Button>
+                        <span className="text-sm text-muted-foreground">Horário de Brasília</span>
+                        <Button className="min-h-11 px-5 font-semibold" disabled={busy}>Salvar</Button>
                       </form>
                     </details>}
                   </div>
@@ -509,16 +522,16 @@ export function OperationWorkspace() {
         titulo={<span id="op-open">Em aberto de outros dias</span>}
         descricao={<>Pendentes dos últimos {OPEN_DAYS} dias.</>}
       >
-        <ul className="min-w-0 divide-y divide-border/70">
-          {open.map(b=><li key={b.id} className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 py-3 text-sm">
-            <div className="mr-auto min-w-0 flex-1 basis-48">
-              <h3 className="font-medium"><EventWithBadges event={b.event} marks={marks}/></h3>
-              <p className="mt-1 text-xs leading-5 tabular-nums text-muted-foreground sm:text-sm">
+        <ul className="superficie min-w-0 divide-y px-4 sm:px-5">
+          {open.map(b=><li key={b.id} className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-3 py-4">
+            <div className="mr-auto min-w-0 flex-1 basis-40">
+              <h3 className="text-base font-semibold leading-6"><EventWithBadges event={b.event} marks={marks}/></h3>
+              <p className="mt-0.5 text-sm leading-6 tabular-nums text-muted-foreground">
                 {format(b.date,"dd/MM")} · {b.betType??(b.type==='single'?'Simples':'Surebet')}<PlayerPickBadge bet={b} marks={marks}/> · {brl(moneyCents(calcBetStake(b)))}
               </p>
               {autoLine(b)}
             </div>
-            {liveByTime(b,now)&&<span className="whitespace-nowrap text-xs font-semibold text-perda">● LIVE</span>}
+            {liveByTime(b,now)&&<span className="whitespace-nowrap text-sm font-semibold text-perda">● LIVE</span>}
             {resolveButton(b)}
           </li>)}
         </ul>
@@ -528,16 +541,16 @@ export function OperationWorkspace() {
     <PropsPanel uid={uid} day={day} today={today} marks={marks}/>
 
     {current&&<>
-      <div className="min-w-0 divide-y divide-border/70 border-y border-border/70">
+      <div className="superficie min-w-0 divide-y px-4 sm:px-5">
         <details open className="group min-w-0 py-2">
           <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-sm [&::-webkit-details-marker]:hidden">
-            <h2 id="op-ajustes" className="text-base font-semibold tracking-tight">Cashouts e ajustes avulsos</h2>
+            <h2 id="op-ajustes" className="text-[17px] font-semibold tracking-tight">Cashouts e ajustes avulsos</h2>
             <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"/>
           </summary>
           <section aria-labelledby="op-ajustes" className="min-w-0 pb-5">
             <p className={style.muted}>Cashouts já registrados na aposta entram uma vez. Use ajuste avulso só para valores que ainda não estão no histórico.</p>
             <ul className="mt-2 min-w-0 divide-y divide-border/70">
-              {bets.filter(x=>x.status==='cashed_out').map(b=><li key={b.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3 text-sm">
+              {bets.filter(x=>x.status==='cashed_out').map(b=><li key={b.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3 text-[15px]">
                 <span className="mr-auto min-w-0 [overflow-wrap:anywhere]">{b.event}</span>
                 <strong className={'numero font-semibold '+tone(betNet(b)??0)}>{betNet(b)==null?'A conferir':signed(betNet(b)!)}</strong>
                 {resolveButton(b)}
@@ -549,7 +562,7 @@ export function OperationWorkspace() {
         </details>
 
         <details className="group min-w-0 py-2" onToggle={e=>setHousesOpen(e.currentTarget.open)}>
-          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-sm text-base font-semibold tracking-tight [&::-webkit-details-marker]:hidden">
+          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-sm text-[17px] font-semibold tracking-tight [&::-webkit-details-marker]:hidden">
             Casas e banca atual
             <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"/>
           </summary>
@@ -561,18 +574,18 @@ export function OperationWorkspace() {
               {!currentBalances.length?<p className={'mt-3 '+style.muted}>Nenhuma casa cadastrada.</p>:
                 <ul className="mt-3 min-w-0 divide-y divide-border/70">
                   {currentBalances.map(x=><li key={x.id} className="grid min-w-0 items-center gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-                    <h3 className="text-sm font-medium">{x.name}</h3>
-                    <dl className="grid min-w-0 grid-cols-3 gap-x-3 text-xs tabular-nums sm:text-sm">
+                    <h3 className="text-[15px] font-medium">{x.name}</h3>
+                    <dl className="grid min-w-0 grid-cols-3 gap-x-3 text-sm tabular-nums sm:text-[15px]">
                       <div className="min-w-0">
-                        <dt className="text-xs text-muted-foreground">Livre</dt>
+                        <dt className="text-sm text-muted-foreground">Livre</dt>
                         <dd className="numero mt-1">{brl(x.free)}</dd>
                       </div>
                       <div className="min-w-0">
-                        <dt className="text-xs text-muted-foreground">Em aberto</dt>
+                        <dt className="text-sm text-muted-foreground">Em aberto</dt>
                         <dd className="numero mt-1">{brl(x.open)}</dd>
                       </div>
                       <div className="min-w-0">
-                        <dt className="text-xs text-muted-foreground">Banca</dt>
+                        <dt className="text-sm text-muted-foreground">Banca</dt>
                         <dd className="numero mt-1 font-semibold">{brl(x.free+x.open)}</dd>
                       </div>
                     </dl>
@@ -583,8 +596,8 @@ export function OperationWorkspace() {
         </details>
 
         <section aria-labelledby="op-confs" className="min-w-0 py-5">
-          <h2 id="op-confs" className="text-base font-semibold tracking-tight">Conferências</h2>
-          {s.unverified>0&&<p className="mt-2 text-sm leading-5 text-aviso">{s.unverified} aposta(s) concluída(s) sem valor final confirmado. Confira em Minhas apostas.</p>}
+          <h2 id="op-confs" className="text-[17px] font-semibold tracking-tight">Conferências</h2>
+          {s.unverified>0&&<p className="mt-2 text-[15px] leading-6 text-aviso">{s.unverified} aposta(s) concluída(s) sem valor final confirmado. Confira em Minhas apostas.</p>}
           {!entries.some(x=>x.kind==='note')&&<p className={'mt-2 '+style.muted}>Nenhuma observação neste dia.</p>}
           <ul className="min-w-0 divide-y divide-border/70">{entries.filter(x=>x.kind==='note').map(renderEntry)}</ul>
           {noteForm('note')}

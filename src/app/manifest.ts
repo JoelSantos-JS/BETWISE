@@ -11,8 +11,8 @@ export default function manifest(): MetadataRoute.Manifest {
     scope: '/',
     display: 'standalone',
     orientation: 'portrait',
-    background_color: '#0f141a',
-    theme_color: '#0f141a',
+    background_color: '#031b13',
+    theme_color: '#031b13',
     lang: 'pt-BR',
     shortcuts: [
       { name: 'Ao vivo', short_name: 'Ao vivo', url: '/dashboard/ao-vivo', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] },

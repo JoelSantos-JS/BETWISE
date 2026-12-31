@@ -56,10 +56,10 @@ export function PushCard({ uid, compact = false, className }: { uid: string; com
     >
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <div className="min-w-0 flex-1 basis-64">
-          <h2 id="push-title" className={cn('font-medium leading-5 tracking-tight', compact ? 'text-sm' : 'text-base font-semibold')}>
+          <h2 id="push-title" className={cn('font-medium leading-5 tracking-tight', compact ? 'text-[15px]' : 'text-base font-semibold')}>
             Aviso no celular quando o jogo acabar
           </h2>
-          <p className={cn('mt-1 max-w-2xl leading-5 text-muted-foreground', compact ? 'text-xs sm:text-sm' : 'text-sm')}>
+          <p className={cn('mt-1 max-w-2xl leading-5 text-muted-foreground', 'text-sm')}>
             {on ? 'Ligado neste aparelho. O resultado das pendentes e dos props chega mesmo com o app fechado.'
               : support === 'ios_needs_install' ? 'No iPhone: toque em Compartilhar e depois em "Adicionar à Tela de Início". Abra o BetWise pelo ícone e ligue aqui.'
               : support === 'denied' ? 'As notificações deste site estão bloqueadas. Libere nas configurações do navegador e tente de novo.'
@@ -77,8 +77,8 @@ export function PushCard({ uid, compact = false, className }: { uid: string; com
             <Button
               type="button"
               size="sm"
-              variant={on || compact ? 'ghost' : 'secondary'}
-              className="min-h-10 gap-2 px-3 text-sm font-medium hover:bg-muted hover:text-foreground"
+              variant="ghost"
+              className="min-h-11 gap-2 border border-input px-3.5 text-sm font-medium hover:bg-secondary hover:text-foreground"
               disabled={busy || on === null}
               onClick={() => void toggle()}
             >

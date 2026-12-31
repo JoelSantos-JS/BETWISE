@@ -21,8 +21,8 @@ const brDay = (d: Date) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America
 const keyOf = (f: EvalFields) => [f.sport, f.event, f.betType, Number(f.odds) || '', f.tipKickoff].map(x => String(x ?? '').trim()).join('|');
 
 const TONE: Record<Evaluation['verdict'], string> = {
-  valor: 'border-green-500/40 bg-green-500/10 text-green-500',
-  equilibrado: 'border-amber-400/40 bg-amber-400/10 text-amber-500',
+  valor: 'border-ganho/40 bg-ganho/10 text-ganho',
+  equilibrado: 'border-aviso/40 bg-aviso/10 text-aviso',
   cara: 'border-destructive/40 bg-destructive/10 text-destructive',
   fora: 'border-destructive/40 bg-destructive/10 text-destructive',
   sem_dados: 'border-muted-foreground/30 bg-muted/40 text-muted-foreground',
