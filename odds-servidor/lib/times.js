@@ -3,6 +3,8 @@
 // Unifica o mesmo jogo entre casas para que o agrupamento por nome funcione.
 // REGRA DE OURO: só junta quando tem certeza. Na dúvida, não junta.
 
+const { classificar } = require('./ligas');
+
 const JANELA_MS = 5 * 60 * 1000;
 
 const SUFIXOS_SUAVE = new Set([
@@ -20,6 +22,8 @@ const MARCADORES = {
   'u21': 'sub21', 'sub21': 'sub21', 'sub-21': 'sub21', 'sub 21': 'sub21',
   'u23': 'sub23', 'sub23': 'sub23', 'sub-23': 'sub23', 'sub 23': 'sub23',
   'w': 'fem', 'fem.': 'fem', 'u16': 'sub16', 'u18': 'sub18', 'u19': 'sub19', 'sub16': 'sub16', 'sub18': 'sub18', 'sub19': 'sub19',
+  'jong': 'reservas', 'castilla': 'reservas', 'primavera': 'base',
+  'srl': 'simulado', 'esoccer': 'simulado', 'esports': 'simulado', 'cyber': 'simulado', 'virtual': 'simulado', 'simulated': 'simulado', 'simulado': 'simulado',
   'reserves': 'reservas', 'reserve': 'reservas', 'reservas': 'reservas', 'youth': 'base',
   'b': 'b', 'ii': 'ii', '2': 'ii'
 };
@@ -36,7 +40,59 @@ const EXPANSOES = {
 const DISTINTIVOS = new Set(['city', 'united', 'town', 'rovers', 'athletic', 'sporting', 'sport', 'nacional']);
 
 // Siglas que não mudam o time: FC Penafiel = Penafiel
-const NEUTROS = new Set(['fc', 'sc', 'afc', 'cf', 'rfc', 'club', 'clube', 'futebol', 'futbol', 'football']);
+const NEUTROS = new Set([
+  'fc', 'sc', 'afc', 'cf', 'rfc', 'club', 'clube', 'futebol', 'futbol', 'football',
+  'ac', 'as', 'cd', 'cs', 'gd', 'sl', 'ssc', 'ud', 'rcd', 'ogc', 'cp', 'calcio', 'vfb', 'tsg'
+]);
+
+// Nomes diferentes do MESMO time nas ligas que o painel lê. A chave é o nome já sem acento e sem sigla.
+// Só entra aqui o que não deixa dúvida: "Vitória" (BA) e "Vitória de Guimarães", por exemplo, ficam separados.
+const APELIDOS = {
+  psg: ['paris saint germain', 'paris st germain', 'paris sg'],
+  inter: ['inter milan', 'internazionale', 'internazionale milano', 'inter de milao'],
+  milan: ['milan ac'],
+  'sporting lisboa': ['sporting', 'sporting lisbon', 'sporting de portugal', 'sporting portugal'],
+  'sporting braga': ['braga'],
+  estoril: ['estoril praia'],
+  lyon: ['olympique lyonnais', 'olympique lyon', 'olympique de lyon'],
+  marseille: ['olympique marseille', 'olympique de marseille', 'marselha'],
+  brest: ['stade brestois', 'stade brestois brest', 'stade brestois 29'],
+  rennes: ['stade rennais', 'stade rennes'],
+  monza: ['monza brianza'],
+  verona: ['hellas verona'],
+  celta: ['celta de vigo', 'celta vigo'],
+  alaves: ['deportivo alaves'],
+  betis: ['real betis', 'real betis balompie'],
+  'athletic bilbao': ['atletico de bilbao', 'atletico bilbao', 'athletic de bilbao'],
+  'atletico madrid': ['atletico de madrid'],
+  'atletico mg': ['atletico mineiro'],
+  'athletico pr': ['athletico paranaense', 'atletico paranaense', 'atletico pr'],
+  'america mg': ['america mineiro'],
+  bragantino: ['red bull bragantino', 'rb bragantino'],
+  vasco: ['vasco da gama'],
+  'bayern munich': ['bayern', 'bayern munchen', 'bayern munique', 'bayern de munique'],
+  leverkusen: ['bayer leverkusen', 'bayer 04 leverkusen'],
+  dortmund: ['borussia dortmund'],
+  monchengladbach: ['borussia monchengladbach', 'gladbach', 'm gladbach'],
+  cologne: ['koln', 'colonia', '1 koln'],
+  hamburg: ['hamburgo', 'hamburger sv', 'hamburger'],
+  leipzig: ['rb leipzig'],
+  mainz: ['mainz 05'],
+  schalke: ['schalke 04'],
+  psv: ['psv eindhoven'],
+  nijmegen: ['nec nijmegen', 'nec'],
+  'den haag': ['ado den haag'],
+  wolverhampton: ['wolves', 'wolverhampton wanderers'],
+  nottingham: ['nottingham forest', 'nottm forest'],
+  tijuana: ['xolos de tijuana', 'xolos tijuana', 'xolos'],
+  tigres: ['tigres uanl'],
+  pumas: ['pumas unam'],
+  guadalajara: ['chivas guadalajara', 'chivas'],
+  toluca: ['deportivo toluca'],
+  'la galaxy': ['los angeles galaxy'],
+  lafc: ['los angeles']
+};
+const DE_APELIDO = new Map(Object.entries(APELIDOS).flatMap(([certo, outros]) => outros.map(o => [o, certo])));
 
 function normalizar(txt) {
   return String(txt || '')
@@ -49,7 +105,10 @@ function normalizar(txt) {
 }
 
 function analisar(nome) {
-  const tokens = normalizar(nome).split(' ').filter(Boolean);
+  const texto = String(nome || '')
+    .replace(/(?<![\p{L}\d])(?:\p{L}\.\s*){2,}/gu, m => m.replace(/[.\s]/g, '') + ' ') // "F.C." é FC, não feminino
+    .replace(/\b(?:sub|under|u)[\s-]*(\d{2})\b/gi, 'sub$1');                               // "Sub 20", "Sub-20", "U-20"
+  const tokens = normalizar(texto).split(' ').filter(Boolean);
   const categoria = new Set();
   const base = [];
 
@@ -73,6 +132,9 @@ function analisar(nome) {
 
   const semSigla = expandido.filter(t => !NEUTROS.has(t));
   if (semSigla.length) expandido.splice(0, expandido.length, ...semSigla);
+
+  const apelido = DE_APELIDO.get(expandido.join(' '));
+  if (apelido) expandido.splice(0, expandido.length, ...apelido.split(' '));
 
   const suave = expandido.filter(t => !SUFIXOS_SUAVE.has(t));
   const finalBase = suave.length >= 2 ? suave : expandido;
@@ -154,14 +216,32 @@ function tempoIgual(a, b) {
   return Math.abs(ta - tb) <= JANELA_MS;
 }
 
-function nomeCanonico(a, b) {
-  return String(a || '').length >= String(b || '').length ? a : b;
+// O nome que mais casas usam; no empate, o mais longo.
+function nomeCanonico(nomes) {
+  const vezes = new Map();
+  for (const n of nomes) vezes.set(n, (vezes.get(n) || 0) + 1);
+  return [...vezes].sort((a, b) => b[1] - a[1] || String(b[0] || '').length - String(a[0] || '').length || (a[0] < b[0] ? -1 : 1))[0][0];
 }
+
+// Feminino, base, reservas e jogo simulado às vezes só aparecem no nome da liga.
+const comLiga = (time, daLiga) => (daLiga.size ? { ...time, categoria: new Set([...time.categoria, ...daLiga]) } : time);
+const DA_LIGA = new Set(['fem', 'reservas', 'base', 'simulado', 'sub15', 'sub16', 'sub17', 'sub18', 'sub19', 'sub20', 'sub21', 'sub23']);
+
+// Duas ligas conhecidas e diferentes nunca são o mesmo jogo. Se uma é desconhecida, só vale nome idêntico
+// dos dois lados, ou a mesma liga escrita mais curta ("Premier League" sem o país).
+function ligasCombinam(a, b, nota) {
+  if (a.liga && b.liga) return a.liga === b.liga;
+  if (nota >= 4) return true;
+  const [menor, maior] = a.palavras.length <= b.palavras.length ? [a, b] : [b, a];
+  return menor.palavras.every(p => maior.palavras.includes(p));
+}
+
+const trocar = odds => ({ ...odds, 1: odds['2'], 2: odds['1'] });
 
 function unificar(eventos) {
   const lista = Array.isArray(eventos) ? eventos.filter(Boolean) : [];
-  // agrupa por mandato + visitante + horário; união via DSU
   const parent = lista.map((_, i) => i);
+  const membros = lista.map((_, i) => [i]);
   function find(x) {
     while (parent[x] !== x) {
       parent[x] = parent[parent[x]];
@@ -169,72 +249,90 @@ function unificar(eventos) {
     }
     return x;
   }
+  // Junta dois grupos, a não ser que uma casa fique com duas linhas no mesmo jogo
   function union(a, b) {
     const ra = find(a), rb = find(b);
-    if (ra === rb) return;
+    if (ra === rb) return false;
+    const casas = new Set(membros[ra].map(i => lista[i].casa));
+    if (membros[rb].some(i => casas.has(lista[i].casa))) return false;
     parent[rb] = ra;
+    membros[ra].push(...membros[rb]);
+    membros[rb] = [];
+    return true;
   }
 
   const cache = new Map();
-  const analise = (nome) => {
+  const analise = nome => {
     const s = String(nome || '');
     if (!cache.has(s)) cache.set(s, analisar(s));
     return cache.get(s);
   };
+  const dados = lista.map(e => {
+    // Sem letras soltas: "Grupo F" não é feminino
+    const daLiga = new Set([...analise(String(e.liga || '').replace(/(?<![\p{L}\d])\p{L}(?![\p{L}\d])/gu, ' ')).categoria].filter(c => DA_LIGA.has(c)));
+    return {
+      t: Date.parse(e.inicio), liga: classificar(e.liga, e.casa), palavras: normalizar(e.liga).split(' ').filter(Boolean),
+      m: comLiga(analise(e.mandante), daLiga), v: comLiga(analise(e.visitante), daLiga)
+    };
+  });
 
-  for (let i = 0; i < lista.length; i++) {
-    for (let j = i + 1; j < lista.length; j++) {
-      const a = lista[i], b = lista[j];
-      if (!tempoIgual(a.inicio, b.inicio)) continue;
-      if (find(i) === find(j)) continue;
-      const ma = analise(a.mandante); const mb = analise(b.mandante);
-      const va = analise(a.visitante); const vb = analise(b.visitante);
-      // casas diferentes (não junta duas linhas da mesma casa no mesmo jogo)
-      const casasA = a.casa, casasB = b.casa;
-      if (casasA === casasB) continue;
-      // verifica orientação: mandante com mandante e visitante com visitante
-      const okDireto = mesmoJogo(ma, mb, va, vb);
-      if (!okDireto) continue;
-      // garante que as casas do grupo não repetem
-      const grupoI = [];
-      for (let k = 0; k < lista.length; k++) if (find(k) === find(i)) grupoI.push(lista[k]);
-      const grupoJ = [];
-      for (let k = 0; k < lista.length; k++) if (find(k) === find(j)) grupoJ.push(lista[k]);
-      const casasI = new Set(grupoI.map(e => e.casa));
-      const casasJ = new Set(grupoJ.map(e => e.casa));
-      let conflito = false;
-      for (const c of casasJ) if (casasI.has(c)) { conflito = true; break; }
-      if (conflito) continue;
-      union(i, j);
+  // Só compara jogos dentro da janela de horário. Os pares mais certos juntam primeiro.
+  const ordem = lista.map((_, i) => i).filter(i => Number.isFinite(dados[i].t)).sort((a, b) => dados[a].t - dados[b].t || a - b);
+  const pares = [], invertidos = [];
+  for (let x = 0; x < ordem.length; x++) {
+    for (let y = x + 1; y < ordem.length; y++) {
+      const i = Math.min(ordem[x], ordem[y]), j = Math.max(ordem[x], ordem[y]), a = dados[i], b = dados[j];
+      if (Math.abs(b.t - a.t) > JANELA_MS) break;
+      if (lista[i].casa === lista[j].casa) continue; // casas diferentes: não junta duas linhas da mesma casa
+      const m = semelhanca(a.m, b.m), v = m && semelhanca(a.v, b.v), nota = m && v ? m + v : 0;
+      if (nota >= 3 && ligasCombinam(a, b, nota)) pares.push({ i, j, nota: nota * 2 + (a.liga && a.liga === b.liga ? 1 : 0) });
+      // Campo neutro: a outra casa pode pôr os times na ordem contrária. Só com os dois nomes idênticos.
+      else if (!nota && semelhanca(a.m, b.v) === 2 && semelhanca(a.v, b.m) === 2 && ligasCombinam(a, b, 4)) invertidos.push({ i, j });
     }
   }
+  pares.sort((p, q) => q.nota - p.nota || p.i - q.i || p.j - q.j);
+  for (const { i, j } of pares) union(i, j);
 
-  // agrupa por raiz
+  // O grupo menor vira para a ordem do maior: a odd do "1" de uma casa é a do "2" da outra
+  const virado = new Set();
+  for (const { i, j } of invertidos) {
+    const ri = find(i), rj = find(j);
+    if (ri === rj || virado.has(i) !== virado.has(j)) continue;
+    const [maior, menor] = membros[ri].length >= membros[rj].length ? [ri, rj] : [rj, ri];
+    const vira = [...membros[menor]];
+    if (union(maior, menor)) for (const k of vira) { if (virado.has(k)) virado.delete(k); else virado.add(k); }
+  }
+
   const grupos = new Map();
   for (let i = 0; i < lista.length; i++) {
     const r = find(i);
     if (!grupos.has(r)) grupos.set(r, []);
-    grupos.get(r).push(lista[i]);
+    const e = lista[i];
+    grupos.get(r).push(virado.has(i) ? { ...e, mandante: e.visitante, visitante: e.mandante, odds: trocar(e.odds || {}), invertido: true } : e);
   }
 
-  const out = [];
+  const out = [], usadas = new Map();
   for (const grupo of grupos.values()) {
-    // nome canônico = o mais longo entre todos os nomes (mandante e visitante)
-    let mandante = grupo[0].mandante;
-    let visitante = grupo[0].visitante;
-    for (const e of grupo) {
-      if (String(e.mandante || '').length > String(mandante || '').length) mandante = e.mandante;
-      if (String(e.visitante || '').length > String(visitante || '').length) visitante = e.visitante;
-    }
+    const mandante = nomeCanonico(grupo.map(e => e.mandante)), visitante = nomeCanonico(grupo.map(e => e.visitante));
     const nome = `${mandante} x ${visitante}`;
     // mandante, visitante e horário na chave: ida e volta são jogos diferentes
-    const chave = `${normalizar(mandante)} x ${normalizar(visitante)} ${grupo.map(e => e.inicio).sort()[0]}`;
-    for (const e of grupo) {
-      out.push({ ...e, mandante, visitante, nome, chave });
-    }
+    let chave = `${normalizar(mandante)} x ${normalizar(visitante)} ${grupo.map(e => e.inicio).sort()[0]}`;
+    // Dois jogos separados com nome e horário iguais (feminino sem aviso, linha repetida) não podem dividir a chave
+    const n = (usadas.get(chave) || 0) + 1;
+    usadas.set(chave, n);
+    if (n > 1) chave += ` #${n}`;
+    for (const e of grupo) out.push({ ...e, mandante, visitante, nome, chave });
   }
-
   return out;
 }
 
-module.exports = { unificar, mesmoTime, analisar, normalizar };
+// O nome de um jogo pode mudar de uma leitura para a outra: acha de novo pelo horário e pelos times.
+function reencontrar(id, jogos) {
+  const m = String(id || '').match(/^(.+?) x (.+) (\d{4}-\d\d-\d\dT[\d:.]+Z)(?: #\d+)?$/);
+  if (!m) return null;
+  const a = analisar(m[1]), b = analisar(m[2]);
+  const iguais = jogos.filter(j => tempoIgual(j.inicio, m[3]) && mesmoJogo(a, analisar(j.mandante), b, analisar(j.visitante)));
+  return iguais.length === 1 ? iguais[0] : null;
+}
+
+module.exports = { unificar, reencontrar, mesmoTime, analisar, normalizar };

@@ -20,7 +20,7 @@ const casas = require('../casas.json').casas.filter(c => c.coleta);
   for (const [n, c] of lista.entries()) {
     if (n) await new Promise(r => setTimeout(r, 5000));
     const r = await buscarCasa(c);
-    let texto = `${c.nome}: ${r.eventos.length} jogos${r.erro ? ` [${r.erro}]` : ''}`, ruim = Boolean(r.erro);
+    let texto = `${c.nome}: ${r.eventos.length} jogos${r.erro || r.aviso ? ` [${r.erro || r.aviso}]` : ''}`, ruim = Boolean(r.erro);
     const s = vigia.casas.find(x => x.id === c.id);
     if (s) {
       try { await vigia.lerVitrine(s); texto += `, ${vigia.listar().filter(i => i.casa === c.id).length} super odds`; }

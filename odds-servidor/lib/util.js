@@ -16,7 +16,9 @@ function readJSON(file, fallback) {
 
 function writeJSON(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(value, null, 2), 'utf8');
+  // Grava ao lado e troca: se o servidor cair no meio, o arquivo bom continua lá
+  fs.writeFileSync(file + '.novo', JSON.stringify(value), 'utf8');
+  fs.renameSync(file + '.novo', file);
 }
 
 // Lê um arquivo de odds e devolve sempre no formato internal:

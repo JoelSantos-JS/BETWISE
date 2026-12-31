@@ -4,8 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { URL } = require('node:url');
 
-const { ROOT, lerOdds } = require('./lib/util');
-const { eventosValidos, lerConfig, atualizarCacheDeOdds, lerRelatorio } = require('./lib/datasource');
+const { ROOT } = require('./lib/util');
+const { eventosValidos, lerConfig, atualizarCacheDeOdds, lerRelatorio, faltaParaBuscar } = require('./lib/datasource');
 const render = require('./lib/render');
 const { chaveEvento } = require('./lib/util');
 
@@ -216,7 +216,7 @@ async function buscarAgora(motivo) {
     const r = await atualizarCacheDeOdds();
     console.log(`[${new Date().toISOString()}] Busca (${motivo}): ${r.quantidade} eventos.`);
     for (const rel of r.relatorio) {
-      if (rel.erro) console.log(`  - ${rel.nome} (${rel.casa}): [${rel.erro}]`);
+      if (rel.erro || rel.aviso) console.log(`  - ${rel.nome} (${rel.casa}): [${rel.erro || rel.aviso}]`);
     }
   } catch (e) {
     console.error(`[${new Date().toISOString()}] Falha na busca (${motivo}):`, e.message);
@@ -226,7 +226,11 @@ async function buscarAgora(motivo) {
 }
 
 function agendarBuscaPeriodica() {
-  setInterval(() => { buscarAgora('periodica'); }, INTERVALO_MS).unref();
+  const repetir = () => setInterval(() => { buscarAgora('periodica'); }, INTERVALO_MS).unref();
+  const falta = faltaParaBuscar(INTERVALO_MS);
+  if (falta) return void setTimeout(() => { buscarAgora('inicio'); repetir(); }, falta).unref();
+  buscarAgora('inicio');
+  repetir();
 }
 
 // ------------------------------------------------------------
@@ -247,7 +251,6 @@ function iniciarServidor() {
     console.log('Telas: / (comparador) · /surebets (painel) · /casas (configuração)');
     console.log('Para buscar odds agora: node server.js --cache');
     // Só lê as casas depois de conseguir atender
-    buscarAgora('inicio');
     vigia.ligar();
     agendarBuscaPeriodica();
   });

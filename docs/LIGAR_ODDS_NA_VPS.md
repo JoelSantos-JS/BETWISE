@@ -1,6 +1,6 @@
 # Ligar as odds na VPS: guia para quem vai implementar
 
-Esta branch traz o BetWise com o desenho novo e a área **Odds** (Super Odds, Surebets, Comparador, Situação das casas), mais o servidor que lê as casas. O código está pronto. Falta ligar o servidor na VPS e colocar duas variáveis na Vercel.
+O BetWise tem a área **Odds** (Super Odds, Surebets, Comparador, Situação das casas), mais o servidor que lê as casas. O código está pronto. Falta ligar o servidor na VPS e colocar duas variáveis na Vercel.
 
 ```
 casas de aposta  <-  odds-servidor (VPS, Node)  <-  /api/odds/* (Vercel)  <-  navegador logado
@@ -28,7 +28,7 @@ O navegador nunca recebe o endereço nem a senha da VPS. Apostas e login continu
 Precisa do Node 20 ou mais novo instalado no sistema (`/usr/bin` ou `/usr/local/bin`; um Node do `nvm` não é visto pelo serviço). O servidor não tem dependências: não há `npm install`.
 
 ```bash
-git clone --branch feat/odds-e-novo-design https://github.com/JoelSantos-JS/BETWISE.git
+git clone https://github.com/JoelSantos-JS/BETWISE.git
 cd BETWISE/odds-servidor
 sudo bash vps/instalar.sh                 # copia para /opt/betwise-odds e cria a senha; não liga
 ```
@@ -40,7 +40,7 @@ ODDS_CONFERIR=vps node vps/conferir-casas.js bettou
 ODDS_CONFERIR=vps node vps/conferir-casas.js todas
 ```
 
-`HTTP 403` ou `429` quer dizer que a casa recusou este IP. Para desligar uma casa, ponha `"coleta": null` e um `"motivo"` em `casas.json`: vale para o comparador, as surebets e as Super Odds. Faça isso na branch e rode o `instalar.sh` de novo.
+`HTTP 403` ou `429` quer dizer que a casa recusou este IP. Ligado, o servidor já deixa essa casa em pausa sozinho, mas a decisão de desligar é sua. Para desligar uma casa, ponha `"coleta": null` e um `"motivo"` em `casas.json`: vale para o comparador, as surebets e as Super Odds. Faça isso na branch e rode o `instalar.sh` de novo.
 
 Depois ligue:
 
@@ -81,7 +81,8 @@ O deploy de Preview da branch usa o **Firebase real** do Joel. Para olhar, tudo 
 
 - [ ] Situação das casas: leitura recente, e nenhum aviso "Dados de exemplo".
 - [ ] Super Odds: compare três odds com o site da própria casa.
-- [ ] Surebets: confira cada perna na casa. Lucro acima de 5% costuma ser erro de junção de jogos.
+- [ ] Situação das casas: "Incompleta", "Sem jogos" ou "Em pausa" dizem o que faltou em cada uma.
+- [ ] Surebets e duplo green: confira cada perna na casa. Lucro acima de 5% costuma ser erro de junção de jogos.
 - [ ] Comparador: abra uma liga e um jogo.
 - [ ] Deslogado, `/api/odds/estado` responde 401.
 - [ ] Histórico, Operação e Visão geral mostram os mesmos valores do site atual com a conta do Joel.
@@ -100,7 +101,7 @@ Testado no computador do Joel, com Firebase de mentira e odds de exemplo:
 Não testado:
 
 - `instalar.sh`, o serviço do systemd e o proxy, porque não havia Linux disponível. Leia o script antes de rodar.
-- O servidor desta branch lendo as casas ao vivo. Os coletores são os do painel original, que leu as casas ao vivo em dezembro de 2026; a Bettou ficou de fora dessa leitura.
+- O servidor atual lendo as casas ao vivo. Os coletores são os do painel original, que leu as casas ao vivo em dezembro de 2026; a Bettou ficou de fora dessa leitura.
 - A conta real do Joel, a Vercel, a voz e a leitura de prints por IA no desenho novo.
 
 ## Para o Joel decidir

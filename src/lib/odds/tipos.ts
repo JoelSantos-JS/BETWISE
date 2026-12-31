@@ -1,9 +1,11 @@
 // Formato da API do servidor de odds (odds-servidor/lib/api.js). Fica separado dos tipos do BetWise de propósito.
 export type CasaEstado = {
   id: string; nome: string; site: string; ativa: boolean; motivo: string | null; jogos: number; erro: string | null;
+  /** Leitura das odds normais. Tempo em ms desde a última resposta boa; pausaAte = a casa recusou e o servidor espera até lá. */
+  leitura?: { idade: number | null; lidos: number | null; emComum: number | null; comPA: number | null; aviso: string | null; pausaAte: number | null } | null;
   superodds: { idade: number | null; erro: string | null; pronta: boolean } | null;
 };
-export type Estado = { agora: number; atualizado: string | null; casas: CasaEstado[]; exemplo?: boolean };
+export type Estado = { agora: number; atualizado: string | null; coletaParada?: boolean; casas: CasaEstado[]; exemplo?: boolean };
 
 export type Perna = { escolha: string; mercado: string };
 export type LadoContrario = { escolha: string; odd: number; casa: string; casaNome: string; parte: number };
@@ -24,14 +26,31 @@ export type MelhorOdd = { odd: number; casa: string; casaNome: string } | null;
 export type JogoResumo = { id: string; nome: string; ligaId: string; liga: string; inicio: string; casas: number; melhores: Record<Resultado, MelhorOdd>; sure: number | null };
 export type RespostaJogos = { atualizado: string | null; parada?: boolean; ligas: { id: string; nome: string; total: number }[]; jogos: JogoResumo[]; exemplo?: boolean };
 
-export type LinhaComparador = { casa: string; tipo: 'pa' | 'sem_pa' | 'pp'; tag: string; odds: Record<Resultado, number | null>; sure: number | null };
-export type PernaSurebet = { resultado: Resultado; casa: string; casaNome?: string; odd: number; tipo: string; fracao: number; valor: number };
-export type Surebet = { jogo: string; liga: string; inicio: string; casas: number; roi: number; pernas: PernaSurebet[] };
-export type RespostaJogo = {
-  atualizado: string | null; parada?: boolean; casasNomes: Record<string, string>; exemplo?: boolean;
-  jogo: { id: string; nome: string; liga: string; inicio: string; casas: number; refSure: number | null; linhas: LinhaComparador[]; melhores: { r: Resultado; odd: number | null; casa: string }[]; sureBets: Surebet[] };
+export type LinhaComparador = { casa: string; tipo: 'pa' | 'sem_pa' | 'pp'; tag: string; odds: Record<Resultado, number | null>; sure: number | null; lido?: number | null; link?: string | null; noJogo?: boolean; invertido?: boolean };
+export type PernaSurebet = {
+  resultado: Resultado; casa: string; casaNome?: string; odd: number; tipo: string; fracao: number; valor: number;
+  /** Hora (ms) em que a casa mandou esta odd. */
+  lido?: number | null;
+  /** Até onde a odd pode cair, com as outras paradas, sem dar prejuízo. */
+  minima?: number | null;
+  iguais?: string[]; acima?: number | null; link?: string | null; noJogo?: boolean;
+  /** Na casa, os times aparecem na ordem contrária. */
+  invertido?: boolean;
 };
-export type RespostaSurebets = { atualizado: string | null; parada?: boolean; surebets: Surebet[]; exemplo?: boolean };
+export type Surebet = {
+  id?: string; jogo: string; liga: string; inicio: string; casas: number; roi: number; suspeita?: boolean; desde?: number | null; pernas: PernaSurebet[];
+  /** Só no duplo green: lucro (%) quando duas pernas pagam. */
+  duplo?: number;
+};
+export type RespostaJogo = {
+  agora?: number;
+  atualizado: string | null; parada?: boolean; casasNomes: Record<string, string>; exemplo?: boolean;
+  jogo: { id: string; nome: string; liga: string; inicio: string; casas: number; refSure: number | null; linhas: LinhaComparador[]; melhores: { r: Resultado; odd: number | null; casa: string }[]; sureBets: Surebet[]; duplos?: Surebet[] };
+};
+export type RespostaSurebets = {
+  agora?: number; atualizado: string | null; parada?: boolean; surebets: Surebet[]; duplos?: Surebet[]; exemplo?: boolean;
+  casas?: { id: string; nome: string; jogos: number }[];
+};
 
 export type RotaOdds = 'estado' | 'superodds' | 'surebets' | 'jogos' | 'jogo';
 /** Por que as odds não vieram. A tela mostra um aviso diferente para cada um. */

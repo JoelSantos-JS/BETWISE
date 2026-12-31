@@ -7,11 +7,12 @@ Futebol pré-jogo, resultado final (1/X/2). Precisa do Node 20 ou mais novo e n�
 Passo a passo completo em [docs/LIGAR_ODDS_NA_VPS.md](../docs/LIGAR_ODDS_NA_VPS.md). Em resumo: `sudo bash vps/instalar.sh`, https na frente, e `ODDS_API_URL` e `ODDS_API_TOKEN` na Vercel.
 
 Com a senha ligada, só `/api/v1/*` responde: `estado`, `superodds`, `surebets`, `jogos?liga=` e `jogo?id=`.
-Sem essas variáveis, a área Odds mostra "As odds ainda não estão ligadas" e o resto do BetWise funciona igual.
+`surebets?fora=id,id` refaz a conta sem essas casas.
+Sem as duas variáveis na Vercel, a área Odds mostra "As odds ainda não estão ligadas" e o resto do BetWise funciona igual.
 
 ## Dados de exemplo, sem pedido às casas
 
-`node exemplo/servidor.js` (porta 4020). As quatro surebets dele são inventadas.
+`node exemplo/servidor.js` (porta 4020). As quatro surebets, a pausa da BotaFicha e a leitura incompleta da RecSports são inventadas.
 
 ## Abrir o painel antigo neste computador
 
@@ -31,11 +32,26 @@ Ficam em `casas.json`. Se uma casa trocar de endereço, mude `site` e `base`.
 ## Proteções contra lucro falso
 
 - Só junta jogos com o mesmo horário e times equivalentes. Na dúvida, deixa separado.
-- Descarta odd suspensa, jogo que já começou e odds com mais de 6 minutos.
+- O mesmo time com outro nome ("PSG" e "Paris Saint Germain") está em `APELIDOS`, em `lib/times.js`. Só entra ali o que não deixa dúvida.
+- Feminino, base, reservas e jogo simulado são separados pelo nome do time ou da liga. Ligas conhecidas diferentes nunca juntam.
+- Se uma casa põe os times na ordem contrária, a odd troca de lado e a perna avisa qual marcar lá.
+- Descarta odd suspensa, jogo que já começou e odd lida há mais de 6 minutos, contados da resposta da casa.
+- Mostra quando uma odd está 15% ou mais acima das outras casas.
 - Exige os três resultados e pelo menos duas casas.
-- Marca "ALTA DEMAIS: CONFIRA" quando o lucro passa de 5%.
+- Marca "Alta demais" e põe no fim quando o lucro passa de 5%.
 
 Confira sempre a odd no site da casa antes de apostar. PA (pagamento antecipado) segue a regra de cada casa.
+
+## Duplo green
+
+P.A. no 1 numa casa, P.A. no 2 em outra e o melhor X. Mostra o custo da entrada (até 6%) e quanto dá se duas pernas pagarem.
+O painel não sabe a regra da P.A. de cada casa: confira a vantagem exigida e se ela aceita cobrir os outros resultados.
+
+## Quando uma casa recusa
+
+O servidor para na hora e deixa a casa em pausa: 30 min a 6 h se negou o acesso, 10 min a 1 h se pediu calma, ou o tempo que ela mandar.
+Reiniciar não apaga a pausa nem antecipa a próxima leitura. A tela Situação das casas mostra a pausa e a nova tentativa.
+Leitura que veio pela metade aparece como "Incompleta".
 
 ## Super Odds
 

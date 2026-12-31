@@ -1,8 +1,12 @@
 'use strict';
 // Regras do comparador e do painel de surebets.
 const { chaveEvento, fmtOdd, fmtPct } = require('./util');
+const { nomeDaLiga } = require('./ligas');
 
 const RES = ['1', 'X', '2'];
+const FORMAS = ['pa', 'sem_pa', 'pp'];
+const ROI_SUSPEITO = 5;     // acima disto costuma ser jogo trocado ou odd velha
+const CUSTO_MAXIMO = -6;    // duplo mais caro que isto não vale mostrar
 
 function chance(odd) {
   return odd && odd > 1 ? 1 / odd : null;
@@ -21,36 +25,29 @@ function chanceLinha(linha) {
   return { 1: p1, X: px, 2: p2, sure };
 }
 
-function melhor(valores) {
-  let max = null, casa = '', tipo = null;
-  for (const v of valores) {
-    if (v.odd !== null && v.odd !== undefined && (max === null || v.odd > max)) {
-      max = v.odd; casa = v.casa; tipo = v.tipo || null;
-    }
-  }
-  return max === null ? null : { odd: max, casa, tipo };
-}
-
 function nomeAmigavel(evento) {
   const partes = String(evento || '').split(/\s+(?:x|vs|v|×|-)\s+/i);
   return partes.length >= 2 ? `${partes[0].trim()} x ${partes[1].trim()}` : String(evento || '');
 }
 
+// Todas as odds de um resultado, da melhor para a pior. Com o mesmo preço, a P.A. vem antes: paga em mais casos.
+function oddsDoResultado(eventosDoJogo, r, formas = FORMAS) {
+  const out = [];
+  for (const e of eventosDoJogo) {
+    for (const tipo of formas) {
+      const odd = e.odds && e.odds[r] ? e.odds[r][tipo] : null;
+      if (odd) out.push({ odd, casa: e.casa, tipo, eventoId: e.id, lido: e.lido || null, invertido: Boolean(e.invertido) });
+    }
+  }
+  return out.sort((a, b) => b.odd - a.odd || (b.tipo === 'pa') - (a.tipo === 'pa'));
+}
+
 // Melhor odd de cada resultado entre TODAS as casas (e formas de mercado).
 function melhoresPorResultado(eventosDoJogo) {
-  const melhores = [];
-  for (const r of RES) {
-    const vals = [];
-    for (const e of eventosDoJogo) {
-      for (const tipo of ['pa', 'sem_pa', 'pp']) {
-        const odd = e.odds && e.odds[r] ? e.odds[r][tipo] : null;
-        if (odd) vals.push({ odd, casa: e.casa, tipo });
-      }
-    }
-    const m = melhor(vals);
-    melhores.push({ r, odd: m ? m.odd : null, casa: m ? m.casa : '', tipo: m ? m.tipo : null });
-  }
-  return melhores;
+  return RES.map(r => {
+    const m = oddsDoResultado(eventosDoJogo, r)[0];
+    return { r, odd: m ? m.odd : null, casa: m ? m.casa : '', tipo: m ? m.tipo : null };
+  });
 }
 
 // Verifica se o jogo tem X (futebol). Basquete/NFL não têm X.
@@ -63,54 +60,81 @@ function resultadosExigidos(eventosDoJogo) {
   return !temX(eventosDoJogo) && eventosDoJogo.every(e => Number(e.vias) === 2) ? ['1', '2'] : RES;
 }
 
-// Monta combinação de SUREBET:
-//  - Futebol (tem X): exige os TRÊS resultados 1, X, 2
-//    S = 1/melhor1 + 1/melhorX + 1/melhor2; ROI = (1/S - 1)*100, só se S < 1
-//  - Outros mercados (sem X, campo "vias": 2): apenas dois resultados (1 e 2)
-function montarSurebetDoJogo(eventosDoJogo, minROI = 0) {
-  const nome = nomeAmigavel((eventosDoJogo[0] || {}).nome || '');
-  const liga = (eventosDoJogo[0] || {}).liga || '';
-  const inicio = (eventosDoJogo[0] || {}).inicio || '';
-  const casas = new Set(eventosDoJogo.map(e => e.casa));
+const mediana = v => { const o = [...v].sort((a, b) => a - b), m = o.length >> 1; return o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2; };
 
-  const resultados = resultadosExigidos(eventosDoJogo);
-  const melhores = melhoresPorResultado(eventosDoJogo);
-  const legPertence = r => resultados.includes(r);
-  const legs = [];
-
-  for (const r of resultados) {
-    const m = melhores.find(x => x.r === r);
-    if (!m || m.odd === null) return null; // falta um resultado exigido
-    legs.push({ resultado: r, odd: m.odd, casa: m.casa, tipo: m.tipo });
-  }
+// Fecha a conta de uma combinação já escolhida: uma odd por resultado.
+function fecharConta(eventosDoJogo, legs) {
   const S = legs.reduce((acc, l) => acc + 1 / l.odd, 0);
-  if (!(S < 1)) return null; // não é surebet
   const roi = (1 / S - 1) * 100;
-  if (roi < minROI) return null;
-  if (new Set(legs.map(l => l.casa)).size < 2) return null;
-  const pernas = legs.map(l => ({
-    resultado: l.resultado,
-    casa: l.casa,
-    odd: l.odd,
-    fracao: (1 / l.odd) / S,
-    valor: ((1 / l.odd) / S) * 100
-  }));
+  const pernas = legs.map(l => {
+    const outrosLados = S - 1 / l.odd;
+    const resto = oddsDoResultado(eventosDoJogo, l.resultado, l.formas).filter(o => o.casa !== l.casa);
+    const outras = [...new Map(resto.map(o => [o.casa, o.odd])).values()]; // a melhor de cada outra casa
+    return {
+      resultado: l.resultado,
+      casa: l.casa,
+      odd: l.odd,
+      tipo: l.tipo,
+      fracao: (1 / l.odd) / S,
+      valor: ((1 / l.odd) / S) * 100,
+      eventoId: l.eventoId,
+      lido: l.lido,
+      invertido: l.invertido,
+      // Até onde esta odd pode cair, com as outras paradas, sem dar prejuízo
+      minima: outrosLados < 1 ? 1 / (1 - outrosLados) : null,
+      // Outras casas pagando o mesmo, para quando a primeira limitar
+      iguais: [...new Set(resto.filter(o => o.odd === l.odd).map(o => o.casa))],
+      // Quanto está acima do normal das outras casas: odd fora da curva é a primeira a conferir
+      acima: outras.length >= 2 ? (l.odd / mediana(outras) - 1) * 100 : null
+    };
+  });
+  const e = eventosDoJogo[0] || {};
   return {
-    jogo: nome,
-    liga,
-    inicio,
-    casas: casas.size,
+    id: chaveEvento(e),
+    jogo: nomeAmigavel(e.nome || ''),
+    liga: nomeDaLiga(e.ligaId) || e.liga || '',
+    inicio: e.inicio || '',
+    casas: new Set(eventosDoJogo.map(x => x.casa)).size,
     roi,
     textoRoi: fmtPct(roi),
-    pernas,
-    resultadoA: pernas[0] ? pernas[0].resultado : null,
-    resultadoB: pernas[1] ? pernas[1].resultado : null,
-    casaA: pernas[0] ? pernas[0].casa : null,
-    casaB: pernas[1] ? pernas[1].casa : null,
-    oddA: pernas[0] ? pernas[0].odd : null,
-    oddB: pernas[1] ? pernas[1].odd : null,
-    aqua: eventosDoJogo.some(e => e.aqua)
+    suspeita: roi > ROI_SUSPEITO,
+    pernas
   };
+}
+
+// SUREBET: futebol (tem X) exige os TRÊS resultados; mercado com "vias": 2, só 1 e 2.
+// S = soma de 1/odd; ROI = (1/S - 1)*100, só se S < 1
+function montarSurebetDoJogo(eventosDoJogo, minROI = 0) {
+  const legs = [];
+  for (const r of resultadosExigidos(eventosDoJogo)) {
+    const m = oddsDoResultado(eventosDoJogo, r)[0];
+    if (!m) return null; // falta um resultado exigido
+    legs.push({ ...m, resultado: r });
+  }
+  if (!(legs.reduce((acc, l) => acc + 1 / l.odd, 0) < 1)) return null;
+  // uma casa só nunca dá surebet de verdade: é sinal de dado errado
+  if (new Set(legs.map(l => l.casa)).size < 2) return null;
+  const s = fecharConta(eventosDoJogo, legs);
+  return s.roi < minROI ? null : s;
+}
+
+// DUPLO GREEN: P.A. no 1 numa casa, P.A. no 2 em outra e o melhor X. O ROI é o custo da entrada (quase sempre
+// negativo). Se um time abre a vantagem da P.A. e não ganha, duas pernas pagam: "duplo" é o lucro nesse caso.
+function montarDuploDoJogo(eventosDoJogo, minROI = CUSTO_MAXIMO) {
+  const x = oddsDoResultado(eventosDoJogo, 'X')[0];
+  if (!x) return null;
+  const dois = oddsDoResultado(eventosDoJogo, '2', ['pa']);
+  let par = null;
+  for (const a of oddsDoResultado(eventosDoJogo, '1', ['pa'])) {
+    const b = dois.find(o => o.casa !== a.casa);
+    if (b && (!par || 1 / a.odd + 1 / b.odd < par.soma)) par = { a, b, soma: 1 / a.odd + 1 / b.odd };
+  }
+  if (!par) return null;
+  const s = fecharConta(eventosDoJogo, [
+    { ...par.a, resultado: '1', formas: ['pa'] }, { ...x, resultado: 'X' }, { ...par.b, resultado: '2', formas: ['pa'] }
+  ]);
+  if (s.roi < minROI) return null;
+  return { ...s, duplo: 2 * (100 + s.roi) - 100 };
 }
 
 // Junta os eventos por jogo e monta o comparador.
@@ -118,13 +142,13 @@ function montarComparador(jogoId, eventosDoJogo) {
   if (!eventosDoJogo.length) return null;
   const exemplo = eventosDoJogo[0];
   const nome = nomeAmigavel(exemplo.nome);
-  const liga = exemplo.liga || '';
+  const liga = nomeDaLiga(exemplo.ligaId) || exemplo.liga || '';
   const inicio = exemplo.inicio || '';
   const casas = new Set(eventosDoJogo.map(e => e.casa));
   const linhas = [];
 
   for (const e of eventosDoJogo) {
-    for (const tipo of ['pa', 'sem_pa', 'pp']) {
+    for (const tipo of FORMAS) {
       const linha = {};
       let tem = false;
       for (const r of RES) {
@@ -141,6 +165,9 @@ function montarComparador(jogoId, eventosDoJogo) {
         tag,
         odds: linha,
         sure: c.sure,
+        eventoId: e.id,
+        lido: e.lido || null,
+        invertido: Boolean(e.invertido),
         oddsFmt: { 1: fmtOdd(linha[1]), X: fmtOdd(linha.X), 2: fmtOdd(linha[2]) }
       });
     }
@@ -164,6 +191,7 @@ function montarComparador(jogoId, eventosDoJogo) {
   // Combinação de surebet do próprio jogo (exige os três resultados no futebol)
   const sure = montarSurebetDoJogo(eventosDoJogo, 0);
   const sureBets = sure ? [sure] : [];
+  const duplo = montarDuploDoJogo(eventosDoJogo);
 
   return {
     id: jogoId,
@@ -174,73 +202,21 @@ function montarComparador(jogoId, eventosDoJogo) {
     melhores,
     refSure,
     linhas,
-    sureBets
+    sureBets,
+    duplos: duplo ? [duplo] : []
   };
 }
 
+// Maior retorno primeiro; as altas demais ficam no fim, porque quase sempre são erro.
+const ordenar = lista => lista.sort((a, b) => a.suspeita - b.suspeita || b.roi - a.roi);
+
 // Gera o painel de surebets a partir do cache (todos os eventos).
-function montarSurebets(eventos, opcoes = {}) {
-  const { minROI = 0 } = opcoes;
-  const grupos = new Map();
-  for (const e of eventos) {
-    const k = chaveEvento(e);
-    if (!grupos.has(k)) grupos.set(k, []);
-    grupos.get(k).push(e);
-  }
+function montarSurebets(eventos, { minROI = 0 } = {}) {
+  return ordenar([...gruposDoCache(eventos).values()].map(l => montarSurebetDoJogo(l, minROI)).filter(Boolean));
+}
 
-  const out = [];
-  for (const [k, lista] of grupos) {
-    const nome = nomeAmigavel(lista[0].nome || k);
-    const liga = lista[0].liga || '';
-    const inicio = lista[0].inicio || '';
-    const casaSet = new Set(lista.map(e => e.casa));
-
-    // Descobre mercados possíveis
-    const resultados = resultadosExigidos(lista);
-    const melhores = melhoresPorResultado(lista);
-    const legs = [];
-    let ok = true;
-    for (const r of resultados) {
-      const m = melhores.find(x => x.r === r);
-      if (!m || m.odd === null) { ok = false; break; }
-      legs.push({ resultado: r, odd: m.odd, casa: m.casa, tipo: m.tipo });
-    }
-    if (!ok) continue;
-
-    const S = legs.reduce((acc, l) => acc + 1 / l.odd, 0);
-    const roi = (1 / S - 1) * 100;
-    if (!(S < 1) || roi < minROI) continue;
-    // uma casa só nunca dá surebet de verdade: é sinal de dado errado
-    if (new Set(legs.map(l => l.casa)).size < 2) continue;
-
-    const pernas = legs.map(l => ({
-      resultado: l.resultado,
-      casa: l.casa,
-      odd: l.odd,
-      tipo: l.tipo,
-      fracao: (1 / l.odd) / S,
-      valor: ((1 / l.odd) / S) * 100
-    }));
-
-    out.push({
-      jogo: nome,
-      liga,
-      inicio,
-      casas: casaSet.size,
-      roi,
-      textoRoi: fmtPct(roi),
-      pernas,
-      resultadoA: pernas[0].resultado,
-      resultadoB: pernas[1].resultado,
-      casaA: pernas[0].casa,
-      casaB: pernas[1].casa,
-      oddA: pernas[0].odd,
-      oddB: pernas[1].odd,
-      aqua: lista.some(e => e.aqua)
-    });
-  }
-  out.sort((a, b) => b.roi - a.roi);
-  return out;
+function montarDuplos(eventos, { minROI = CUSTO_MAXIMO } = {}) {
+  return ordenar([...gruposDoCache(eventos).values()].map(l => montarDuploDoJogo(l, minROI)).filter(Boolean));
 }
 
 function gruposDoCache(eventos) {
@@ -276,12 +252,13 @@ module.exports = {
   RES,
   chance,
   chanceLinha,
-  melhor,
   melhoresPorResultado,
   temX,
   montarSurebetDoJogo,
   montarComparador,
   montarSurebets,
+  montarDuploDoJogo,
+  montarDuplos,
   gruposDoCache,
   listaJogos,
   nomeAmigavel

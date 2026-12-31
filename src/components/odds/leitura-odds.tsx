@@ -81,7 +81,7 @@ export function ConteudoOdds<T extends { exemplo?: boolean; parada?: boolean }>(
     return (
       <EstadoErro
         titulo="A coleta de odds está parada"
-        descricao="Nenhuma casa foi lida nos últimos 6 minutos. As odds antigas foram ocultadas e voltam sozinhas quando a coleta voltar."
+        descricao="Nenhuma casa respondeu nos últimos 6 minutos. As odds antigas foram ocultadas e voltam sozinhas quando a leitura voltar. Se o servidor acabou de ligar, a primeira leitura leva até 2 minutos."
         aoTentarNovamente={atualizar}
         tentando={carregando}
         className="rounded-xl bg-perda/10 px-4 py-5 sm:px-5"

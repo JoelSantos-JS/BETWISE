@@ -1,3 +1,5 @@
+"use client";
+
 import { EstadoVazio, Numero, Secao } from "@/components/base";
 import {
   Table,
@@ -12,11 +14,14 @@ import { cn } from "@/lib/utils";
 
 import {
   horario,
+  idade,
   nomesResultados,
   odd,
   resultados,
   tipoOdd,
 } from "./formatacao";
+import { CampoEntrada, useEntrada } from "./entrada-surebet";
+import { LinkCasa } from "./leitura-odds";
 import { ListaSurebets } from "./lista-surebets";
 
 interface TabelaProps {
@@ -25,6 +30,8 @@ interface TabelaProps {
 
 export function TabelaComparador({ dados }: TabelaProps) {
   const { jogo, casasNomes } = dados;
+  const entrada = useEntrada();
+  const duplos = jogo.duplos ?? [];
   const melhores = new Map<Resultado, number>();
 
   for (const resultado of resultados) {
@@ -141,15 +148,22 @@ export function TabelaComparador({ dados }: TabelaProps) {
                         className="group border-border/70 hover:bg-muted/50"
                       >
                         <TableCell className="sticky left-0 z-10 bg-card px-3 py-3 text-sm font-medium leading-5 transition-colors group-hover:bg-muted [overflow-wrap:anywhere] sm:px-5">
-                          {casasNomes[linha.casa] || linha.casa}
+                          {!dados.exemplo && linha.link ? (
+                            <LinkCasa endereco={linha.link} nome={casasNomes[linha.casa] || linha.casa} className="min-h-8">
+                              {casasNomes[linha.casa] || linha.casa}
+                            </LinkCasa>
+                          ) : (
+                            casasNomes[linha.casa] || linha.casa
+                          )}
+                          {linha.lido && dados.agora && (
+                            <span className="block text-xs font-normal tabular-nums text-muted-foreground">há {idade(dados.agora - linha.lido)}</span>
+                          )}
+                          {linha.invertido && (
+                            <span className="block text-xs font-normal text-aviso">times na ordem contrária lá</span>
+                          )}
                         </TableCell>
                         <TableCell className="px-2 py-3 text-xs leading-4 [overflow-wrap:anywhere] sm:px-3">
-                          <span>{linha.tag || tipoOdd(linha.tipo)}</span>
-                          {linha.tag && linha.tag !== tipoOdd(linha.tipo) && (
-                            <span className="mt-0.5 block text-muted-foreground">
-                              {tipoOdd(linha.tipo)}
-                            </span>
-                          )}
+                          {tipoOdd(linha.tipo)}
                         </TableCell>
 
                         {resultados.map((resultado) => {
@@ -204,12 +218,17 @@ export function TabelaComparador({ dados }: TabelaProps) {
         )}
       </Secao>
 
+      {(jogo.sureBets.length > 0 || duplos.length > 0) && <CampoEntrada entrada={entrada} />}
+
       {jogo.sureBets.length > 0 && (
-        <Secao titulo="Surebets deste jogo">
-          <ListaSurebets
-            itens={[...jogo.sureBets].sort((a, b) => b.roi - a.roi)}
-            mostrarJogo={false}
-          />
+        <Secao titulo="Surebet deste jogo">
+          <ListaSurebets itens={jogo.sureBets} entrada={entrada} agora={dados.agora} exemplo={dados.exemplo} mostrarJogo={false} />
+        </Secao>
+      )}
+
+      {duplos.length > 0 && (
+        <Secao titulo="Duplo green deste jogo" descricao="P.A. no 1 e no 2 em casas diferentes, com o melhor X.">
+          <ListaSurebets itens={duplos} entrada={entrada} agora={dados.agora} exemplo={dados.exemplo} mostrarJogo={false} duplo />
         </Secao>
       )}
     </div>

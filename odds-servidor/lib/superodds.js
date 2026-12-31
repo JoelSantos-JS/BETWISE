@@ -311,8 +311,8 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
     let outras; try { outras = oddsDasOutras(); } catch { outras = []; }
     const chaveDoEvento = new Map(), porChave = new Map();
     for (const e of outras) {
-      const m = String(e.id).match(/^(?:99play|betaro|br365|velvet):(\d+)$/);
-      if (m) chaveDoEvento.set(Number(m[1]), e.chave);
+      const m = String(e.id).match(/^(?:99play|betaro|br365|velvet|bettou):(\d+)$/);
+      if (m) chaveDoEvento.set(Number(m[1]), { chave: e.chave, invertido: Boolean(e.invertido) });
       if (!porChave.has(e.chave)) porChave.set(e.chave, []);
       porChave.get(e.chave).push(e);
     }
@@ -332,9 +332,12 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
         if (lc) {
           const lados = lc.lados.map(l => ({ ...l, casa: cob.id, casaNome: cob.nome }));
           if (lc.mercadoTipo === 1 && i.esporteId === 66) { // resultado final: procura odd melhor em todas as casas
-            for (const l of lados) for (const e of porChave.get(chaveDoEvento.get(i.eventoId)) || []) {
+            const j = chaveDoEvento.get(i.eventoId) || {};
+            // As odds já vêm na ordem do jogo unificado; se nesta casa os times estão trocados, o "1" dela é o "2" de lá
+            const resultado = j.invertido ? { 1: '2', 2: 'X', 3: '1' } : { 1: '1', 2: 'X', 3: '2' };
+            for (const l of lados) for (const e of porChave.get(j.chave) || []) {
               if (doFornecedor.has(e.casa)) continue; // destas a odd do detalhe é mais nova
-              const r = e.odds && e.odds[{ 1: '1', 2: 'X', 3: '2' }[l.tipo]];
+              const r = e.odds && e.odds[resultado[l.tipo]];
               const m = r && Math.max(preco(r.sem_pa) || 0, preco(r.pa) || 0);
               if (m > l.odd) Object.assign(l, { odd: m, casa: e.casa, casaNome: e.casaNome || e.casa });
             }

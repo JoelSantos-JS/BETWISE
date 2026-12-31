@@ -5,6 +5,7 @@ const { classificar } = require('./ligas');
 const TIMEOUT_MS = 15000;
 const MAX_POR_CASA = 1000;
 const MAX_PAGINAS = 10;
+const LIMITE_MATCHES = 100;
 
 const SEM_COLETA = {
   bingocasa: 'acesso automático bloqueado',
@@ -33,9 +34,15 @@ function baseLimpa(base) {
   return String(base || '').replace(/\/+$/, '');
 }
 
-async function fetchTexto(url) {
+const RECUSA = [401, 403, 429, 503];
+
+// sinal: o limite de tempo da casa inteira. Devolve quando leu, e se a casa recusou.
+async function fetchTexto(url, sinal) {
+  if (sinal && sinal.aborted) return { texto: '', erro: 'demorou demais', recusa: null, lido: Date.now() };
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  const parar = () => ctrl.abort();
+  if (sinal) sinal.addEventListener('abort', parar, { once: true });
   try {
     const r = await fetch(url, {
       headers: { 'User-Agent': UA, Accept: 'application/json,text/html,*/*;q=0.8', 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8' },
@@ -43,12 +50,18 @@ async function fetchTexto(url) {
       redirect: 'follow'
     });
     const texto = await r.text();
-    if (!r.ok) return { texto, erro: `HTTP ${r.status}` };
-    return { texto, erro: null };
+    const lido = Date.now();
+    if (!r.ok) {
+      const espera = r.headers && r.headers.get('retry-after');
+      const segundos = espera ? (/^\d+$/.test(espera.trim()) ? Number(espera) : (Date.parse(espera) - lido) / 1000) : 0;
+      return { texto, erro: `HTTP ${r.status}`, recusa: RECUSA.includes(r.status) ? { status: r.status, esperar: Math.max(0, segundos || 0) * 1000 } : null, lido };
+    }
+    return { texto, erro: null, recusa: null, lido };
   } catch (err) {
-    return { texto: '', erro: err && err.name === 'AbortError' ? 'timeout (15s)' : String(err.message || err) };
+    return { texto: '', erro: err && err.name === 'AbortError' ? (sinal && sinal.aborted ? 'demorou demais' : 'demorou mais de 15 s') : String(err.message || err), recusa: null, lido: Date.now() };
   } finally {
     clearTimeout(t);
+    if (sinal) sinal.removeEventListener('abort', parar);
   }
 }
 
@@ -78,6 +91,16 @@ function inicioISO(v) {
 }
 
 // ---------- odds 1/X/2 ----------
+
+// Preço que a casa marcou como suspenso ou fechado não vale, mesmo que o número ainda apareça
+function fechada(o) {
+  if (!o || typeof o !== 'object') return false;
+  if (o.suspended === true || o.isSuspended === true || o.locked === true || o.disabled === true) return true;
+  if (o.active === false || o.isActive === false || o.enabled === false || o.available === false) return true;
+  return typeof o.status === 'string' && /^(suspended|closed|inactive|locked|disabled|settled)$/i.test(o.status);
+}
+
+const comHora = (eventos, lido) => eventos.map(e => ({ ...e, lido }));
 
 function limpar(odds) {
   const out = {};
@@ -155,6 +178,7 @@ function extrairMatches(json, casaId, agora = new Date()) {
     const esperados = { home: '1', draw: 'X', away: '2' };
 
     for (const mercado of principais) {
+      if (fechada(mercado)) continue;
       const sel = Array.isArray(mercado && mercado.selections) ? mercado.selections : [];
       // o tipo do mercado vem em cada seleção; todas precisam ser do mesmo
       const tipos = new Set(sel.map(s => String((s && s.canonical && s.canonical.market) || '').toLowerCase()));
@@ -170,7 +194,7 @@ function extrairMatches(json, casaId, agora = new Date()) {
         const k = esperados[String(c.outcome).toLowerCase()];
         if (!k) continue;
         if (tmp[k] !== undefined) { completos = -1; break; }
-        tmp[k] = num(s.price);
+        tmp[k] = fechada(s) ? null : num(s.price);
         if (tmp[k] !== null) completos++;
       }
       if (completos !== 3) continue;
@@ -230,7 +254,7 @@ function extrairRecsports(json, casaId, agora = new Date()) {
         if (!mandante || !visitante) continue;
 
         const mm = f.mainMarket;
-        const outcomes = (mm && Array.isArray(mm.outcomes)) ? mm.outcomes : [];
+        const outcomes = (mm && !fechada(mm) && Array.isArray(mm.outcomes)) ? mm.outcomes : [];
         const odds = { '1': { pa: null, sem_pa: null }, X: { pa: null, sem_pa: null }, '2': { pa: null, sem_pa: null } };
         let achou = 0;
         let invalido = false;
@@ -244,7 +268,7 @@ function extrairRecsports(json, casaId, agora = new Date()) {
           else if (nome === normalizar(mandante)) k = '1';
           else if (nome === normalizar(visitante)) k = '2';
           if (!k) continue;
-          const odd = num(o.odds);
+          const odd = fechada(o) ? null : num(o.odds);
           if (odd === null) invalido = true;
           if (odds[k].sem_pa !== null) { invalido = true; break; }
           odds[k].sem_pa = odd;
@@ -338,10 +362,10 @@ function extrairV2(json, casaId, agora = new Date()) {
   return indexarPorId(eventos);
 }
 
-async function buscarV2(casa) {
+async function buscarV2(casa, sinal) {
   const base = baseLimpa(casa.base || casa.site);
-  const rMenu = await fetchTexto(`${base}/menu/championships?sportId=66`);
-  if (rMenu.erro) return { eventos: [], erro: `campeonatos: ${rMenu.erro}` };
+  const rMenu = await fetchTexto(`${base}/menu/championships?sportId=66`, sinal);
+  if (rMenu.erro) return { eventos: [], erro: `campeonatos: ${rMenu.erro}`, recusa: rMenu.recusa };
   let menu;
   try { menu = JSON.parse(rMenu.texto); } catch (e) { return { eventos: [], erro: 'campeonatos: JSON inválido' }; }
   const camps = (menu && Array.isArray(menu.data)) ? menu.data : [];
@@ -353,17 +377,20 @@ async function buscarV2(casa) {
 
   const todos = [];
   let ultimoErro = null;
+  let recusa = null;
   let indice = 0;
+  const falharam = new Set();
 
   async function worker() {
-    while (indice < alvos.length) {
+    // Se a casa recusar, para na hora: insistir liga por liga só piora
+    while (indice < alvos.length && !recusa && !(sinal && sinal.aborted)) {
       const c = alvos[indice++];
       for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
-        const r = await fetchTexto(`${base}/events?championshipId=${encodeURIComponent(c.id)}&pageSize=40&page=${pagina}`);
-        if (r.erro) { ultimoErro = ultimoErro || `eventos: ${r.erro}`; break; }
+        const r = await fetchTexto(`${base}/events?championshipId=${encodeURIComponent(c.id)}&pageSize=40&page=${pagina}`, sinal);
+        if (r.erro) { ultimoErro = ultimoErro || `eventos: ${r.erro}`; recusa = recusa || r.recusa; falharam.add(c.id); break; }
         let json;
-        try { json = JSON.parse(r.texto); } catch (e) { ultimoErro = ultimoErro || 'eventos: JSON inválido'; break; }
-        for (const ev of extrairV2(json, casa.id)) todos.push(ev);
+        try { json = JSON.parse(r.texto); } catch (e) { ultimoErro = ultimoErro || 'eventos: JSON inválido'; falharam.add(c.id); break; }
+        todos.push(...comHora(extrairV2(json, casa.id), r.lido));
         if (!(json && json.data && json.data.hasMore)) break;
       }
       if (todos.length >= MAX_POR_CASA) return;
@@ -372,7 +399,12 @@ async function buscarV2(casa) {
 
   await Promise.all([worker(), worker(), worker(), worker()]);
 
-  return { eventos: indexarPorId(todos), erro: todos.length ? null : ultimoErro };
+  if (sinal && sinal.aborted) ultimoErro = ultimoErro || 'demorou demais';
+  const faltaram = falharam.size + Math.max(0, alvos.length - indice);
+  return {
+    eventos: indexarPorId(todos), erro: todos.length ? null : ultimoErro, recusa,
+    aviso: todos.length && ultimoErro ? `faltaram ${faltaram} de ${alvos.length} ligas (${ultimoErro})` : null
+  };
 }
 
 // ---------- TIPO "bota" (HTML) ----------
@@ -514,46 +546,54 @@ function extrairBota(html, casaId, agora = new Date()) {
 
 // ---------- busca por casa ----------
 
-async function buscarMatches(casa) {
+async function buscarMatches(casa, sinal) {
   const site = baseLimpa(casa.base || casa.site);
   const agoraMs = Date.now();
   const hoje = diaSaoPaulo(agoraMs);
   const dias = [hoje, diaSaoPaulo(agoraMs + 24 * 3600 * 1000), diaSaoPaulo(agoraMs + 48 * 3600 * 1000)];
-  const url = dia => `${site}/api/matches?status=prematch&esporte=soccer&dia=${dia}&limite=100`;
+  const url = dia => `${site}/api/matches?status=prematch&esporte=soccer&dia=${dia}&limite=${LIMITE_MATCHES}`;
 
   const todos = [];
   let ultimoErro = null;
+  let recusa = null;
+  let cortado = false;
+  const dm = dia => dia.slice(5).split('-').reverse().join('/');
 
   for (const dia of dias) {
-    const r = await fetchTexto(url(dia));
-    if (r.erro) { ultimoErro = ultimoErro || `dia ${dia}: ${r.erro}`; continue; }
+    const r = await fetchTexto(url(dia), sinal);
+    if (r.erro) { ultimoErro = ultimoErro || `dia ${dm(dia)}: ${r.erro}`; recusa = r.recusa; if (recusa) break; continue; }
     let json;
-    try { json = JSON.parse(r.texto); } catch (e) { ultimoErro = ultimoErro || `dia ${dia}: JSON inválido`; continue; }
-    const lista = extrairMatches(json, casa.id);
-    for (const ev of lista) todos.push(ev);
+    try { json = JSON.parse(r.texto); } catch (e) { ultimoErro = ultimoErro || `dia ${dm(dia)}: JSON inválido`; continue; }
+    const brutos = Array.isArray(json) ? json : (json && Array.isArray(json.matches) ? json.matches : []);
+    if (brutos.length >= LIMITE_MATCHES) cortado = true;
+    todos.push(...comHora(extrairMatches(json, casa.id), r.lido));
     if (todos.length >= MAX_POR_CASA) break;
   }
 
-  return { eventos: todos.slice(0, MAX_POR_CASA), erro: todos.length ? null : ultimoErro };
+  return {
+    eventos: todos.slice(0, MAX_POR_CASA), erro: todos.length ? null : ultimoErro, recusa,
+    aviso: !todos.length ? null : ultimoErro ? `leitura incompleta (${ultimoErro})` : cortado ? `a casa manda no máximo ${LIMITE_MATCHES} jogos por dia: pode faltar jogo` : null
+  };
 }
 
-async function buscarRecsports(casa) {
+async function buscarRecsports(casa, sinal) {
   const site = baseLimpa(casa.base || casa.site);
-  const r = await fetchTexto(`${site}/api/esportes?sport_id=all&date=all&limit=1000`);
-  if (r.erro) return { eventos: [], erro: r.erro };
+  const r = await fetchTexto(`${site}/api/esportes?sport_id=all&date=all&limit=1000`, sinal);
+  if (r.erro) return { eventos: [], erro: r.erro, recusa: r.recusa };
   let json;
   try { json = JSON.parse(r.texto); } catch (e) { return { eventos: [], erro: 'JSON inválido' }; }
-  return { eventos: extrairRecsports(json, casa.id), erro: null };
+  return { eventos: comHora(extrairRecsports(json, casa.id), r.lido), erro: null };
 }
 
-async function buscarBota(casa) {
+async function buscarBota(casa, sinal) {
   const site = baseLimpa(casa.base || casa.site);
-  const r = await fetchTexto(`${site}/esportes/odds?esporte=futebol`);
-  if (r.erro) return { eventos: [], erro: r.erro };
-  return { eventos: extrairBota(r.texto, casa.id), erro: null };
+  const r = await fetchTexto(`${site}/esportes/odds?esporte=futebol`, sinal);
+  if (r.erro) return { eventos: [], erro: r.erro, recusa: r.recusa };
+  return { eventos: comHora(extrairBota(r.texto, casa.id), r.lido), erro: null };
 }
 
-async function buscarCasa(casa) {
+// recusa: a casa negou o acesso ou pediu calma. aviso: leu, mas faltou parte.
+async function buscarCasa(casa, sinal) {
   if (!casa) return { eventos: [], erro: 'casa ausente' };
   const coleta = casa.coleta || null;
   if (coleta === null || coleta === '') {
@@ -563,16 +603,16 @@ async function buscarCasa(casa) {
 
   let resultado;
   try {
-    if (coleta === 'matches') resultado = await buscarMatches(casa);
-    else if (coleta === 'recsports') resultado = await buscarRecsports(casa);
-    else if (coleta === 'v2') resultado = await buscarV2(casa);
-    else if (coleta === 'bota') resultado = await buscarBota(casa);
+    if (coleta === 'matches') resultado = await buscarMatches(casa, sinal);
+    else if (coleta === 'recsports') resultado = await buscarRecsports(casa, sinal);
+    else if (coleta === 'v2') resultado = await buscarV2(casa, sinal);
+    else if (coleta === 'bota') resultado = await buscarBota(casa, sinal);
     else return { eventos: [], erro: `coleta desconhecida: ${coleta}` };
   } catch (err) {
     return { eventos: [], erro: String(err && err.message ? err.message : err) };
   }
 
-  return { eventos: indexarPorId(resultado.eventos || []), erro: resultado.erro || null };
+  return { eventos: indexarPorId(resultado.eventos || []), erro: resultado.erro || null, aviso: resultado.aviso || null, recusa: resultado.recusa || null };
 }
 
 module.exports = {

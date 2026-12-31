@@ -2,7 +2,9 @@
 // API que o BetWise lê. Só leitura, sempre JSON.
 const { createHash, timingSafeEqual } = require('node:crypto');
 const { chaveEvento } = require('./util');
-const { listaJogos, montarComparador, montarSurebets, melhoresPorResultado } = require('./odds');
+const { listaJogos, gruposDoCache, montarComparador, montarSurebets, montarDuplos, melhoresPorResultado } = require('./odds');
+const { reencontrar } = require('./times');
+const { linkDaCasa } = require('./links');
 const { LIGAS, nomeDaLiga } = require('./ligas');
 const { VALIDADE_MS } = require('./datasource');
 
@@ -13,29 +15,57 @@ function autorizado(cabecalho, token) {
 }
 
 function responder(rota, q, fonte) {
-  const ok = corpo => ({ status: 200, corpo });
+  const ok = corpo => ({ status: 200, corpo: { agora: Date.now(), ...corpo } });
   const eventos = () => fonte.eventos();
   const atualizado = () => fonte.relatorio().atualizado || null;
-  // A coleta parou: as odds velhas já foram descartadas, e a tela precisa dizer isso em vez de "nenhuma"
-  const parada = () => !(Date.now() - Date.parse(atualizado()) <= VALIDADE_MS);
+  const relatorio = () => fonte.relatorio().relatorio || [];
+  // A coleta parou: as odds velhas já foram descartadas, e a tela precisa dizer isso em vez de "nenhuma".
+  // A busca pode ter rodado agora mesmo com todas as casas falhando: isso também é coleta parada.
+  const parada = () => {
+    if (!(Date.now() - Date.parse(atualizado()) <= VALIDADE_MS)) return true;
+    const rel = relatorio().filter(r => r.ultimaBoa !== undefined);
+    return rel.length > 0 && !rel.some(r => Date.now() - r.ultimaBoa <= VALIDADE_MS);
+  };
+  const casaPor = Object.fromEntries(fonte.casas().map(c => [c.id, c]));
+  const nome = id => (casaPor[id] || {}).nome || id;
+  const completar = desde => s => ({
+    ...s, desde: desde[s.id] || null,
+    pernas: s.pernas.map(p => ({ ...p, casaNome: nome(p.casa), iguais: p.iguais.map(nome), ...linkDaCasa(casaPor[p.casa], p.eventoId) }))
+  });
 
   if (rota === '/api/v1/estado') {
-    const rel = Object.fromEntries((fonte.relatorio().relatorio || []).map(r => [r.casa, r]));
+    const rel = Object.fromEntries(relatorio().map(r => [r.casa, r]));
     const sup = Object.fromEntries((fonte.superodds().casas || []).map(c => [c.id, c]));
     return ok({
-      agora: Date.now(), atualizado: atualizado(),
-      casas: fonte.casas().map(c => ({
-        id: c.id, nome: c.nome, site: c.site, ativa: Boolean(c.coleta), motivo: c.motivo || null,
-        jogos: (rel[c.id] || {}).eventos || 0, erro: c.coleta ? (rel[c.id] || {}).erro || null : null,
-        superodds: sup[c.id] ? { idade: sup[c.id].idade, erro: sup[c.id].erro, pronta: sup[c.id].pronta } : null
-      }))
+      atualizado: atualizado(), coletaParada: parada(),
+      casas: fonte.casas().map(c => {
+        const r = rel[c.id];
+        return {
+          id: c.id, nome: c.nome, site: c.site, ativa: Boolean(c.coleta), motivo: c.motivo || null,
+          jogos: (r || {}).eventos || 0, erro: c.coleta ? (r || {}).erro || null : null,
+          leitura: c.coleta && r ? {
+            idade: r.ultimaBoa ? Date.now() - r.ultimaBoa : null, lidos: r.lidos ?? null, emComum: r.emComum ?? null, comPA: r.comPA ?? null,
+            aviso: r.aviso || null, pausaAte: r.pausaAte || null
+          } : null,
+          superodds: sup[c.id] ? { idade: sup[c.id].idade, erro: sup[c.id].erro, pronta: sup[c.id].pronta } : null
+        };
+      })
     });
   }
-  if (rota === '/api/v1/superodds') return ok(fonte.superodds());
+  if (rota === '/api/v1/superodds') return { status: 200, corpo: fonte.superodds() };
   if (rota === '/api/v1/surebets') {
-    const nomes = Object.fromEntries(fonte.casas().map(c => [c.id, c.nome]));
-    const surebets = montarSurebets(eventos(), { minROI: 0 }).map(s => ({ ...s, pernas: s.pernas.map(p => ({ ...p, casaNome: nomes[p.casa] || p.casa })) }));
-    return ok({ atualizado: atualizado(), parada: parada(), surebets });
+    // fora=id,id: casas em que a pessoa não aposta. A conta é refeita com as que sobram.
+    const fora = new Set((q.get('fora') || '').split(',').filter(Boolean));
+    const todos = eventos(), usados = todos.filter(e => !fora.has(e.casa));
+    const jogos = {};
+    for (const e of todos) jogos[e.casa] = (jogos[e.casa] || 0) + 1;
+    const completa = completar(fonte.relatorio().desde || {});
+    return ok({
+      atualizado: atualizado(), parada: parada(),
+      casas: fonte.casas().filter(c => c.coleta).map(c => ({ id: c.id, nome: c.nome, jogos: jogos[c.id] || 0 })),
+      surebets: montarSurebets(usados).map(completa),
+      duplos: montarDuplos(usados).slice(0, 40).map(completa)
+    });
   }
   if (rota === '/api/v1/jogos') {
     const nomes = Object.fromEntries(fonte.casas().map(c => [c.id, c.nome]));
@@ -58,10 +88,20 @@ function responder(rota, q, fonte) {
   if (rota === '/api/v1/jogo') {
     const id = q.get('id') || '';
     if (parada()) return ok({ atualizado: atualizado(), parada: true, casasNomes: {}, jogo: null });
-    const comp = montarComparador(id, eventos().filter(e => chaveEvento(e) === id));
+    const todos = eventos();
+    let lista = todos.filter(e => chaveEvento(e) === id);
+    if (!lista.length) {
+      const j = reencontrar(id, [...gruposDoCache(todos).values()].map(l => l[0]));
+      if (j) lista = todos.filter(e => chaveEvento(e) === chaveEvento(j));
+    }
+    const comp = montarComparador(lista.length ? chaveEvento(lista[0]) : id, lista);
     if (!comp) return { status: 404, corpo: { erro: 'jogo_nao_encontrado' } };
-    const nomes = Object.fromEntries(fonte.casas().map(c => [c.id, c.nome]));
-    return ok({ atualizado: atualizado(), parada: false, casasNomes: nomes, jogo: comp });
+    const completa = completar(fonte.relatorio().desde || {});
+    const jogo = {
+      ...comp, sureBets: comp.sureBets.map(completa), duplos: comp.duplos.map(completa),
+      linhas: comp.linhas.map(l => ({ ...l, ...linkDaCasa(casaPor[l.casa], l.eventoId) }))
+    };
+    return ok({ atualizado: atualizado(), parada: false, casasNomes: Object.fromEntries(fonte.casas().map(c => [c.id, c.nome])), jogo });
   }
   return { status: 404, corpo: { erro: 'nao_encontrado' } };
 }

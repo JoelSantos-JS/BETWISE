@@ -1,205 +1,204 @@
 "use client";
 
-import { useState } from "react";
-
 import {
   Dinheiro,
   EstadoVazio,
   Numero,
 } from "@/components/base";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import type { Surebet } from "@/lib/odds/tipos";
+import type { PernaSurebet, Surebet } from "@/lib/odds/tipos";
+import { cn } from "@/lib/utils";
 
+import type { Entrada } from "./entrada-surebet";
 import {
-  dividirTotal,
+  calcularEntrada,
   horario,
+  idade,
   nomesResultados,
-  numeroDigitado,
   odd,
   porcentagem,
   tipoOdd,
 } from "./formatacao";
+import { LinkCasa } from "./leitura-odds";
 
 interface ListaSurebetsProps {
   itens: Surebet[];
+  entrada: Entrada;
+  /** Relógio do servidor na hora da resposta: a idade da odd não depende do relógio do aparelho. */
+  agora?: number;
   mostrarJogo?: boolean;
+  duplo?: boolean;
+  exemplo?: boolean;
+}
+
+/** A coleta é de 3 em 3 minutos: acima de 4, a casa falhou na última volta. */
+const VELHA_MS = 4 * 60000;
+
+function Perna({ perna, valor, agora, exemplo }: { perna: PernaSurebet; valor: number | null; agora?: number; exemplo?: boolean }) {
+  const tempo = perna.lido && agora ? agora - perna.lido : null;
+  const nome = perna.casaNome || perna.casa;
+
+  return (
+    <li className="min-w-0 py-3 last:pb-0">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3">
+        <div className="min-w-0 space-y-0.5">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm leading-5">
+            <span className="font-medium">
+              {perna.resultado} · {nomesResultados[perna.resultado]}
+            </span>
+            <span className="text-muted-foreground">{tipoOdd(perna.tipo)}</span>
+          </div>
+          {!exemplo && perna.link ? (
+            <LinkCasa endereco={perna.link} nome={perna.noJogo ? `o jogo na ${nome}` : nome} className="min-h-8 text-[15px] font-semibold">
+              {nome}
+            </LinkCasa>
+          ) : (
+            <div className="text-[15px] font-semibold leading-8 [overflow-wrap:anywhere]">{nome}</div>
+          )}
+        </div>
+
+        <div className="min-w-0 text-right">
+          <div className="numero text-xl font-semibold leading-6 text-odds">{odd(perna.odd)}</div>
+          <div className="numero mt-0.5 text-base font-semibold leading-6">
+            {valor !== null ? <Dinheiro valor={valor} /> : porcentagem(perna.fracao * 100, false)}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex min-w-0 flex-wrap gap-x-3 text-sm leading-5 text-muted-foreground">
+        {tempo !== null && (
+          <span className={cn("tabular-nums", tempo > VELHA_MS && "font-medium text-aviso")}>lida há {idade(tempo)}</span>
+        )}
+        {perna.minima != null && perna.minima < perna.odd && (
+          <span className="tabular-nums">fecha até {odd(Math.ceil(perna.minima * 100) / 100)}</span>
+        )}
+        {perna.iguais && perna.iguais.length > 0 && (
+          <span className="min-w-0 [overflow-wrap:anywhere]">mesma odd: {perna.iguais.join(", ")}</span>
+        )}
+      </div>
+
+      {perna.invertido && (
+        <p className="mt-1 text-sm font-medium leading-5 text-aviso">
+          Nesta casa os times estão na ordem contrária
+          {perna.resultado === "X" ? "." : `: marque o ${perna.resultado === "1" ? "2" : "1"}.`}
+        </p>
+      )}
+      {perna.acima != null && perna.acima >= 15 && (
+        <p className="mt-1 text-sm font-medium leading-5 text-aviso">
+          {porcentagem(perna.acima, false)} acima das outras casas: confira esta primeiro.
+        </p>
+      )}
+    </li>
+  );
 }
 
 export function ListaSurebets({
   itens,
+  entrada,
+  agora,
   mostrarJogo = true,
+  duplo = false,
+  exemplo,
 }: ListaSurebetsProps) {
-  const [entrada, definirEntrada] = useState("");
-  const valor = numeroDigitado(entrada);
-  const total = valor != null && valor > 0 ? valor : null;
-  const invalido = entrada.trim() !== "" && total === null;
+  if (!itens.length) {
+    return (
+      <EstadoVazio
+        className="superficie py-8"
+        titulo={duplo ? "Nenhum duplo com custo de até 6%" : "Nenhuma surebet agora"}
+        descricao={duplo ? "Precisa de P.A. no 1 e no 2 em casas diferentes." : "A lista atualiza sozinha."}
+      />
+    );
+  }
 
   return (
-    <div className="min-w-0 space-y-5">
-      <div className="flex min-w-0 flex-wrap items-end gap-x-4 gap-y-2">
-        <div className="w-full min-w-0 space-y-1.5 sm:max-w-60">
-          <Label htmlFor="surebet-total" className="text-sm font-medium">
-            Total a distribuir
-          </Label>
+    <div className="grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-2 min-[1800px]:grid-cols-3">
+      {itens.map((item, indice) => {
+        const conta = entrada.valor !== null ? calcularEntrada(item.pernas, entrada.valor, entrada.alvo, entrada.passo) : null;
+        const visivel = item.desde && agora ? agora - item.desde : null;
 
-          <div className="relative">
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-muted-foreground">
-              R$
-            </span>
-
-            <Input
-              id="surebet-total"
-              inputMode="decimal"
-              autoComplete="off"
-              placeholder="0,00"
-              maxLength={16}
-              value={entrada}
-              aria-invalid={invalido}
-              aria-describedby="surebet-ajuda"
-              className="h-11 rounded-lg border-input bg-card pl-10 text-right text-base font-semibold tabular-nums aria-[invalid=true]:border-perda"
-              onChange={(evento) => definirEntrada(evento.target.value)}
-              onBlur={() => {
-                if (total !== null) {
-                  definirEntrada(
-                    total.toLocaleString("pt-BR", {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })
-                  );
-                }
-              }}
-            />
-          </div>
-        </div>
-
-        <p
-          id="surebet-ajuda"
-          className={
-            invalido
-              ? "min-w-0 text-sm leading-5 text-perda sm:pb-3"
-              : "min-w-0 max-w-md text-xs leading-5 text-muted-foreground sm:pb-3"
-          }
-        >
-          {invalido
-            ? "Informe um valor maior que zero, com até duas casas decimais."
-            : "Digite o total para ver quanto colocar em cada perna."}
-        </p>
-      </div>
-
-      {!itens.length ? (
-        <EstadoVazio
-          className="superficie py-8"
-          titulo="Nenhuma surebet disponível"
-          descricao="A lista será atualizada automaticamente."
-        />
-      ) : (
-        <div className="grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-2 min-[1800px]:grid-cols-3">
-          {itens.map((item, indice) => {
-            const valores = total !== null ? dividirTotal(item.pernas.map((perna) => perna.fracao), total) : null;
-            const lucroMinimo = valores && total !== null ? Math.min(...item.pernas.map((perna, i) => valores[i] * perna.odd)) - total : null;
-
-            return (
-            <article
-              key={`${item.jogo}-${item.inicio}-${indice}`}
-              className="superficie flex min-w-0 flex-col px-4 py-4 sm:px-5 sm:py-5"
-            >
-              <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
-                <div className="min-w-0 flex-1 basis-36">
+        return (
+          <article
+            key={item.id ?? `${item.jogo}-${item.inicio}-${indice}`}
+            className={cn("superficie flex min-w-0 flex-col px-4 py-4 sm:px-5 sm:py-5", item.suspeita && "border-aviso/60")}
+          >
+            <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
+              <div className="min-w-0 flex-1 basis-36">
+                {mostrarJogo && (
+                  <h3 className="text-base font-semibold leading-5 tracking-tight [overflow-wrap:anywhere]">
+                    {item.jogo}
+                  </h3>
+                )}
+                <div className="mt-1 flex min-w-0 flex-wrap gap-x-2.5 text-sm leading-5 text-muted-foreground">
                   {mostrarJogo && (
-                    <h3 className="text-[15px] font-semibold leading-5 tracking-tight [overflow-wrap:anywhere] sm:text-base">
-                      {item.jogo}
-                    </h3>
+                    <>
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{item.liga}</span>
+                      <span className="tabular-nums">{horario(item.inicio)}</span>
+                    </>
                   )}
-
-                  <div className="mt-1 flex min-w-0 flex-wrap gap-x-2.5 gap-y-0.5 text-xs leading-5 text-muted-foreground">
-                    {mostrarJogo && (
-                      <>
-                        <span className="min-w-0 [overflow-wrap:anywhere]">
-                          {item.liga}
-                        </span>
-                        <span className="tabular-nums">{horario(item.inicio)}</span>
-                      </>
-                    )}
-                    <span className="tabular-nums">
-                      {item.casas} {item.casas === 1 ? "casa" : "casas"}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="ml-auto min-w-0 text-right">
-                  <div className="mb-0.5 text-xs font-medium text-muted-foreground">ROI</div>
-                  <Numero
-                    valor={item.roi}
-                    formato="porcentagem"
-                    casas={2}
-                    cor="sinal"
-                    className="text-[26px] font-semibold leading-tight tracking-[-0.04em] sm:text-[28px]"
-                  />
+                  {!duplo && visivel !== null && (
+                    <span className="tabular-nums">{visivel < 60000 ? "acabou de aparecer" : `no ar há ${idade(visivel)}`}</span>
+                  )}
                 </div>
               </div>
 
-              {item.roi > 12 && (
-                <p className="mt-2 text-xs font-medium leading-5 text-aviso">
-                  Alta demais, confira as condições de cada perna.
-                </p>
-              )}
+              <div className="ml-auto min-w-0 text-right">
+                <div className="mb-0.5 text-sm font-medium text-muted-foreground">
+                  {duplo ? (item.roi < 0 ? "Custo" : "Lucro já na entrada") : "ROI"}
+                </div>
+                <Numero
+                  valor={item.roi}
+                  formato="porcentagem"
+                  casas={2}
+                  cor="sinal"
+                  className="text-[26px] font-semibold leading-tight tracking-[-0.04em] sm:text-[28px]"
+                />
+              </div>
+            </div>
 
-              <ul className="mt-3 min-w-0 flex-1 divide-y divide-border/70 border-t border-border/70">
-                {item.pernas.map((perna, posicao) => (
-                  <li
-                    key={`${perna.casa}-${perna.resultado}-${posicao}`}
-                    className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,40%)] items-center gap-3 py-2.5 last:pb-0"
-                  >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm leading-5">
-                        <span className="font-medium">
-                          {perna.resultado} · {nomesResultados[perna.resultado]}
-                        </span>
-                        <span className="numero font-semibold text-foreground">
-                          {odd(perna.odd)}
-                        </span>
-                      </div>
+            {(item.suspeita || (item.suspeita === undefined && item.roi > 5)) && (
+              <p className="mt-2 text-sm font-medium leading-5 text-aviso">
+                Alta demais: quase sempre é jogo trocado ou odd velha. Confira cada perna.
+              </p>
+            )}
 
-                      <div className="flex min-w-0 flex-wrap gap-x-2 text-xs leading-5 text-muted-foreground">
-                        <span className="min-w-0 [overflow-wrap:anywhere]">
-                          {perna.casaNome || perna.casa}
-                        </span>
-                        <span className="font-medium">
-                          {tipoOdd(perna.tipo)}
-                        </span>
-                      </div>
-                    </div>
+            <ul className="mt-3 min-w-0 flex-1 divide-y divide-border/70 border-t border-border/70">
+              {item.pernas.map((perna, posicao) => (
+                <Perna
+                  key={`${perna.casa}-${perna.resultado}-${posicao}`}
+                  perna={perna}
+                  valor={conta ? conta.valores[posicao] : null}
+                  agora={agora}
+                  exemplo={exemplo}
+                />
+              ))}
+            </ul>
 
-                    <div className="min-w-0 text-right">
-                      <div className="numero text-base font-semibold leading-5">
-                        {total !== null ? (
-                          <Dinheiro valor={valores?.[posicao]} />
-                        ) : (
-                          <span>{porcentagem(perna.fracao * 100, false)}</span>
-                        )}
-                      </div>
-
-                      {total !== null && (
-                        <div className="numero mt-1 text-xs text-muted-foreground">
-                          {porcentagem(perna.fracao * 100, false)}
-                        </div>
+            {(conta || item.duplo != null) && (
+              <dl className="mt-3 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1 border-t border-border/70 pt-3 text-sm leading-6 text-muted-foreground">
+                {conta && (
+                  <>
+                    <dt>Total apostado</dt>
+                    <dd className="text-right font-medium text-foreground"><Dinheiro valor={conta.apostado} /></dd>
+                    <dt>{duplo && conta.lucroMinimo < 0 ? "Sem duplo, no pior caso" : "Lucro mínimo"}</dt>
+                    <dd className="text-right"><Dinheiro valor={conta.lucroMinimo} cor="sinal" className="text-lg font-semibold" /></dd>
+                  </>
+                )}
+                {item.duplo != null && (
+                  <>
+                    <dt>Se der duplo green</dt>
+                    <dd className="text-right">
+                      {conta ? (
+                        <Dinheiro valor={conta.lucroDuplo} cor="sinal" className="text-lg font-semibold" />
+                      ) : (
+                        <span className="numero text-lg font-semibold text-ganho">{porcentagem(item.duplo)}</span>
                       )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-              {lucroMinimo !== null && (
-                <p className="mt-3 flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-border/70 pt-3 text-xs leading-5 text-muted-foreground">
-                  <span>Lucro mínimo com estes valores{" "}</span>
-                  <Dinheiro valor={lucroMinimo} cor="sinal" className="ml-auto text-lg font-semibold" />
-                </p>
-              )}
-            </article>
-            );
-          })}
-        </div>
-      )}
+                    </dd>
+                  </>
+                )}
+              </dl>
+            )}
+          </article>
+        );
+      })}
     </div>
   );
 }

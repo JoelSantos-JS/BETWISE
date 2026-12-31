@@ -115,6 +115,47 @@ export function dividirTotal(fracoes: number[], total: number): number[] {
   return partes.map((parte) => parte / 100);
 }
 
+export type AlvoValor = "total" | Resultado;
+
+export interface PernaCalculo {
+  resultado: Resultado;
+  odd: number;
+  fracao: number;
+}
+
+/**
+ * Quanto colocar em cada perna.
+ * `alvo` diz o que o valor digitado é: o total, ou o que já está (ou cabe) numa das pernas.
+ * `passo` arredonda as outras pernas (1, 5, 10 reais). O lucro é refeito com os valores arredondados.
+ */
+export function calcularEntrada(pernas: PernaCalculo[], valor: number, alvo: AlvoValor, passo: number) {
+  const fixa = pernas.find((perna) => perna.resultado === alvo);
+  const total = fixa ? valor / fixa.fracao : valor;
+  const centavos = Math.max(1, Math.round(passo * 100));
+
+  const valores =
+    !fixa && centavos === 1
+      ? dividirTotal(pernas.map((perna) => perna.fracao), total)
+      : pernas.map((perna) =>
+          perna === fixa
+            ? valor
+            : (Math.max(1, Math.round((total * perna.fracao * 100) / centavos)) * centavos) / 100
+        );
+
+  const apostado = Math.round(valores.reduce((soma, parte) => soma + parte, 0) * 100) / 100;
+  const retornos = pernas.map((perna, i) => valores[i] * perna.odd);
+  const crescentes = [...retornos].sort((a, b) => a - b);
+
+  return {
+    valores,
+    apostado,
+    lucroMinimo: crescentes[0] - apostado,
+    lucroMaximo: crescentes[crescentes.length - 1] - apostado,
+    /** Duas pernas pagando, no pior par. */
+    lucroDuplo: crescentes[0] + (crescentes[1] ?? 0) - apostado,
+  };
+}
+
 export function tipoOdd(tipo: string | null | undefined) {
   switch (tipo?.toLowerCase()) {
     case "pa":
