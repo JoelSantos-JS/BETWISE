@@ -1,15 +1,21 @@
+"use client";
+
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 
 import type { RespostaSuperOdds } from "@/lib/odds/tipos";
 import { cn } from "@/lib/utils";
+import { usePathname } from "next/navigation";
+import { baseDoCaminho } from "@/lib/odds/base";
 import { idade } from "./formatacao";
+import { IconeCasa } from "./icone-casa";
 
 export function SituacaoSuperOdds({
   casas,
 }: {
   casas: RespostaSuperOdds["casas"];
 }) {
+  const base = baseDoCaminho(usePathname());
   if (!casas.length) return null;
 
   const saudaveis = casas.filter(
@@ -53,8 +59,9 @@ export function SituacaoSuperOdds({
             casa.atrasados > 0;
 
           return (
-            <li key={casa.id} className="min-w-0 text-xs leading-5">
-              <div className="text-sm font-medium [overflow-wrap:anywhere]">
+            <li key={casa.id} className="min-w-0 text-sm leading-5">
+              <div className="flex items-center gap-2 text-sm font-medium [overflow-wrap:anywhere]">
+                <IconeCasa id={casa.id} nome={casa.nome} tamanho="p" />
                 {casa.nome}
               </div>
 
@@ -82,7 +89,7 @@ export function SituacaoSuperOdds({
         })}
       </ul>
 
-      <Link href="/dashboard/odds/casas" className="link-acao">
+      <Link href={`${base}/casas`} className="link-acao">
         Ver situação completa
       </Link>
     </details>

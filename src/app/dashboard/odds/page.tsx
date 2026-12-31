@@ -35,9 +35,10 @@ const MAXIMO = 60;
 interface GradeProps {
   itens: SuperOdd[];
   dados: RespostaSuperOdds;
+  valor: number | null;
 }
 
-function Grade({ itens, dados }: GradeProps) {
+function Grade({ itens, dados, valor }: GradeProps) {
   return (
     <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2 min-[1480px]:grid-cols-3 min-[1840px]:grid-cols-4">
       {itens.map((item) => (
@@ -45,7 +46,7 @@ function Grade({ itens, dados }: GradeProps) {
           key={`${item.chave}-${item.id}`}
           item={item}
           agora={dados.agora}
-          exemplo={dados.exemplo}
+          valor={valor}
         />
       ))}
     </div>
@@ -59,6 +60,8 @@ export default function SuperOddsPage() {
   const [limite, setLimite] = useState(MAXIMO);
 
   const minimo = numeroDigitado(preferencias.minimo) ?? 25;
+
+  const valor = numeroDigitado(preferencias.valor) || null;
 
   const nomeFiltro =
     filtros.find((filtro) => filtro.id === preferencias.filtro)?.nome ??
@@ -81,6 +84,7 @@ export default function SuperOddsPage() {
             dados={leitura.dados}
             minimo={minimo}
             prontas={prontas}
+            semLeitura={leitura.falha !== null}
           />
         }
       />
@@ -145,7 +149,7 @@ export default function SuperOddsPage() {
                 }
               >
                 {novas.length ? (
-                  <Grade itens={novas} dados={dados} />
+                  <Grade itens={novas} dados={dados} valor={valor} />
                 ) : (
                   <EstadoVazio
                     className="min-h-0 items-start rounded-lg bg-card px-4 py-3 text-left sm:flex-row sm:flex-wrap sm:items-baseline sm:justify-start sm:gap-x-3 sm:py-3 [&>div]:mt-0.5 [&>div]:max-w-none [&>div]:text-xs [&>div]:leading-5"
@@ -172,7 +176,7 @@ export default function SuperOddsPage() {
                 }
               >
                 {lista.length ? (
-                  <Grade itens={lista} dados={dados} />
+                  <Grade itens={lista} dados={dados} valor={valor} />
                 ) : filtradas.length === 0 ? (
                   <EstadoVazio
                     className="superficie py-8"

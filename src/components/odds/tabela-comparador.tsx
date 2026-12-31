@@ -1,234 +1,159 @@
 "use client";
 
 import { EstadoVazio, Numero, Secao } from "@/components/base";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import type { RespostaJogo, Resultado } from "@/lib/odds/tipos";
+import type { LinhaComparador, RespostaJogo, Resultado } from "@/lib/odds/tipos";
 import { cn } from "@/lib/utils";
 
-import {
-  horario,
-  idade,
-  nomesResultados,
-  odd,
-  resultados,
-  tipoOdd,
-} from "./formatacao";
 import { CampoEntrada, useEntrada } from "./entrada-surebet";
+import { horario, idade, nomesResultados, odd, resultados } from "./formatacao";
+import { IconeCasa } from "./icone-casa";
 import { LinkCasa } from "./leitura-odds";
 import { ListaSurebets } from "./lista-surebets";
 
-interface TabelaProps {
-  dados: RespostaJogo;
+interface LinhaCasa {
+  casa: string;
+  normal?: LinhaComparador;
+  pa?: LinhaComparador;
+  /** Margem da casa com a melhor odd de cada lado: quanto maior, melhor para quem aposta. */
+  margem: number;
 }
 
-export function TabelaComparador({ dados }: TabelaProps) {
+/** Uma linha por casa: a odd normal e a P.A. ficam na mesma célula. */
+function porCasa(linhas: LinhaComparador[]): LinhaCasa[] {
+  const casas = new Map<string, LinhaCasa>();
+  for (const linha of linhas) {
+    const casa = casas.get(linha.casa) ?? { casa: linha.casa, margem: 0 };
+    if (linha.tipo === "pa") casa.pa = linha;
+    else casa.normal = linha;
+    casas.set(linha.casa, casa);
+  }
+  for (const casa of casas.values()) {
+    casa.margem = -resultados.reduce((soma, r) => soma + 1 / Math.max(casa.normal?.odds[r] ?? 0, casa.pa?.odds[r] ?? 0, 0.01), 0);
+  }
+  return [...casas.values()].sort((a, b) => b.margem - a.margem || a.casa.localeCompare(b.casa));
+}
+
+const maior = (linhas: (LinhaComparador | undefined)[], r: Resultado) => Math.max(0, ...linhas.map((linha) => linha?.odds[r] ?? 0));
+
+export function TabelaComparador({ dados }: { dados: RespostaJogo }) {
   const { jogo, casasNomes } = dados;
   const entrada = useEntrada();
   const duplos = jogo.duplos ?? [];
-  const melhores = new Map<Resultado, number>();
+  const casas = porCasa(jogo.linhas);
+  const times = jogo.nome.split(" x ");
+  const nomes: Record<Resultado, string> = { "1": times[0] || nomesResultados["1"], X: "Empate", "2": times[1] || nomesResultados["2"] };
 
-  for (const resultado of resultados) {
-    const melhor = jogo.melhores.find((item) => item.r === resultado);
-
-    if (melhor?.odd != null) {
-      melhores.set(resultado, melhor.odd);
-    } else {
-      const validas = jogo.linhas
-        .map((linha) => linha.odds[resultado])
-        .filter((valor): valor is number => valor != null && Number.isFinite(valor));
-
-      if (validas.length) melhores.set(resultado, Math.max(...validas));
-    }
-  }
+  const melhor = Object.fromEntries(resultados.map((r) => [r, maior(jogo.linhas, r)])) as Record<Resultado, number>;
+  // No X a P.A. não muda nada: a marca de melhor P.A. é só para 1 e 2
+  const melhorPA = { "1": maior(casas.map((c) => c.pa), "1"), X: 0, "2": maior(casas.map((c) => c.pa), "2") };
+  const temPA = casas.some((casa) => casa.pa);
 
   return (
-    <div className="min-w-0 space-y-7 sm:space-y-9">
-      <Secao
-        titulo={
-          <span className="text-lg font-semibold tracking-[-0.03em] sm:text-xl">
-            {jogo.nome}
-          </span>
-        }
-        descricao={
-          <span className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs leading-5 [overflow-wrap:anywhere] sm:text-sm">
-            <span>{jogo.liga}</span>
-            <span className="tabular-nums">{horario(jogo.inicio)}</span>
-            <span className="tabular-nums">
-              {jogo.casas} {jogo.casas === 1 ? "casa" : "casas"}
-            </span>
-          </span>
-        }
-        acoes={
-          jogo.refSure != null ? (
-            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1 sm:flex-col sm:items-end">
-              <span className="text-xs text-muted-foreground">Sure de referência</span>
-              <Numero
-                valor={jogo.refSure}
-                formato="porcentagem"
-                casas={2}
-                cor="sinal"
-                className="text-2xl font-semibold tracking-[-0.035em]"
-              />
+    <div className="min-w-0 space-y-6 sm:space-y-8">
+      <section className="min-w-0 space-y-3">
+        <div className="flex min-w-0 items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold tracking-[-0.03em] sm:text-xl">{jogo.nome}</h2>
+            <p className="mt-0.5 text-sm leading-5 tabular-nums text-muted-foreground">
+              {jogo.liga} · {horario(jogo.inicio)} · {jogo.casas} {jogo.casas === 1 ? "casa" : "casas"}
+            </p>
+          </div>
+          {jogo.refSure != null && (
+            <div className="shrink-0 text-right">
+              <div className="text-sm leading-5 text-muted-foreground">Sure</div>
+              <Numero valor={jogo.refSure} formato="porcentagem" casas={2} cor="sinal" className="text-xl font-semibold tracking-[-0.035em]" />
             </div>
-          ) : undefined
-        }
-      >
-        {!jogo.linhas.length ? (
-          <EstadoVazio
-            className="superficie"
-            titulo="Nenhuma cotação disponível para este jogo"
-          />
+          )}
+        </div>
+
+        {!casas.length ? (
+          <EstadoVazio className="superficie" titulo="Nenhuma odd disponível para este jogo" />
         ) : (
-          <div className="min-w-0 space-y-3">
-            <div className="grid min-w-0 grid-cols-3 gap-3 py-2 sm:gap-6 sm:py-3">
-              {resultados.map((resultado) => (
-                <div key={resultado} className="min-w-0 text-center">
-                  <div className="text-xs font-medium leading-5 text-muted-foreground [overflow-wrap:anywhere] sm:text-sm">
-                    {resultado} · {nomesResultados[resultado]}
-                  </div>
-                  <Numero
-                    valor={melhores.get(resultado)}
-                    casas={2}
-                    cor="odds"
-                    className="mt-1 block text-[26px] font-semibold leading-tight tracking-[-0.04em] sm:text-[32px]"
-                  />
-                </div>
-              ))}
-            </div>
+          <>
+            <div className="superficie overflow-hidden">
+              <table className="w-full table-fixed text-sm">
+                <caption className="sr-only">Odds de {jogo.nome} em cada casa</caption>
+                <thead>
+                  <tr className="border-b align-bottom text-muted-foreground">
+                    <th scope="col" className="w-[42%] px-2.5 py-2.5 text-left font-medium sm:w-[37%] sm:px-5">Casa</th>
+                    {resultados.map((r) => (
+                      <th key={r} scope="col" className="px-1 py-2.5 text-center font-medium">
+                        <span className="block text-base font-semibold leading-5 text-foreground">{r}</span>
+                        <span className="block truncate text-xs font-normal leading-4" title={nomes[r]}>{nomes[r]}</span>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/70">
+                  {casas.map(({ casa, normal, pa }) => {
+                    const linha = normal ?? pa;
+                    const nome = casasNomes[casa] || casa;
+                    return (
+                      <tr key={casa} className="transition-colors hover:bg-muted/40">
+                        <th scope="row" className="px-2.5 py-2 text-left font-normal sm:px-5">
+                          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+                            <IconeCasa id={casa} nome={nome} className="size-6 rounded-lg text-[10px] sm:size-8 sm:rounded-[10px] sm:text-xs" />
+                            <div className="min-w-0 flex-1">
+                              {linha?.link ? (
+                                <LinkCasa endereco={linha.link} nome={linha.noJogo ? `o jogo na ${nome}` : nome} className="min-h-6 min-w-0 text-[13px] font-semibold leading-4 [&>svg]:hidden sm:text-sm sm:leading-5 sm:[&>svg]:block">
+                                  <span className="min-w-0 [overflow-wrap:anywhere]">{nome}</span>
+                                </LinkCasa>
+                              ) : (
+                                <span className="block font-semibold leading-5">{nome}</span>
+                              )}
+                              {linha?.lido && dados.agora && (
+                                <span className="block text-xs leading-4 tabular-nums text-muted-foreground">há {idade(dados.agora - linha.lido)}</span>
+                              )}
+                              {linha?.invertido && <span className="block text-xs leading-4 text-aviso">times trocados lá</span>}
+                            </div>
+                          </div>
+                        </th>
 
-            <div className="superficie min-w-0 max-w-full">
-              <div
-                className="tabela-responsiva rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>div]:overflow-visible"
-                role="region"
-                aria-label="Comparação de odds por casa"
-                tabIndex={0}
-              >
-                <Table className="min-w-[570px] table-fixed text-sm">
-                  <TableHeader>
-                    <TableRow className="border-border/80 hover:bg-transparent">
-                      <TableHead scope="col" className="sticky left-0 z-10 h-14 w-[23%] bg-card px-3 text-xs font-medium sm:px-5">
-                        Casa
-                      </TableHead>
-                      <TableHead scope="col" className="h-14 w-[16%] px-2 text-xs font-medium sm:px-3">
-                        Tipo
-                      </TableHead>
-
-                      {resultados.map((resultado) => (
-                        <TableHead
-                          key={resultado}
-                          scope="col"
-                          className="h-14 w-[15%] px-2 text-right sm:px-4"
-                        >
-                          <span className="block text-sm font-semibold leading-5 text-foreground">
-                            {resultado}
-                          </span>
-                          <span className="block text-xs font-normal leading-4">
-                            {nomesResultados[resultado]}
-                          </span>
-                        </TableHead>
-                      ))}
-
-                      <TableHead scope="col" className="h-14 w-[16%] px-3 text-right text-xs font-medium sm:px-5">
-                        Sure
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-
-                  <TableBody>
-                    {jogo.linhas.map((linha, indice) => (
-                      <TableRow
-                        key={`${linha.casa}-${linha.tipo}-${indice}`}
-                        className="group border-border/70 hover:bg-muted/50"
-                      >
-                        <TableCell className="sticky left-0 z-10 bg-card px-3 py-3 text-sm font-medium leading-5 transition-colors group-hover:bg-muted [overflow-wrap:anywhere] sm:px-5">
-                          {!dados.exemplo && linha.link ? (
-                            <LinkCasa endereco={linha.link} nome={casasNomes[linha.casa] || linha.casa} className="min-h-8">
-                              {casasNomes[linha.casa] || linha.casa}
-                            </LinkCasa>
-                          ) : (
-                            casasNomes[linha.casa] || linha.casa
-                          )}
-                          {linha.lido && dados.agora && (
-                            <span className="block text-xs font-normal tabular-nums text-muted-foreground">há {idade(dados.agora - linha.lido)}</span>
-                          )}
-                          {linha.invertido && (
-                            <span className="block text-xs font-normal text-aviso">times na ordem contrária lá</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="px-2 py-3 text-xs leading-4 [overflow-wrap:anywhere] sm:px-3">
-                          {tipoOdd(linha.tipo)}
-                        </TableCell>
-
-                        {resultados.map((resultado) => {
-                          const valor = linha.odds[resultado];
-                          const melhor =
-                            valor != null && valor === melhores.get(resultado);
-
+                        {resultados.map((r) => {
+                          const n = normal?.odds[r] ?? null, p = pa?.odds[r] ?? null;
+                          const campea = n !== null && n === melhor[r];
+                          const campeaPA = p !== null && (p === melhor[r] || p === melhorPA[r]);
                           return (
-                            <TableCell
-                              key={resultado}
-                              className={cn(
-                                "numero px-2 py-3 text-right text-[15px] font-medium sm:px-4",
-                                melhor && "bg-ganho/10 text-lg font-bold text-ganho",
-                                valor == null && "text-muted-foreground"
+                            <td key={r} className="px-1 py-2 text-center align-middle">
+                              <span className={cn("numero inline-block min-w-12 rounded-lg px-1.5 py-0.5 text-base font-semibold leading-6", campea && "bg-ganho/15 text-ganho", n === null && "text-muted-foreground")}>
+                                {odd(n)}
+                                {campea && <span className="sr-only"> melhor odd</span>}
+                              </span>
+                              {p !== null && r !== "X" && (
+                                <span className={cn("numero mt-0.5 block text-xs leading-4 text-muted-foreground", campeaPA && "font-semibold text-aviso")}>
+                                  P.A. {odd(p)}
+                                  {campeaPA && <span className="sr-only"> melhor P.A.</span>}
+                                </span>
                               )}
-                            >
-                              {melhor && (
-                                <span className="sr-only">Melhor odd da coluna, </span>
-                              )}
-                              {odd(valor)}
-                            </TableCell>
+                            </td>
                           );
                         })}
-
-                        <TableCell className="px-3 py-3 text-right sm:px-5">
-                          <Numero
-                            valor={linha.sure}
-                            formato="porcentagem"
-                            casas={2}
-                            cor="sinal"
-                            className="text-sm font-medium"
-                          />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
 
-            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-5 gap-y-1 text-xs leading-5 text-muted-foreground">
-              <span className="inline-flex items-center gap-2">
-                <span
-                  aria-hidden="true"
-                  className="size-2 shrink-0 rounded-sm bg-ganho"
-                />
-                Melhor odd de cada resultado
-              </span>
-              <span className="sm:hidden">Deslize a tabela para ver todas as colunas.</span>
-            </div>
-          </div>
+            <p className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-sm leading-5 text-muted-foreground">
+              <span><span className="font-semibold text-ganho">Verde</span>: melhor odd</span>
+              {temPA && <span><span className="font-semibold text-aviso">Amarelo</span>: melhor P.A.</span>}
+            </p>
+          </>
         )}
-      </Secao>
+      </section>
 
       {(jogo.sureBets.length > 0 || duplos.length > 0) && <CampoEntrada entrada={entrada} />}
 
       {jogo.sureBets.length > 0 && (
         <Secao titulo="Surebet deste jogo">
-          <ListaSurebets itens={jogo.sureBets} entrada={entrada} agora={dados.agora} exemplo={dados.exemplo} mostrarJogo={false} />
+          <ListaSurebets itens={jogo.sureBets} entrada={entrada} agora={dados.agora} mostrarJogo={false} />
         </Secao>
       )}
 
       {duplos.length > 0 && (
         <Secao titulo="Duplo green deste jogo" descricao="P.A. no 1 e no 2 em casas diferentes, com o melhor X.">
-          <ListaSurebets itens={duplos} entrada={entrada} agora={dados.agora} exemplo={dados.exemplo} mostrarJogo={false} duplo />
+          <ListaSurebets itens={duplos} entrada={entrada} agora={dados.agora} mostrarJogo={false} duplo />
         </Secao>
       )}
     </div>

@@ -30,7 +30,7 @@ function responder(rota, q, fonte) {
   const nome = id => (casaPor[id] || {}).nome || id;
   const completar = desde => s => ({
     ...s, desde: desde[s.id] || null,
-    pernas: s.pernas.map(p => ({ ...p, casaNome: nome(p.casa), iguais: p.iguais.map(nome), ...linkDaCasa(casaPor[p.casa], p.eventoId) }))
+    pernas: s.pernas.map(p => ({ ...p, casaNome: nome(p.casa), iguais: p.iguais.map(nome), ...linkDaCasa(casaPor[p.casa], fonte.semJogo ? null : p.eventoId) }))
   });
 
   if (rota === '/api/v1/estado') {
@@ -99,7 +99,7 @@ function responder(rota, q, fonte) {
     const completa = completar(fonte.relatorio().desde || {});
     const jogo = {
       ...comp, sureBets: comp.sureBets.map(completa), duplos: comp.duplos.map(completa),
-      linhas: comp.linhas.map(l => ({ ...l, ...linkDaCasa(casaPor[l.casa], l.eventoId) }))
+      linhas: comp.linhas.map(l => ({ ...l, ...linkDaCasa(casaPor[l.casa], fonte.semJogo ? null : l.eventoId) }))
     };
     return ok({ atualizado: atualizado(), parada: false, casasNomes: Object.fromEntries(fonte.casas().map(c => [c.id, c.nome])), jogo });
   }

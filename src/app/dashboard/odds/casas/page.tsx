@@ -14,6 +14,7 @@ import {
   ConteudoOdds,
   LinkCasa,
 } from "@/components/odds/leitura-odds";
+import { IconeCasa } from "@/components/odds/icone-casa";
 import { horario, idade } from "@/components/odds/formatacao";
 import type { CasaEstado, Estado } from "@/lib/odds/tipos";
 import { useOdds } from "@/lib/odds/usar-odds";
@@ -95,13 +96,7 @@ function EstadoSuperOdds({ casa }: { casa: CasaEstado }) {
   );
 }
 
-function LinhaCasa({
-  casa,
-  exemplo,
-}: {
-  casa: CasaEstado;
-  exemplo?: boolean;
-}) {
+function LinhaCasa({ casa }: { casa: CasaEstado }) {
   const { tom, nome, detalhe } = situacao(casa);
   const leitura = casa.leitura;
 
@@ -109,22 +104,21 @@ function LinhaCasa({
     <li className="grid min-w-0 grid-cols-2 items-start gap-x-4 gap-y-3 py-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.4fr)_9rem_minmax(0,1.2fr)] lg:items-center lg:gap-x-5 lg:py-3">
       <div className="col-span-2 min-w-0 lg:col-span-1">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 lg:justify-start">
-          <h3 className="min-w-0 text-[15px] font-semibold leading-5 tracking-tight [overflow-wrap:anywhere]">
+          <IconeCasa id={casa.id} nome={casa.nome} className={casa.ativa ? undefined : "opacity-50 grayscale"} />
+          <h3 className="mr-auto min-w-0 text-[15px] lg:mr-0 font-semibold leading-5 tracking-tight [overflow-wrap:anywhere]">
             {casa.nome}
           </h3>
-          {!exemplo && (
-            <LinkCasa
-              endereco={casa.site}
-              nome={casa.nome}
-              className="text-xs text-muted-foreground"
-            >
-              Site
-            </LinkCasa>
-          )}
+          <LinkCasa
+            endereco={casa.site}
+            nome={casa.nome}
+            className="text-sm text-muted-foreground"
+          >
+            Site
+          </LinkCasa>
         </div>
 
         {casa.ativa && leitura?.idade != null && (
-          <p className="text-sm leading-5 tabular-nums text-muted-foreground">Lida há {idade(leitura.idade)}</p>
+          <p className="text-sm leading-5 tabular-nums text-muted-foreground lg:pl-11">Lida há {idade(leitura.idade)}</p>
         )}
       </div>
 
@@ -276,7 +270,6 @@ export default function CasasPage() {
                       <LinhaCasa
                         key={casa.id}
                         casa={casa}
-                        exemplo={dados.exemplo}
                       />
                     ))}
                   </Lista>

@@ -1,79 +1,62 @@
 import { Progress } from "@/components/ui/progress";
-import { Numero } from "@/components/base";
+import { Dinheiro, Numero } from "@/components/base";
 import type { SuperOdd } from "@/lib/odds/tipos";
 import { cn } from "@/lib/utils";
 import { horario, idade, odd, porcentagem } from "./formatacao";
 import { recente, temSurebet } from "./filtros-superodds";
+import { IconeCasa } from "./icone-casa";
 import { LinkCasa } from "./leitura-odds";
 
 interface ItemProps {
   item: SuperOdd;
   agora: number;
-  exemplo?: boolean;
+  valor: number | null;
 }
 
-function Distribuicao({ item }: { item: SuperOdd }) {
+/** Uma linha por casa: onde marcar, a odd e quanto colocar. */
+function Distribuicao({ item, valor }: { item: SuperOdd; valor: number | null }) {
   const surebet = item.surebet;
 
   if (!surebet || !temSurebet(item)) return null;
 
+  const linhas = [
+    { casa: item.casa ?? item.ids[0], casaNome: item.casaNome, escolha: "Super Odd", odd: item.odd, parte: surebet.parte, link: item.link },
+    ...surebet.lados,
+  ];
+  const valores = valor === null ? null : linhas.map((linha, i) => (i ? Math.round((valor * linha.parte * 100) / surebet.parte) / 100 : valor));
+  const total = valores ? valores.reduce((a, b) => a + b, 0) : 0;
+  const lucro = valores ? Math.min(...linhas.map((linha, i) => linha.odd * valores[i])) - total : 0;
+
   return (
-    <details className="group/distribuicao mt-1 min-w-0 border-t border-border/70">
-      <summary className="flex min-h-10 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 py-1 text-sm [&::-webkit-details-marker]:hidden">
-        <span className="numero font-semibold text-ganho">
-          Surebet {porcentagem(surebet.lucro)}
-        </span>
+    <div className="mt-3 min-w-0 rounded-xl bg-ganho/10 px-3 py-2.5">
+      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 text-sm">
+        <span className="numero font-semibold text-ganho">Surebet {porcentagem(surebet.lucro)}</span>
+        {valores && <span className="text-muted-foreground">Lucro <Dinheiro valor={lucro} cor="sinal" className="font-semibold" /></span>}
+        {surebet.lucro > 12 && <span className="font-medium text-aviso">Alta demais, confira</span>}
+      </div>
 
-        {surebet.lucro > 12 && (
-          <span className="text-xs font-medium text-aviso">
-            Alta demais, confira
-          </span>
-        )}
-
-        <span className="ml-auto inline-flex items-center gap-2 text-xs text-muted-foreground">
-          Distribuição
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="size-3.5 shrink-0 transition-transform group-open/distribuicao:rotate-180"
-          >
-            <path d="m4 6 4 4 4-4" />
-          </svg>
-        </span>
-      </summary>
-
-      <ul className="space-y-1.5 pb-2 text-xs leading-5">
-        <li className="grid min-w-0 grid-cols-[3.75rem_minmax(0,1fr)_auto] items-baseline gap-2">
-          <span className="numero font-semibold">
-            {porcentagem(surebet.parte * 100, false)}
-          </span>
-          <span className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">
-            Super Odd · {item.casaNome}
-          </span>
-          <span className="numero font-medium">{odd(item.odd)}</span>
-        </li>
-
-        {surebet.lados.map((lado, indice) => (
-          <li
-            key={`${lado.casa}-${lado.escolha}-${indice}`}
-            className="grid min-w-0 grid-cols-[3.75rem_minmax(0,1fr)_auto] items-baseline gap-2"
-          >
-            <span className="numero font-semibold">
-              {porcentagem(lado.parte * 100, false)}
+      <ul className="mt-1.5 space-y-1.5 text-sm leading-5">
+        {linhas.map((linha, indice) => (
+          <li key={`${linha.casa}-${linha.escolha}-${indice}`} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
+            <IconeCasa id={linha.casa} nome={linha.casaNome} tamanho="p" />
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {linha.escolha} <span className="text-muted-foreground">· {linha.casaNome}</span>
             </span>
-            <span className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">
-              {lado.escolha} · {lado.casaNome}
+            <span className="numero text-right">
+              <span className="font-semibold text-odds">{odd(linha.odd)}</span>
+              <span className="ml-2 inline-block min-w-14 font-medium">
+                {valores ? <Dinheiro valor={valores[indice]} /> : porcentagem(linha.parte * 100, false)}
+              </span>
             </span>
-            <span className="numero font-medium">{odd(lado.odd)}</span>
           </li>
         ))}
       </ul>
-    </details>
+      {surebet.lados[0]?.link && (
+        <LinkCasa endereco={surebet.lados[0].link} nome={surebet.lados[0].casaNome} className="min-h-9 text-sm">
+          Abrir na {surebet.lados[0].casaNome}
+        </LinkCasa>
+      )}
+    </div>
   );
 }
 
@@ -102,7 +85,7 @@ function Limite({ item }: { item: SuperOdd }) {
         />
       )}
 
-      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-xs leading-4 text-muted-foreground">
+      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-[13px] leading-5 text-muted-foreground">
         {apostas != null && (
           <span>
             <Numero valor={apostas} casas={0} />
@@ -132,7 +115,7 @@ function Limite({ item }: { item: SuperOdd }) {
   );
 }
 
-export function ItemSuperOdd({ item, agora, exemplo }: ItemProps) {
+export function ItemSuperOdd({ item, agora, valor }: ItemProps) {
   const nova = recente(item, agora);
   const destaque = nova && !item.esgotada;
 
@@ -144,8 +127,11 @@ export function ItemSuperOdd({ item, agora, exemplo }: ItemProps) {
         item.esgotada && "bg-background ring-1 ring-inset ring-border"
       )}
     >
-      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-        <span className="min-w-0 text-sm font-semibold leading-5 tracking-tight">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <span className="flex min-w-0 items-center gap-2 text-sm font-semibold leading-5 tracking-tight">
+          <span className="flex shrink-0 -space-x-1.5">
+            {item.ids.map((id, n) => <IconeCasa key={id} id={id} nome={item.casas[n] ?? item.casaNome} tamanho="p" />)}
+          </span>
           {item.casas.join(" + ") || item.casaNome}
         </span>
 
@@ -163,7 +149,7 @@ export function ItemSuperOdd({ item, agora, exemplo }: ItemProps) {
             {item.jogo}
           </h3>
 
-          <div className="mt-1 flex min-w-0 flex-wrap gap-x-2 gap-y-0.5 text-xs leading-4 text-muted-foreground">
+          <div className="mt-1 flex min-w-0 flex-wrap gap-x-2 gap-y-0.5 text-[13px] leading-5 text-muted-foreground">
             <span className="min-w-0">{item.liga}</span>
             <span className="tabular-nums">{horario(item.inicio)}</span>
           </div>
@@ -176,7 +162,7 @@ export function ItemSuperOdd({ item, agora, exemplo }: ItemProps) {
             cor={item.esgotada ? "neutra" : "odds"}
             className="text-[28px] font-semibold leading-none tracking-[-0.045em] sm:text-[30px]"
           />
-          <div className="mt-1 flex flex-wrap items-baseline justify-end gap-x-1.5 text-xs leading-4 tabular-nums">
+          <div className="mt-1 flex flex-wrap items-baseline justify-end gap-x-1.5 text-[13px] leading-5 tabular-nums">
             <s className="text-muted-foreground">{odd(item.base)}</s>
             <span
               className={cn(
@@ -192,7 +178,7 @@ export function ItemSuperOdd({ item, agora, exemplo }: ItemProps) {
 
       <div className="min-w-0 space-y-1.5">
         {item.pernas.length > 0 && (
-          <ul className="space-y-1 text-[13px] leading-5">
+          <ul className="space-y-1 text-sm leading-5">
             {item.pernas.map((perna, indice) => (
               <li
                 key={`${perna.mercado}-${perna.escolha}-${indice}`}
@@ -208,7 +194,7 @@ export function ItemSuperOdd({ item, agora, exemplo }: ItemProps) {
         )}
 
         {(item.golden || item.selo || item.novosJogadores) && (
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1 text-xs leading-4">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1 text-[13px] leading-5">
             {(item.golden || item.selo) && (
               <span
                 className={cn(
@@ -229,7 +215,7 @@ export function ItemSuperOdd({ item, agora, exemplo }: ItemProps) {
         )}
 
         {item.subiuDe != null && (
-          <p className="numero text-xs leading-4 text-muted-foreground">
+          <p className="numero text-[13px] leading-5 text-muted-foreground">
             Subiu de {odd(item.subiuDe)} para {odd(item.odd)}
           </p>
         )}
@@ -241,16 +227,18 @@ export function ItemSuperOdd({ item, agora, exemplo }: ItemProps) {
             <Limite item={item} />
           </div>
 
-          {!item.esgotada && !exemplo && (
+          {!item.esgotada && (
             <LinkCasa
               endereco={item.link}
               nome={item.casaNome}
-              className="ml-auto shrink-0 text-xs"
-            />
+              className="ml-auto shrink-0 text-sm"
+            >
+              Abrir na {item.casaNome}
+            </LinkCasa>
           )}
         </div>
 
-        <Distribuicao item={item} />
+        <Distribuicao item={item} valor={valor} />
       </div>
     </article>
   );

@@ -13,6 +13,7 @@ Sem as duas variáveis na Vercel, a área Odds mostra "As odds ainda não estão
 ## Dados de exemplo, sem pedido às casas
 
 `node exemplo/servidor.js` (porta 4020). As quatro surebets, a pausa da BotaFicha e a leitura incompleta da RecSports são inventadas.
+No site, fora da produção, `/odds-exemplo` abre as mesmas telas com esses dados, sem login. Lá uma Super Odd é lançada por minuto, para testar o aviso com som.
 
 ## Abrir o painel antigo neste computador
 
@@ -58,6 +59,10 @@ Leitura que veio pela metade aparece como "Incompleta".
 A vitrine de cada casa é lida a cada 10 s e a contagem por jogo a cada 20 s. Deixe a aba aberta e clique em `Ligar aviso com som`.
 O que já estava no ar ao ligar não conta como lançamento. Os lançamentos ficam em `data/superodds-novas.jsonl`.
 A surebet só aparece se a Golden Boost estiver confirmada no jogo e o lado contrário cobrir todos os resultados.
+
+## Ícones
+
+Cada casa tem um selo com as iniciais, em `src/components/odds/icone-casa.tsx`. Para usar o ícone de verdade, coloque o arquivo em `public/casas/` e escreva o caminho em `arquivo`. O site não busca ícone nas casas.
 
 ## Ligas
 

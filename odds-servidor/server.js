@@ -14,8 +14,8 @@ const { responder, autorizado } = require('./lib/api');
 
 const vigia = criarVigia({
   oddsDasOutras: () => {
-    const nomes = Object.fromEntries(lerConfig().casas.map(c => [c.id, c.nome]));
-    return eventosValidos().map(e => ({ ...e, casaNome: nomes[e.casa] }));
+    const casas = Object.fromEntries(lerConfig().casas.map(c => [c.id, c]));
+    return eventosValidos().map(e => ({ ...e, casaNome: (casas[e.casa] || {}).nome, casaSite: (casas[e.casa] || {}).site }));
   }
 });
 

@@ -33,44 +33,47 @@ function bip(contexto: AudioContext) {
   });
 }
 
-function notificar(novas: SuperOdd[]) {
-  if (!("Notification" in window) || Notification.permission !== "granted") {
-    return;
+async function mostrar(titulo: string, corpo: string, marca: string, destino: string | null) {
+  try {
+    const aviso = new Notification(titulo, { body: corpo, tag: marca });
+    aviso.onclick = () => {
+      if (destino) window.open(destino, "_blank", "noopener,noreferrer");
+      else window.focus();
+      aviso.close();
+    };
+  } catch {
+    // O Chrome do Android só aceita notificação pelo service worker, que já cuida do toque
+    const registro = await navigator.serviceWorker?.getRegistration("/");
+    await registro?.showNotification(titulo, {
+      body: corpo,
+      tag: marca,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/badge-96.png",
+      data: { url: destino ?? window.location.pathname },
+    });
+  }
+}
+
+function notificar(novas: SuperOdd[], exemplo?: boolean) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const antes = exemplo ? "EXEMPLO · " : "";
+
+  for (const item of novas.slice(0, 3)) {
+    void mostrar(
+      `${antes}${item.casas.join(" + ") || item.casaNome}: ${odd(item.base)} → ${odd(item.odd)}`,
+      `${item.jogo}\n${item.pernas.map((p) => p.escolha).join(" + ")}`,
+      `betwise-${item.chave}`,
+      enderecoSeguro(item.link)
+    ).catch(() => undefined);
   }
 
-  try {
-    for (const item of novas.slice(0, 3)) {
-      const titulo = `${item.casas.join(" + ") || item.casaNome}: ${odd(item.base)} → ${odd(item.odd)}`;
-
-      const aviso = new Notification(titulo, {
-        body: `${item.jogo}\n${item.pernas.map((p) => p.escolha).join(" + ")}`,
-        tag: `betwise-${item.chave}`,
-      });
-
-      const destino = enderecoSeguro(item.link);
-
-      aviso.onclick = () => {
-        if (destino) {
-          window.open(destino, "_blank", "noopener,noreferrer");
-        } else {
-          window.focus();
-        }
-
-        aviso.close();
-      };
-    }
-
-    if (novas.length > 3) {
-      new Notification(`Mais ${novas.length - 3} Super Odds lançadas`, {
-        body: novas
-          .slice(3, 8)
-          .map((item) => `${item.jogo}: ${odd(item.odd)}`)
-          .join("\n"),
-        tag: "betwise-superodds-resumo",
-      });
-    }
-  } catch {
-    // Alguns navegadores oferecem apenas notificações por serviço em segundo plano.
+  if (novas.length > 3) {
+    void mostrar(
+      `${antes}Mais ${novas.length - 3} Super Odds lançadas`,
+      novas.slice(3, 8).map((item) => `${item.jogo}: ${odd(item.odd)}`).join("\n"),
+      "betwise-superodds-resumo",
+      null
+    ).catch(() => undefined);
   }
 }
 
@@ -78,9 +81,11 @@ interface AvisoProps {
   dados: RespostaSuperOdds | null;
   minimo: number;
   prontas: boolean;
+  /** A leitura caiu: com o aviso ligado, isso precisa aparecer. */
+  semLeitura?: boolean;
 }
 
-export function AvisoSuperOdds({ dados, minimo, prontas }: AvisoProps) {
+export function AvisoSuperOdds({ dados, minimo, prontas, semLeitura }: AvisoProps) {
   const [ligado, definirLigado] = useState(false);
   const [ativando, definirAtivando] = useState(false);
   const [mensagem, definirMensagem] = useState("");
@@ -120,13 +125,6 @@ export function AvisoSuperOdds({ dados, minimo, prontas }: AvisoProps) {
     if (!dados || !prontas || ultimaLeitura.current === dados) return;
 
     ultimaLeitura.current = dados;
-
-    if (dados.exemplo) {
-      primeira.current = true;
-      vistos.current.clear();
-      document.title = tituloOriginal.current;
-      return;
-    }
 
     const agora = dados.agora;
     const novas: SuperOdd[] = [];
@@ -172,7 +170,7 @@ export function AvisoSuperOdds({ dados, minimo, prontas }: AvisoProps) {
         });
     }
 
-    notificar(novas);
+    notificar(novas, dados.exemplo);
   }, [dados, ligado, minimo, prontas]);
 
   async function alternar() {
@@ -241,13 +239,25 @@ export function AvisoSuperOdds({ dados, minimo, prontas }: AvisoProps) {
         type="button"
         variant={ligado ? "secondary" : "default"}
         aria-pressed={ligado}
-        disabled={ativando || Boolean(dados?.exemplo)}
+        disabled={ativando}
         onClick={() => void alternar()}
-        className="h-auto min-h-10 max-w-full gap-2 whitespace-normal rounded-lg px-4 py-2.5 text-sm font-semibold aria-pressed:bg-accent aria-pressed:text-primary disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
+        className="h-auto min-h-10 max-w-full gap-2 whitespace-normal rounded-full px-5 py-2.5 text-sm font-semibold aria-pressed:bg-accent aria-pressed:text-primary disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
       >
         <Icone aria-hidden="true" className="size-4 shrink-0" />
         {ativando ? "Ativando…" : ligado ? "Aviso ligado" : "Ligar aviso com som"}
       </Button>
+
+      {ligado && semLeitura && (
+        <p role="alert" className="max-w-72 text-sm font-medium leading-5 text-aviso sm:text-right">
+          Sem leitura agora: nenhum aviso vai tocar até ela voltar.
+        </p>
+      )}
+
+      {ligado && !semLeitura && dados?.exemplo && (
+        <p className="max-w-72 text-sm leading-5 text-muted-foreground sm:text-right">
+          No exemplo, uma Super Odd é lançada por minuto.
+        </p>
+      )}
 
       {mensagem && (
         <p

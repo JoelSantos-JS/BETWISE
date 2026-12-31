@@ -8,9 +8,9 @@ export type CasaEstado = {
 export type Estado = { agora: number; atualizado: string | null; coletaParada?: boolean; casas: CasaEstado[]; exemplo?: boolean };
 
 export type Perna = { escolha: string; mercado: string };
-export type LadoContrario = { escolha: string; odd: number; casa: string; casaNome: string; parte: number };
+export type LadoContrario = { escolha: string; odd: number; casa: string; casaNome: string; parte: number; link?: string | null };
 export type SuperOdd = {
-  id: string; chave: string; ids: string[]; casas: string[]; casaNome: string; jogo: string; liga: string; esporteId: number;
+  id: string; chave: string; ids: string[]; casa?: string; casas: string[]; casaNome: string; jogo: string; liga: string; esporteId: number;
   inicio: number; selo: string; golden: boolean; novosJogadores: boolean; limite: number | null; pernas: Perna[];
   base: number; odd: number; aumento: number; novaEm: number | null; subiuDe?: number; link: string;
   apostas?: number; esgotada?: boolean;

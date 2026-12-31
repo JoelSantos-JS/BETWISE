@@ -123,6 +123,10 @@ Não testado:
 | `src/components/dashboard/use-bets-workspace.ts` | lógica das apostas, separada das telas |
 | `src/components/base/`, `src/app/globals.css` | peças e cores do desenho novo |
 
+## Ver as telas sem ligar nada
+
+Na prévia da Vercel ou no computador, abra `/odds-exemplo`: odds salvas, sem login e sem VPS. Na produção esse endereço não existe.
+
 ## Testes
 
 ```bash

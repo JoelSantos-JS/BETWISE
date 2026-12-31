@@ -60,7 +60,7 @@ function Surebets({ fora, alternar }: { fora: string[]; alternar: (id: string) =
               }
               descricao="Maior retorno primeiro. Acima de 5% fica no fim, para conferir."
             >
-              <ListaSurebets itens={dados.surebets} entrada={entrada} agora={dados.agora} exemplo={dados.exemplo} />
+              <ListaSurebets itens={dados.surebets} entrada={entrada} agora={dados.agora} />
             </Secao>
 
             {dados.duplos && (
@@ -75,7 +75,7 @@ function Surebets({ fora, alternar }: { fora: string[]; alternar: (id: string) =
                 }
                 descricao="P.A. no 1 e no 2 em casas diferentes, com o melhor X. Entrada mais barata primeiro."
               >
-                <ListaSurebets itens={todosDuplos ? dados.duplos : dados.duplos.slice(0, 6)} entrada={entrada} agora={dados.agora} exemplo={dados.exemplo} duplo />
+                <ListaSurebets itens={todosDuplos ? dados.duplos : dados.duplos.slice(0, 6)} entrada={entrada} agora={dados.agora} duplo />
                 {!todosDuplos && dados.duplos.length > 6 && (
                   <div className="mt-4 flex justify-center">
                     <button type="button" className="acao-discreta min-h-11 px-5 text-foreground" onClick={() => mostrarTodos(true)}>

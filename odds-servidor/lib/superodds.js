@@ -318,8 +318,9 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
     }
     const nomes = Object.fromEntries(CASAS.map(c => [c.id, c.nome]));
     const lucros = new Map();
+    const linkDoJogo = (c, i) => c.site + (c.id === 'velvet' ? '' : `#/sport/${i.esporteId}/event/${i.eventoId}`);
     const lista = ativos().map(i => {
-      const o = { ...i, casaNome: nomes[i.casa], link: casaPor(i.casa).site + (i.casa === 'velvet' ? '' : `#/sport/${i.esporteId}/event/${i.eventoId}`) };
+      const o = { ...i, casaNome: nomes[i.casa], link: linkDoJogo(casaPor(i.casa), i) };
       const d = detalhes.get(`${i.casa}|${i.eventoId}`);
       const s = d && t - d.em < 6 * 60e3 && d.super.find(s => String(s.id) === i.id);
       if (s && i.golden) { o.apostas = Number(s.count) || 0; o.esgotada = s.exhausted === true; }
@@ -330,7 +331,7 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
         const dc = detalhes.get(`${cob.id}|${i.eventoId}`);
         const lc = dc && t - dc.em < DETALHE_VALIDO_MS && ladoContrario(dc.mercados, i.oddId);
         if (lc) {
-          const lados = lc.lados.map(l => ({ ...l, casa: cob.id, casaNome: cob.nome }));
+          const lados = lc.lados.map(l => ({ ...l, casa: cob.id, casaNome: cob.nome, link: linkDoJogo(cob, i) }));
           if (lc.mercadoTipo === 1 && i.esporteId === 66) { // resultado final: procura odd melhor em todas as casas
             const j = chaveDoEvento.get(i.eventoId) || {};
             // As odds já vêm na ordem do jogo unificado; se nesta casa os times estão trocados, o "1" dela é o "2" de lá
@@ -339,7 +340,7 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
               if (doFornecedor.has(e.casa)) continue; // destas a odd do detalhe é mais nova
               const r = e.odds && e.odds[resultado[l.tipo]];
               const m = r && Math.max(preco(r.sem_pa) || 0, preco(r.pa) || 0);
-              if (m > l.odd) Object.assign(l, { odd: m, casa: e.casa, casaNome: e.casaNome || e.casa });
+              if (m > l.odd) Object.assign(l, { odd: m, casa: e.casa, casaNome: e.casaNome || e.casa, link: e.casaSite || null });
             }
           }
           o.surebet = calcularSurebet(i.odd, lados);

@@ -22,7 +22,7 @@ export default function OddsLayout({ children }: { children: ReactNode }) {
   if (!user) return <p className="py-6"><Link href="/login" className="link-acao text-primary">Entrar para ver as odds</Link></p>;
   return (
     <div
-      className={cn("min-w-0 max-w-full text-foreground")}
+      className={cn("area-odds min-w-0 max-w-full text-foreground")}
       data-pagina={abas.find((aba) => aba.href === atual)?.nome}
     >
       {children}

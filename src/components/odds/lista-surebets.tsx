@@ -5,6 +5,9 @@ import {
   EstadoVazio,
   Numero,
 } from "@/components/base";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { baseDoCaminho } from "@/lib/odds/base";
 import type { PernaSurebet, Surebet } from "@/lib/odds/tipos";
 import { cn } from "@/lib/utils";
 
@@ -18,7 +21,9 @@ import {
   porcentagem,
   tipoOdd,
 } from "./formatacao";
+import { IconeCasa } from "./icone-casa";
 import { LinkCasa } from "./leitura-odds";
+import { urlComparador } from "./ligas-comparador";
 
 interface ListaSurebetsProps {
   itens: Surebet[];
@@ -27,13 +32,12 @@ interface ListaSurebetsProps {
   agora?: number;
   mostrarJogo?: boolean;
   duplo?: boolean;
-  exemplo?: boolean;
 }
 
 /** A coleta é de 3 em 3 minutos: acima de 4, a casa falhou na última volta. */
 const VELHA_MS = 4 * 60000;
 
-function Perna({ perna, valor, agora, exemplo }: { perna: PernaSurebet; valor: number | null; agora?: number; exemplo?: boolean }) {
+function Perna({ perna, valor, agora }: { perna: PernaSurebet; valor: number | null; agora?: number }) {
   const tempo = perna.lido && agora ? agora - perna.lido : null;
   const nome = perna.casaNome || perna.casa;
 
@@ -47,13 +51,16 @@ function Perna({ perna, valor, agora, exemplo }: { perna: PernaSurebet; valor: n
             </span>
             <span className="text-muted-foreground">{tipoOdd(perna.tipo)}</span>
           </div>
-          {!exemplo && perna.link ? (
-            <LinkCasa endereco={perna.link} nome={perna.noJogo ? `o jogo na ${nome}` : nome} className="min-h-8 text-[15px] font-semibold">
-              {nome}
-            </LinkCasa>
-          ) : (
-            <div className="text-[15px] font-semibold leading-8 [overflow-wrap:anywhere]">{nome}</div>
-          )}
+          <div className="flex min-w-0 items-center gap-2">
+            <IconeCasa id={perna.casa} nome={nome} tamanho="p" />
+            {perna.link ? (
+              <LinkCasa endereco={perna.link} nome={perna.noJogo ? `o jogo na ${nome}` : nome} className="min-h-8 min-w-0 text-[15px] font-semibold">
+                {nome}
+              </LinkCasa>
+            ) : (
+              <span className="min-w-0 text-[15px] font-semibold leading-8 [overflow-wrap:anywhere]">{nome}</span>
+            )}
+          </div>
         </div>
 
         <div className="min-w-0 text-right">
@@ -97,8 +104,8 @@ export function ListaSurebets({
   agora,
   mostrarJogo = true,
   duplo = false,
-  exemplo,
 }: ListaSurebetsProps) {
+  const base = baseDoCaminho(usePathname());
   if (!itens.length) {
     return (
       <EstadoVazio
@@ -124,7 +131,11 @@ export function ListaSurebets({
               <div className="min-w-0 flex-1 basis-36">
                 {mostrarJogo && (
                   <h3 className="text-base font-semibold leading-5 tracking-tight [overflow-wrap:anywhere]">
-                    {item.jogo}
+                    {item.id ? (
+                      <Link href={urlComparador(base, "", item.id)} prefetch={false} className="underline-offset-4 hover:text-primary hover:underline">
+                        {item.jogo}
+                      </Link>
+                    ) : item.jogo}
                   </h3>
                 )}
                 <div className="mt-1 flex min-w-0 flex-wrap gap-x-2.5 text-sm leading-5 text-muted-foreground">
@@ -167,7 +178,6 @@ export function ListaSurebets({
                   perna={perna}
                   valor={conta ? conta.valores[posicao] : null}
                   agora={agora}
-                  exemplo={exemplo}
                 />
               ))}
             </ul>

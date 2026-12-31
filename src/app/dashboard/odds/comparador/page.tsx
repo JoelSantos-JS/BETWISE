@@ -2,7 +2,7 @@
 
 import { Suspense } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
 import { Cabecalho, Carregando } from "@/components/base";
@@ -13,41 +13,14 @@ import {
 } from "@/components/odds/leitura-odds";
 import {
   LigasComparador,
-  rotaComparador,
   urlComparador,
 } from "@/components/odds/ligas-comparador";
 import { TabelaComparador } from "@/components/odds/tabela-comparador";
+import { baseDoCaminho } from "@/lib/odds/base";
 import type { RespostaJogo, RespostaJogos } from "@/lib/odds/tipos";
 import { useOdds } from "@/lib/odds/usar-odds";
 
-interface VoltarProps {
-  liga: string;
-  jogo?: string;
-}
-
-function Voltar({ liga, jogo }: VoltarProps) {
-  if (!liga && !jogo) return null;
-
-  return (
-    <nav aria-label="Navegação do comparador" className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-      <Link
-        href={jogo && liga ? urlComparador(liga) : rotaComparador}
-        className="link-acao"
-      >
-        <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />
-        {jogo && liga ? "Jogos da liga" : "Todas as ligas"}
-      </Link>
-
-      {jogo && liga && (
-        <Link href={rotaComparador} className="acao-discreta">
-          Todas as ligas
-        </Link>
-      )}
-    </nav>
-  );
-}
-
-function ConsultaJogo({ liga, jogo }: { liga: string; jogo: string }) {
+function ConsultaJogo({ liga, jogo, base }: { liga: string; jogo: string; base: string }) {
   const leitura = useOdds<RespostaJogo>("jogo", { id: jogo }, 30000);
 
   return (
@@ -62,7 +35,12 @@ function ConsultaJogo({ liga, jogo }: { liga: string; jogo: string }) {
             carregando={leitura.carregando}
           />
         }
-        acoes={<Voltar liga={liga} jogo={jogo} />}
+        acoes={
+          <Link href={urlComparador(base, liga)} className="link-acao">
+            <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />
+            {liga ? "Jogos da liga" : "Todos os jogos"}
+          </Link>
+        }
       />
 
       <ConteudoOdds leitura={leitura}>
@@ -72,7 +50,7 @@ function ConsultaJogo({ liga, jogo }: { liga: string; jogo: string }) {
   );
 }
 
-function ConsultaLiga({ liga }: { liga: string }) {
+function ConsultaLiga({ liga, base }: { liga: string; base: string }) {
   const leitura = useOdds<RespostaJogos>(
     "jogos",
     liga ? { liga } : {},
@@ -91,17 +69,15 @@ function ConsultaLiga({ liga }: { liga: string }) {
             carregando={leitura.carregando}
           />
         }
-        acoes={<Voltar liga={liga} />}
       />
 
       <ConteudoOdds leitura={leitura}>
-        {(dados) =>
-          liga ? (
-            <JogosComparador dados={dados} liga={liga} />
-          ) : (
-            <LigasComparador ligas={dados.ligas} />
-          )
-        }
+        {(dados) => (
+          <>
+            <LigasComparador ligas={dados.ligas} liga={liga} base={base} />
+            <JogosComparador dados={dados} liga={liga} base={base} />
+          </>
+        )}
       </ConteudoOdds>
     </div>
   );
@@ -109,13 +85,14 @@ function ConsultaLiga({ liga }: { liga: string }) {
 
 function Comparador() {
   const consulta = useSearchParams();
+  const base = baseDoCaminho(usePathname());
   const liga = consulta.get("liga") ?? "";
   const jogo = consulta.get("jogo") ?? "";
 
   return jogo ? (
-    <ConsultaJogo key={jogo} liga={liga} jogo={jogo} />
+    <ConsultaJogo key={jogo} liga={liga} jogo={jogo} base={base} />
   ) : (
-    <ConsultaLiga key={liga} liga={liga} />
+    <ConsultaLiga key={liga} liga={liga} base={base} />
   );
 }
 

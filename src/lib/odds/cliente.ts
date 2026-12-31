@@ -1,4 +1,5 @@
 import { auth } from '@/lib/firebase';
+import { ehExemplo } from './base';
 import type { FalhaOdds, RotaOdds } from './tipos';
 
 export class ErroOdds extends Error {
@@ -7,13 +8,17 @@ export class ErroOdds extends Error {
 
 /** Lê o servidor de odds passando pelo servidor do BetWise, que guarda a senha da VPS. */
 export async function lerOdds<T>(rota: RotaOdds, parametros: Record<string, string> = {}, sinal?: AbortSignal): Promise<T> {
-  await auth.authStateReady(); // ao abrir a página, o Firebase ainda está restaurando o login
-  const token = await auth.currentUser?.getIdToken();
-  if (!token) throw new ErroOdds('sem_login');
+  const exemplo = ehExemplo(window.location.pathname); // odds salvas: não usa login nem VPS
+  let token: string | undefined;
+  if (!exemplo) {
+    await auth.authStateReady(); // ao abrir a página, o Firebase ainda está restaurando o login
+    token = await auth.currentUser?.getIdToken();
+    if (!token) throw new ErroOdds('sem_login');
+  }
   const busca = new URLSearchParams(parametros).toString();
   let r: Response;
   try {
-    r = await fetch(`/api/odds/${rota}${busca ? `?${busca}` : ''}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: sinal });
+    r = await fetch(`/api/${exemplo ? 'odds-exemplo' : 'odds'}/${rota}${busca ? `?${busca}` : ''}`, { headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store', signal: sinal });
   } catch (e) {
     if (sinal?.aborted) throw e;
     throw new ErroOdds('fora_do_ar');

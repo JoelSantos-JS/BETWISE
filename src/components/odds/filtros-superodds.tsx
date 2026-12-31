@@ -28,12 +28,15 @@ export interface PreferenciasSuperOdds {
   filtro: FiltroSuperOdd;
   casa: string;
   minimo: string;
+  /** Quanto vai na Super Odd: as outras pernas da surebet saem daí. */
+  valor: string;
 }
 
 const padrao: PreferenciasSuperOdds = {
   filtro: "golden",
   casa: "",
   minimo: "25",
+  valor: "",
 };
 
 function ler(chave: string, alternativa: string) {
@@ -64,6 +67,7 @@ export function usePreferenciasSuperOdds() {
       filtro: filtros.find((item) => item.id === salvo)?.id ?? padrao.filtro,
       casa: ler("so_casa", ""),
       minimo: numeroDigitado(minimo) !== null ? minimo : padrao.minimo,
+      valor: ler("so_valor", ""),
     });
 
     definirProntas(true);
@@ -73,6 +77,7 @@ export function usePreferenciasSuperOdds() {
     definir((anterior) => ({ ...anterior, ...mudanca }));
 
     if (mudanca.filtro !== undefined) guardar("so_filtro", mudanca.filtro);
+    if (mudanca.valor !== undefined) guardar("so_valor", mudanca.valor);
     if (mudanca.casa !== undefined) guardar("so_casa", mudanca.casa);
 
     if (
@@ -161,8 +166,8 @@ export function FiltrosSuperOdds({
 
   return (
     <div className="min-w-0 space-y-3">
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_7rem] items-end gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,16rem)_8rem] lg:grid-cols-[minmax(0,16rem)_8rem_minmax(0,1fr)] lg:gap-x-4">
-        <div className="min-w-0 space-y-1.5">
+      <div className="grid min-w-0 grid-cols-2 items-end gap-3 sm:grid-cols-[minmax(0,16rem)_8rem_11rem]">
+        <div className="col-span-2 min-w-0 space-y-1.5 sm:col-span-1">
           <Label htmlFor="so-casa" className="text-xs font-medium text-muted-foreground">
             Casa
           </Label>
@@ -216,16 +221,35 @@ export function FiltrosSuperOdds({
           </div>
         </div>
 
+        <div className="min-w-0 space-y-1.5">
+          <Label htmlFor="so-valor" className="text-xs font-medium text-muted-foreground">
+            Valor na Super Odd
+          </Label>
+          <div className="relative">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">R$</span>
+            <Input
+              id="so-valor"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="0,00"
+              maxLength={12}
+              value={preferencias.valor}
+              className="h-10 rounded-lg border-input bg-card pl-10 text-right text-base font-medium tabular-nums sm:text-sm"
+              onChange={(evento) => alterar({ valor: evento.target.value })}
+            />
+          </div>
+        </div>
+
         <p
           id="so-ajuda"
           className={cn(
-            "col-span-2 min-w-0 max-w-lg text-xs leading-5 lg:col-span-1 lg:pb-0.5",
+            "col-span-full min-w-0 text-sm leading-5",
             invalido ? "text-perda" : "text-muted-foreground"
           )}
         >
           {invalido
             ? "Informe um percentual válido."
-            : "O mínimo vale para lançamentos e avisos. Golden e surebets positivas entram sempre."}
+            : "O mínimo vale para lançamentos e avisos; Golden e surebet entram sempre. O valor divide a surebet entre as casas."}
         </p>
       </div>
 

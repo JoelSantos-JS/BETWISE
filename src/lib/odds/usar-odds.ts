@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ErroOdds, lerOdds } from "@/lib/odds/cliente";
+import { agendar } from "@/lib/odds/relogio";
 import type { FalhaOdds, RotaOdds } from "@/lib/odds/tipos";
 
 export interface LeituraOdds<T> {
@@ -18,6 +19,8 @@ interface EstadoLeitura<T> {
   falha: FalhaOdds | null;
   carregando: boolean;
 }
+
+const cancelavel = (t: ReturnType<typeof setTimeout>) => () => clearTimeout(t);
 
 function inicial<T>(chave: string): EstadoLeitura<T> {
   return {
@@ -59,7 +62,7 @@ export function useOdds<T>(
     let ultimaBoa: number | null = null;
     let controlador: AbortController | null = null;
 
-    let proxima: ReturnType<typeof setTimeout> | undefined;
+    let proxima: (() => void) | undefined;
     let vencimento: ReturnType<typeof setTimeout> | undefined;
     let limite: ReturnType<typeof setTimeout> | undefined;
 
@@ -100,7 +103,7 @@ export function useOdds<T>(
       if (!ativo || ocupado) return;
 
       ocupado = true;
-      clearTimeout(proxima);
+      proxima?.();
       verificarValidade();
 
       const pedido = new AbortController();
@@ -161,7 +164,10 @@ export function useOdds<T>(
         controlador = null;
 
         if (ativo) {
-          proxima = setTimeout(() => void buscar(), intervalo);
+          // As Super Odds avisam com som: precisam continuar no ritmo com a aba escondida
+          proxima = rota === "superodds"
+            ? agendar(() => void buscar(), intervalo)
+            : cancelavel(setTimeout(() => void buscar(), intervalo));
         }
       }
     }
@@ -183,7 +189,7 @@ export function useOdds<T>(
       executar.current = null;
       controlador?.abort();
 
-      clearTimeout(proxima);
+      proxima?.();
       clearTimeout(vencimento);
       clearTimeout(limite);
 

@@ -14,6 +14,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { numeroDigitado, type AlvoValor } from "./formatacao";
+import { IconeCasa } from "./icone-casa";
 
 const alvos: { id: AlvoValor; nome: string }[] = [
   { id: "total", nome: "Total a distribuir" },
@@ -219,10 +220,11 @@ export function FiltroCasas({ casas, fora, alternar }: FiltroCasasProps) {
               aria-pressed={usada}
               onClick={() => alternar(casa.id)}
               className={cn(
-                "min-h-10 rounded-lg border px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "inline-flex min-h-10 items-center gap-2 rounded-full border py-1 pl-2 pr-3.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 usada ? "border-primary/60 bg-primary/10 text-foreground" : "border-border text-muted-foreground line-through"
               )}
             >
+              <IconeCasa id={casa.id} nome={casa.nome} tamanho="p" className={cn("rounded-full", !usada && "opacity-40 grayscale")} />
               {casa.nome}
               {usada && !casa.jogos && <span className="ml-1.5 font-normal text-aviso">sem leitura</span>}
             </button>

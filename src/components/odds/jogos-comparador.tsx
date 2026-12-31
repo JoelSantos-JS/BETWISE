@@ -1,129 +1,95 @@
-import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+"use client";
 
-import { EstadoVazio, Numero, Secao } from "@/components/base";
+import { useState } from "react";
+import Link from "next/link";
+import { Search } from "lucide-react";
+
+import { EstadoVazio, Numero } from "@/components/base";
+import { Input } from "@/components/ui/input";
 import type { RespostaJogos } from "@/lib/odds/tipos";
 
-import {
-  horario,
-  nomesResultados,
-  odd,
-  resultados,
-} from "./formatacao";
-import { rotaComparador, urlComparador } from "./ligas-comparador";
+import { horario, nomesResultados, odd, resultados } from "./formatacao";
+import { IconeCasa } from "./icone-casa";
+import { urlComparador } from "./ligas-comparador";
 
-interface JogosProps {
-  dados: RespostaJogos;
-  liga: string;
-}
+const PAGINA = 30;
+const semAcento = (texto: string) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-export function JogosComparador({ dados, liga }: JogosProps) {
-  const nome =
-    dados.ligas.find((item) => item.id === liga)?.nome ??
-    dados.jogos[0]?.liga ??
-    "Jogos da liga";
+export function JogosComparador({ dados, liga, base }: { dados: RespostaJogos; liga: string; base: string }) {
+  const [busca, definirBusca] = useState("");
+  const [limite, definirLimite] = useState(PAGINA);
 
-  if (!dados.jogos.length) {
-    return (
-      <Secao titulo={nome}>
-        <EstadoVazio
-          className="superficie"
-          titulo="Nenhum jogo disponível nesta liga"
-          descricao="Consulte outra liga ou aguarde a próxima atualização."
-          acao={
-            <Link href={rotaComparador} className="link-acao">
-              Ver todas as ligas
-            </Link>
-          }
-        />
-      </Secao>
-    );
-  }
+  const procura = semAcento(busca.trim());
+  const jogos = procura ? dados.jogos.filter((jogo) => semAcento(jogo.nome).includes(procura)) : dados.jogos;
 
   return (
-    <Secao
-      titulo={nome}
-      descricao={`${dados.jogos.length} ${
-        dados.jogos.length === 1 ? "jogo" : "jogos"
-      } · Melhores odds por resultado`}
-    >
-      <div className="superficie px-4 sm:px-5 lg:px-6">
-        <div
-          aria-hidden="true"
-          className="hidden min-w-0 grid-cols-[minmax(0,2.1fr)_repeat(3,minmax(0,1fr))_5rem_1rem] items-center gap-3 border-b py-4 text-xs font-medium text-muted-foreground lg:grid xl:gap-5"
-        >
-          <span>Jogo</span>
-          {resultados.map((resultado) => (
-            <span key={resultado} className="text-center">
-              {resultado} · {nomesResultados[resultado]}
-            </span>
-          ))}
-          <span className="text-right">Sure</span>
-          <span />
-        </div>
+    <div className="min-w-0 space-y-3">
+      <div className="relative sm:max-w-xs">
+        <Search aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          type="search"
+          value={busca}
+          onChange={(evento) => definirBusca(evento.target.value)}
+          placeholder="Buscar time"
+          aria-label="Buscar time"
+          className="h-11 rounded-full border-input bg-card pl-10 text-base sm:text-sm"
+        />
+      </div>
 
-        <ul className="min-w-0 divide-y divide-border/70">
-          {dados.jogos.map((jogo) => (
-            <li key={jogo.id} className="min-w-0">
-              <Link
-                href={urlComparador(liga, jogo.id)}
-                prefetch={false}
-                className="group -mx-2 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 rounded-lg px-2 py-4 transition-colors hover:bg-muted/60 lg:grid-cols-[minmax(0,2.1fr)_repeat(3,minmax(0,1fr))_5rem_1rem] lg:gap-3 lg:py-3 xl:gap-5"
-              >
-                <div className="min-w-0">
-                  <h3 className="text-[15px] font-semibold leading-5 tracking-tight transition-colors group-hover:text-primary [overflow-wrap:anywhere]">
-                    {jogo.nome}
-                  </h3>
-                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs leading-5 tabular-nums text-muted-foreground">
-                    <span>{horario(jogo.inicio)}</span>
-                    <span>
-                      {jogo.casas} {jogo.casas === 1 ? "casa" : "casas"}
-                    </span>
+      {!jogos.length ? (
+        <EstadoVazio className="superficie" titulo={procura ? "Nenhum jogo com esse time" : "Nenhum jogo disponível agora"} />
+      ) : (
+        <div className="superficie overflow-hidden">
+          <div aria-hidden="true" className="grid grid-cols-3 border-b px-3 py-2.5 text-center text-sm font-medium text-muted-foreground sm:px-5 lg:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))_4.5rem]">
+            <span className="hidden text-left lg:block">Jogo</span>
+            {resultados.map((resultado) => <span key={resultado}>{resultado}</span>)}
+            <span className="hidden text-right lg:block">Sure</span>
+          </div>
+
+          <ul className="min-w-0 divide-y divide-border/70">
+            {jogos.slice(0, limite).map((jogo) => (
+              <li key={jogo.id} className="min-w-0">
+                <Link
+                  href={urlComparador(base, liga, jogo.id)}
+                  prefetch={false}
+                  className="group grid min-w-0 grid-cols-3 items-center gap-y-2 px-3 py-3 transition-colors hover:bg-muted/60 sm:px-5 lg:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))_4.5rem]"
+                >
+                  <div className="col-span-3 flex min-w-0 items-start justify-between gap-3 lg:col-span-1">
+                    <div className="min-w-0">
+                      <h3 className="text-[15px] font-semibold leading-5 tracking-tight group-hover:text-primary [overflow-wrap:anywhere]">{jogo.nome}</h3>
+                      <p className="mt-0.5 text-sm leading-5 tabular-nums text-muted-foreground">
+                        {horario(jogo.inicio)} · {liga ? "" : `${jogo.liga} · `}<span className="whitespace-nowrap">{jogo.casas} {jogo.casas === 1 ? "casa" : "casas"}</span>
+                      </p>
+                    </div>
+                    <Numero valor={jogo.sure} formato="porcentagem" casas={2} cor="sinal" className="shrink-0 text-sm font-semibold lg:hidden" />
                   </div>
-                </div>
 
-                <div className="col-span-2 row-start-2 grid min-w-0 grid-cols-3 gap-2 lg:contents">
                   {resultados.map((resultado) => {
                     const melhor = jogo.melhores[resultado];
-
                     return (
-                      <div key={resultado} className="min-w-0 text-center">
-                        <div className="text-[11px] leading-4 text-muted-foreground sm:text-xs lg:sr-only">
-                          {resultado} · {nomesResultados[resultado]}
-                        </div>
-                        <div className="numero mt-1 text-xl font-semibold leading-6 text-odds lg:mt-0">
-                          {odd(melhor?.odd)}
-                        </div>
-                        <div className="mt-0.5 text-xs leading-4 text-muted-foreground [overflow-wrap:anywhere]">
-                          {melhor?.casaNome || melhor?.casa || "—"}
-                        </div>
+                      <div key={resultado} className="flex min-w-0 items-center justify-center gap-1.5">
+                        <span className="sr-only">{nomesResultados[resultado]}</span>
+                        {melhor && <IconeCasa id={melhor.casa} nome={melhor.casaNome || melhor.casa} tamanho="p" titulo />}
+                        <span className="numero text-lg font-semibold leading-6 text-odds">{odd(melhor?.odd)}</span>
                       </div>
                     );
                   })}
-                </div>
 
-                <div className="col-start-2 row-start-1 min-w-0 text-right lg:col-auto lg:row-auto">
-                  <span className="mb-0.5 block text-xs text-muted-foreground lg:sr-only">
-                    Sure
-                  </span>
-                  <Numero
-                    valor={jogo.sure}
-                    formato="porcentagem"
-                    casas={2}
-                    cor="sinal"
-                    className="text-sm font-semibold"
-                  />
-                </div>
+                  <Numero valor={jogo.sure} formato="porcentagem" casas={2} cor="sinal" className="hidden text-right text-sm font-semibold lg:block" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
-                <ChevronRight
-                  aria-hidden="true"
-                  className="hidden size-4 text-muted-foreground transition-colors group-hover:text-primary lg:block"
-                />
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </Secao>
+      {jogos.length > limite && (
+        <div className="flex justify-center pt-1">
+          <button type="button" className="acao-discreta min-h-11 px-5 text-foreground tabular-nums" onClick={() => definirLimite((n) => n + PAGINA)}>
+            Mostrar mais ({jogos.length - limite})
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

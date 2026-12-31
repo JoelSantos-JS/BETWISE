@@ -21,6 +21,8 @@ self.addEventListener('notificationclick', event => {
   event.notification.close();
   const url = new URL(event.notification.data?.url || '/dashboard/operacao', self.location.origin).href;
   event.waitUntil((async () => {
+    // Link de fora (a casa da Super Odd) abre em outra aba: a do BetWise continua vigiando
+    if (new URL(url).origin !== self.location.origin) { await self.clients.openWindow(url); return; }
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const c of all) {
       if (c.url.startsWith(self.location.origin)) { await c.focus(); if ('navigate' in c) await c.navigate(url).catch(() => {}); return; }
