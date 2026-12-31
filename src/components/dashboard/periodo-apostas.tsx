@@ -113,7 +113,7 @@ export function PeriodoApostas({
           <div
             role="group"
             aria-label="Navegação entre meses"
-            className="flex min-w-0 max-w-full items-center gap-1"
+            className="flex min-w-0 max-w-full items-center gap-1 max-sm:order-1"
           >
             <button
               type="button"
@@ -166,7 +166,7 @@ export function PeriodoApostas({
             onClick={() => setDateFilter("month")}
             aria-pressed={dateFilter === "month"}
             className={cn(
-              "acao-discreta",
+              "acao-discreta max-sm:order-1",
               dateFilter === "month" && "text-primary"
             )}
           >

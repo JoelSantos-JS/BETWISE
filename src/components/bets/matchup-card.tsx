@@ -23,8 +23,8 @@ function absencesOf(t: MatchTeam) {
 function Team({ t }: { t: MatchTeam }) {
   const row = (label: string, value: string | null | undefined) => value ? <p><span className="text-muted-foreground">{label}:</span> {value}</p> : null;
   return (
-    <div className="min-w-0 space-y-2 text-sm leading-6 tabular-nums [overflow-wrap:anywhere]">
-      <h5 className="mb-3 text-base font-semibold leading-snug tracking-tight">
+    <div className="min-w-0 space-y-2 text-base leading-7 tabular-nums [overflow-wrap:anywhere]">
+      <h5 className="mb-3 text-lg font-semibold leading-snug tracking-tight">
         {t.name}
       </h5>
 
@@ -59,7 +59,7 @@ export function MatchupCard({ data }: { data: Matchup }) {
   return (
     <section
       aria-label="Quem deve ganhar"
-      className="min-w-0 space-y-5 border-t pt-5 text-sm leading-6 [overflow-wrap:anywhere]"
+      className="min-w-0 space-y-5 border-t pb-4 pt-5 text-base leading-7 [overflow-wrap:anywhere]"
     >
       <header className="min-w-0 space-y-1.5">
         <h4 className="text-sm font-medium text-muted-foreground">
@@ -113,7 +113,7 @@ export function MatchupCard({ data }: { data: Matchup }) {
                   {pct(s.chance)}
                 </span>
 
-                <span className="col-span-2 pl-4 text-xs leading-5 text-muted-foreground tabular-nums sm:col-span-1 sm:pl-0 sm:text-right sm:text-sm">
+                <span className="col-span-2 pl-4 text-base leading-6 text-muted-foreground tabular-nums sm:col-span-1 sm:pl-0 sm:text-right">
                   odd justa <span className="font-medium text-foreground">{odd(s.fair)}</span>, vale a partir de <span className="font-medium text-foreground">{odd(s.value)}</span>
                 </span>
               </li>
@@ -139,7 +139,7 @@ export function MatchupCard({ data }: { data: Matchup }) {
         </ul>
       )}
 
-      <p className="text-xs leading-5 text-muted-foreground sm:text-sm">
+      <p className="text-sm leading-5 text-muted-foreground">
         Estimativa pelos últimos 10 jogos, casa ou fora e desfalques. Não mede a força dos adversários que cada time enfrentou e não garante resultado.
       </p>
     </section>

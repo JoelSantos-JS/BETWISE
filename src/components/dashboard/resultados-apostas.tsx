@@ -84,7 +84,7 @@ export function ResultadosApostas() {
         titulo="Resultados"
         acoes={
           <>
-            <Link href="/dashboard/minhas-apostas" className="acao-discreta">
+            <Link href="/dashboard/minhas-apostas" className="acao-discreta max-lg:hidden">
               <ArrowLeft aria-hidden="true" className="size-4" />
               Histórico
             </Link>

@@ -35,7 +35,7 @@ const odds = [
   { href: "/dashboard/odds", label: "Super Odds" },
   { href: "/dashboard/odds/surebets", label: "Surebets" },
   { href: "/dashboard/odds/comparador", label: "Comparador" },
-  { href: "/dashboard/odds/casas", label: "Situação das casas" },
+  { href: "/dashboard/odds/casas", label: "Situação das casas", curto: "Casas" },
 ];
 
 function Subpaginas({
@@ -43,7 +43,7 @@ function Subpaginas({
   pathname,
   rotulo,
 }: {
-  links: readonly { href: string; label: string }[];
+  links: readonly { href: string; label: string; curto?: string }[];
   pathname: string;
   rotulo: string;
 }) {
@@ -61,7 +61,12 @@ function Subpaginas({
           aria-current={pathname === link.href ? "page" : undefined}
           className="nav-secundaria text-xs sm:text-sm"
         >
-          {link.label}
+          {link.curto ? (
+            <>
+              <span className="sm:hidden" aria-hidden="true">{link.curto}</span>
+              <span className="max-sm:sr-only">{link.label}</span>
+            </>
+          ) : link.label}
         </Link>
       ))}
     </div>

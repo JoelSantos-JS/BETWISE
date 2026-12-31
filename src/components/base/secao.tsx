@@ -29,7 +29,7 @@ export function Secao({
     >
       <div
         className={cn(
-          "flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1",
+          "flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2",
           superficie ? "px-4 pb-4 pt-5 sm:px-6 sm:pt-6" : "mb-3"
         )}
       >

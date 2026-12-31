@@ -138,6 +138,10 @@ const statusOptions: Record<Bet['status'], string> = { pending: 'Pendente', won:
 
 
 /** O que os dois leitores (Gemini e o do aparelho) entregam ao formulário. */
+/** O que já está marcado na perna, para aparecer mesmo com o bloco fechado (muda o valor da aposta). */
+const marcadosDaPerna = (leg?: { cashbackValue?: number | null; isFreebet?: boolean; hasPa?: boolean; lay?: unknown }) =>
+  [Number(leg?.cashbackValue) > 0 && 'Cashback', leg?.isFreebet && !leg.lay && 'Freebet', leg?.hasPa && 'P.A.'].filter(Boolean).join(' · ');
+
 type ExtractedLeg = Pick<ExtractBetFromImageOutput['subBets'][number], 'bookmaker' | 'betType' | 'odds' | 'stake' | 'isFreebet' | 'hasPa' | 'cashbackValue' | 'cashbackMode' | 'ticketId'>;
 type ExtractedBet = Pick<ExtractBetFromImageOutput, 'type' | 'sport' | 'event' | 'betType' | 'bookmaker' | 'stake' | 'odds' | 'status' | 'earnedFreebetValue' | 'isBoostedBet' | 'ticketId'>
   & { subBets: ExtractedLeg[]; local?: boolean };
@@ -1284,7 +1288,11 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                     open={Boolean(form.formState.errors.earnedFreebetValue || betToEdit?.earnedFreebetValue) || undefined}
                     className="min-w-0 border-t"
                   >
-                    <summary>Promoções e ajustes da aposta</summary>
+                    <summary>
+                      Promoções e ajustes da aposta
+                      {watch('isBoostedBet') && <span className="ml-1 text-aviso">· Aumentada</span>}
+                      {Number(watch('earnedFreebetValue')) > 0 && <span className="ml-1 text-aviso">· Ganha freebet</span>}
+                    </summary>
 
                     <div className="min-w-0 space-y-3 pb-3">
                       <FormField
@@ -1502,10 +1510,13 @@ export function BetForm({ onSave, betToEdit, onCancel, bookmakers, onSpinsSaved,
                             </details>
 
                             <details
-                              open={Boolean(form.formState.errors.subBets?.[index]?.cashbackValue) || undefined}
+                              open={watchedType === 'pa_surebet' || Boolean(form.formState.errors.subBets?.[index]?.cashbackValue) || undefined}
                               className="min-w-0"
                             >
-                              <summary>Cashback, freebet e P.A.</summary>
+                              <summary>
+                                Cashback, freebet e P.A.
+                                {marcadosDaPerna(watchedSubBets?.[index]) && <span className="ml-1 text-aviso">· {marcadosDaPerna(watchedSubBets?.[index])}</span>}
+                              </summary>
 
                               <div className="min-w-0 space-y-4 pb-2 pt-2">
                                 <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-4">

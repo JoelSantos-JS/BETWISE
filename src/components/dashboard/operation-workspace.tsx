@@ -24,6 +24,7 @@ import { EventWithBadges, PlayerPickBadge } from '@/components/bets/fickle-badge
 import { fickleMarks, type FickleMarks } from '@/lib/bets/fickle';
 import { QuickResolveDialog } from '@/components/bets/quick-resolve-dialog';
 import { manualResolution, type ResolveUpdate } from '@/lib/bet-resolution';
+import { calcBetStake } from '@/components/dashboard/use-bets-workspace';
 import { autoCheckText } from '@/lib/results/auto-check';
 import { BETS_CHANGED_EVENT } from '@/lib/results/settings';
 import { betNet, brl, confirmedCover, coverCandidate, dayKey, liveByTime, moneyCents, operationSummary, operationWindow, parseAdjustment, shiftDay, type OperationEntry } from '@/lib/operation-day';
@@ -513,7 +514,7 @@ export function OperationWorkspace() {
             <div className="mr-auto min-w-0 flex-1 basis-48">
               <h3 className="font-medium"><EventWithBadges event={b.event} marks={marks}/></h3>
               <p className="mt-1 text-xs leading-5 tabular-nums text-muted-foreground sm:text-sm">
-                {format(b.date,"dd/MM")} · {b.betType??(b.type==='single'?'Simples':'Surebet')}<PlayerPickBadge bet={b} marks={marks}/> · {brl(moneyCents(b.stake))}
+                {format(b.date,"dd/MM")} · {b.betType??(b.type==='single'?'Simples':'Surebet')}<PlayerPickBadge bet={b} marks={marks}/> · {brl(moneyCents(calcBetStake(b)))}
               </p>
               {autoLine(b)}
             </div>

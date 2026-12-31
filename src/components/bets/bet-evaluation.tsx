@@ -108,13 +108,13 @@ export function BetEvaluation({ fields, uid }: { fields: EvalFields; uid: string
         <section
           aria-live="polite"
           aria-label="Avaliação da aposta"
-          className="min-w-0 space-y-3 border-t pt-4 text-sm leading-6"
+          className="min-w-0 space-y-3 border-t pt-4 text-base leading-7"
         >
           <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <h4
               className={cn(
                 TONE[result.verdict],
-                'bg-transparent text-base font-semibold tracking-tight',
+                'bg-transparent text-lg font-semibold tracking-tight',
                 result.verdict === 'valor' && 'text-ganho',
                 result.verdict === 'equilibrado' && 'text-aviso',
                 (result.verdict === 'cara' || result.verdict === 'fora') && 'text-perda'
@@ -124,7 +124,7 @@ export function BetEvaluation({ fields, uid }: { fields: EvalFields; uid: string
             </h4>
 
             {result.sample > 0 && (
-              <span className="numero text-xs text-muted-foreground sm:text-sm">
+              <span className="numero text-sm text-muted-foreground">
                 {result.sample} jogos analisados
               </span>
             )}
@@ -146,7 +146,7 @@ export function BetEvaluation({ fields, uid }: { fields: EvalFields; uid: string
             </ul>
           )}
 
-          <p className="text-xs leading-5 text-muted-foreground sm:text-sm">
+          <p className="text-sm leading-5 text-muted-foreground">
             Estimativa pelos jogos recentes na ESPN. Não garante resultado e não impede salvar.
           </p>
         </section>

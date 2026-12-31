@@ -185,7 +185,7 @@ export function HistoricoApostas() {
           <>
             <Link
               href="/dashboard/minhas-apostas/resultados"
-              className="link-acao mr-1"
+              className="link-acao mr-1 max-lg:hidden"
             >
               Resultados
               <ArrowUpRight aria-hidden="true" className="size-4" />
@@ -214,7 +214,7 @@ export function HistoricoApostas() {
               {isExporting ? "Exportando…" : "Exportar período"}
             </button>
 
-            <Button asChild className="min-h-11 gap-2">
+            <Button asChild className="min-h-11 gap-2 max-lg:hidden">
               <Link href="/dashboard/add-bet">
                 <Plus aria-hidden="true" className="size-4" />
                 Registrar aposta
