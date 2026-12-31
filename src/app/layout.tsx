@@ -29,6 +29,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="pt-BR" className={`dark ${inter.variable}`} suppressHydrationWarning>
+      <head>
+        {/* Abre a conexão com o banco e o login enquanto o código da página ainda baixa. */}
+        <link rel="preconnect" href="https://firestore.googleapis.com" crossOrigin="anonymous" />
+        <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossOrigin="anonymous" />
+      </head>
       <body suppressHydrationWarning className="font-body antialiased bg-background">
         <AuthProvider>
           <BetProvider loadHistory={false}>

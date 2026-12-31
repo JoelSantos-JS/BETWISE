@@ -25,7 +25,7 @@ import { EventWithBadges, PlayerPickBadge } from '@/components/bets/fickle-badge
 import { fickleMarks, type FickleMarks } from '@/lib/bets/fickle';
 import { QuickResolveDialog } from '@/components/bets/quick-resolve-dialog';
 import { manualResolution, type ResolveUpdate } from '@/lib/bet-resolution';
-import { calcBetStake } from '@/components/dashboard/use-bets-workspace';
+import { calcBetStake } from '@/lib/bets/net';
 import { autoCheckText } from '@/lib/results/auto-check';
 import { BETS_CHANGED_EVENT } from '@/lib/results/settings';
 import { betNet, brl, confirmedCover, coverCandidate, dayKey, liveByTime, moneyCents, operationSummary, operationWindow, parseAdjustment, shiftDay, type OperationEntry } from '@/lib/operation-day';
@@ -67,7 +67,12 @@ export function OperationWorkspace() {
   const [housesOpen,setHousesOpen]=useState(false), [balances,setBalances]=useState<Balance|null>(null), [houseError,setHouseError]=useState<string|null>(null);
   const key=uid+'@'+day, current=data?.key===key?data:null, monthKey=uid+'@'+month, monthNow=monthData?.key===monthKey?monthData:null;
 
-  useEffect(()=>{const id=window.setInterval(()=>setNow(new Date()),15_000);return ()=>window.clearInterval(id);},[]);
+  // Com a aba escondida o relógio da tela não redesenha nada; ao voltar, acerta na hora.
+  useEffect(()=>{
+    const tick=()=>{if(document.visibilityState==='visible')setNow(new Date());};
+    const id=window.setInterval(tick,15_000);document.addEventListener('visibilitychange',tick);
+    return ()=>{window.clearInterval(id);document.removeEventListener('visibilitychange',tick);};
+  },[]);
   useEffect(()=>{const again=()=>setRound(x=>x+1);window.addEventListener(BETS_CHANGED_EVENT,again);return ()=>window.removeEventListener(BETS_CHANGED_EVENT,again);},[]);
   // Só o dia escolhido e as apostas em aberto vêm do servidor, e são essas que relemos quando uma aposta fecha.
   useEffect(()=>{
@@ -127,7 +132,13 @@ export function OperationWorkspace() {
     if(current)m.set(day,{bets:current.bets,spins:current.spins,entries:current.entries});
     return m;
   },[current,monthNow,day]);
-  function sum(d:string){const b=buckets.get(d);return operationSummary(b?.bets??[],b?.spins??[],b?.entries??[]);}
+  // Um cálculo por dia enquanto os dados não mudam (o mês, o gráfico e o calendário pedem os mesmos dias).
+  const sums=useMemo(()=>new Map<string,ReturnType<typeof operationSummary>>(),[buckets]);
+  function sum(d:string){
+    let r=sums.get(d);
+    if(!r){const b=buckets.get(d);r=operationSummary(b?.bets??[],b?.spins??[],b?.entries??[]);sums.set(d,r);}
+    return r;
+  }
   const days=eachDayOfInterval({start:startOfMonth(date),end:endOfMonth(date)}).map(dayKey);
   const series=mode==='month'?days:Array.from({length:7},(_,i)=>shiftDay(day,i-6));
   const seriesPoints=series.map(d=>({d,n:sum(d).realized}));

@@ -1,11 +1,11 @@
 "use client";
 
+import { useEffect } from "react";
+import dynamic from "next/dynamic";
 import { ArrowUpRight, Plus } from "lucide-react";
 
 import { EstadoVazio, Linha, Lista } from "@/components/base";
-import { BetForm } from "@/components/bets/bet-form";
 import { QuickResolveDialog } from "@/components/bets/quick-resolve-dialog";
-import { BookmakerForm } from "@/components/bookmakers/bookmaker-form";
 import type { BetsWorkspaceState } from "@/components/dashboard/use-bets-workspace";
 import {
   AlertDialog,
@@ -26,6 +26,24 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { normalizedHouse, recordedLegs, safeHouseUrl } from "@/lib/bankroll";
+
+// Os formulários só aparecem num toque: ficam fora da abertura da página e são buscados logo depois, com a tela parada.
+const abrirFormulario = () => import("@/components/bets/bet-form");
+const abrirCasa = () => import("@/components/bookmakers/bookmaker-form");
+const AbrindoFormulario = () => (
+  <div className="space-y-2 p-6 pr-14">
+    <DialogTitle>Abrindo…</DialogTitle>
+    <DialogDescription role="status">Carregando o formulário.</DialogDescription>
+  </div>
+);
+const FormularioFalhou = () => (
+  <div className="space-y-2 p-6 pr-14">
+    <DialogTitle>O formulário não abriu</DialogTitle>
+    <DialogDescription>Confira a internet e recarregue a página.</DialogDescription>
+  </div>
+);
+const BetForm = dynamic(() => abrirFormulario().then(m => m.BetForm, () => FormularioFalhou), { ssr: false, loading: AbrindoFormulario });
+const BookmakerForm = dynamic(() => abrirCasa().then(m => m.BookmakerForm, () => FormularioFalhou), { ssr: false, loading: AbrindoFormulario });
 
 export function DialogosApostas({ estado }: { estado: BetsWorkspaceState }) {
   const {
@@ -49,6 +67,13 @@ export function DialogosApostas({ estado }: { estado: BetsWorkspaceState }) {
     handleOpenBookmakerForm,
     handleSaveBookmaker,
   } = estado;
+
+  useEffect(() => {
+    const adiantar = () => { void abrirFormulario().catch(() => {}); void abrirCasa().catch(() => {}); };
+    if (typeof requestIdleCallback !== 'function') { const t = setTimeout(adiantar, 2500); return () => clearTimeout(t); }
+    const id = requestIdleCallback(adiantar, { timeout: 6000 });
+    return () => cancelIdleCallback(id);
+  }, []);
 
   return (
     <>

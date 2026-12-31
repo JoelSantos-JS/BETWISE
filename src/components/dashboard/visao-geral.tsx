@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { format } from "date-fns";
 import { ArrowUpRight, Plus } from "lucide-react";
@@ -19,9 +20,15 @@ import { Button } from "@/components/ui/button";
 import { QuickEntry } from "@/components/bets/quick-entry";
 import { LiveBoard } from "@/components/results/live-board";
 import { DailyGoalCard } from "@/components/dashboard/daily-goal-card";
-import { DailyMonthResultChart } from "@/components/bets/daily-month-result-chart";
 import { BetStatusChart } from "@/components/bets/bet-status-chart";
 import { useBetsWorkspace } from "@/components/dashboard/use-bets-workspace";
+
+const GraficoFalhou = () => <EstadoErro titulo="O gráfico não carregou" descricao="Recarregue a página para ver o gráfico do mês." />;
+// A biblioteca de gráficos é grande e o gráfico fica no fim da página: carrega depois do resto.
+const DailyMonthResultChart = dynamic(
+  () => import("@/components/bets/daily-month-result-chart").then(m => m.DailyMonthResultChart, () => GraficoFalhou),
+  { ssr: false, loading: () => <Carregando rotulo="Carregando o gráfico…" linhas={4} className="superficie min-h-[36rem] w-full p-4 sm:p-6" /> }
+);
 
 export function VisaoGeral() {
   const {
@@ -47,7 +54,7 @@ export function VisaoGeral() {
     setHistoryRefresh,
   } = useBetsWorkspace('overview');
 
-  if (authLoading || isLoading) {
+  if (authLoading) {
     return (
       <Carregando
         rotulo="Carregando a visão geral…"
@@ -103,6 +110,13 @@ export function VisaoGeral() {
         />
       </div>
 
+      {isLoading ? (
+        <Carregando
+          rotulo="Carregando a visão geral…"
+          linhas={4}
+          className="w-full"
+        />
+      ) : <>
       {historyFailed && (
         <EstadoErro
           titulo="Não foi possível carregar o histórico"
@@ -216,6 +230,7 @@ export function VisaoGeral() {
           }}
         />
       </section>
+      </>}
     </div>
   );
 }
