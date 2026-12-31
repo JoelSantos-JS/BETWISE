@@ -74,8 +74,8 @@ export function BetCard({ bet, onEdit, onDelete, onResolve }: BetCardProps) {
   const returned = isPending ? profit == null ? null : stake + profit
     : movements.length ? movements.reduce((sum, leg) => sum + leg.payout, 0) / 100
     : profit == null ? null : stake + profit;
-  const statusAccent = isPending ? "border-l-amber-400" : bet.status === "won" ? "border-l-emerald-400"
-    : bet.status === "lost" ? "border-l-rose-400" : "border-l-sky-400";
+  const statusAccent = isPending ? "border-l-aviso" : bet.status === "won" ? "border-l-ganho"
+    : bet.status === "lost" ? "border-l-perda" : "border-l-chart-2";
 
   return (
     <Card

@@ -6,51 +6,51 @@
   :root {
     color-scheme: dark;
 
-    --background: 160 78% 6%;
-    --foreground: 150 40% 96%;
+    --background: 228 23.8% 4.1%;
+    --foreground: 228 20% 95%;
 
-    --card: 158 66% 10%;
-    --card-foreground: 150 40% 96%;
-    --popover: 158 60% 12.5%;
-    --popover-foreground: 150 40% 96%;
+    --card: 220 15.8% 7.5%;
+    --card-foreground: 228 20% 95%;
+    --popover: 220 14% 10%;
+    --popover-foreground: 228 20% 95%;
 
-    --primary: 151 100% 48%;
-    --primary-foreground: 160 90% 5%;
+    --primary: 86.1 85.2% 62.9%;
+    --primary-foreground: 87 66.7% 5.9%;
 
-    --secondary: 156 52% 19%;
-    --secondary-foreground: 150 40% 96%;
-    --muted: 157 56% 14.5%;
-    --muted-foreground: 150 24% 77%;
+    --secondary: 220 11% 16%;
+    --secondary-foreground: 228 20% 95%;
+    --muted: 220 13% 12%;
+    --muted-foreground: 226 9.6% 73.5%;
 
-    --accent: 152 85% 17%;
-    --accent-foreground: 150 100% 80%;
+    --accent: 87 38% 14%;
+    --accent-foreground: 86 90% 78%;
 
     --destructive: 350 85% 45%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 156 48% 21%;
-    --input: 154 38% 41%;
-    --ring: 151 100% 48%;
+    --border: 222 9.5% 18%;
+    --input: 220 7.2% 41%;
+    --ring: 86.1 85.2% 62.9%;
 
-    --chart-1: 151 100% 48%;
-    --chart-2: 194 100% 62%;
-    --chart-3: 44 100% 58%;
+    --chart-1: 86.1 85.2% 62.9%;
+    --chart-2: 200 100% 65%;
+    --chart-3: 40 100% 58%;
     --chart-4: 268 100% 81%;
     --chart-5: 354 100% 71%;
 
-    --sidebar-background: 159 76% 7.5%;
-    --sidebar-foreground: 150 40% 96%;
-    --sidebar-primary: 151 100% 48%;
-    --sidebar-primary-foreground: 160 90% 5%;
-    --sidebar-accent: 152 85% 17%;
-    --sidebar-accent-foreground: 150 100% 80%;
-    --sidebar-border: 156 48% 18%;
-    --sidebar-ring: 151 100% 48%;
+    --sidebar-background: 228 18.5% 5.3%;
+    --sidebar-foreground: 228 20% 95%;
+    --sidebar-primary: 86.1 85.2% 62.9%;
+    --sidebar-primary-foreground: 87 66.7% 5.9%;
+    --sidebar-accent: 87 38% 14%;
+    --sidebar-accent-foreground: 86 90% 78%;
+    --sidebar-border: 223 9.1% 15.1%;
+    --sidebar-ring: 86.1 85.2% 62.9%;
 
-    --ganho: 112 90% 62%;
+    --ganho: 152 80% 50%;
     --perda: 354 100% 71%;
-    --aviso: 44 100% 58%;
-    --odds: 151 100% 48%;
+    --aviso: 40 100% 58%;
+    --odds: 86.1 85.2% 62.9%;
 
     --radius: 0.625rem;
     --nav-width: 14rem;

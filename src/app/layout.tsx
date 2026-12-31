@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   icons: { apple: '/icons/apple-touch-icon.png' },
 };
 
-export const viewport: Viewport = { themeColor: '#031b13', colorScheme: 'dark' };
+export const viewport: Viewport = { themeColor: '#08090d', colorScheme: 'dark' };
 
 export default function RootLayout({
   children,
