@@ -33,6 +33,9 @@ function porCasa(linhas: LinhaComparador[]): LinhaCasa[] {
   return [...casas.values()].sort((a, b) => b.margem - a.margem || a.casa.localeCompare(b.casa));
 }
 
+// "AmazoniaSports" quebra entre as palavras, e não no meio de uma
+const comQuebra = (nome: string) => nome.replace(/([a-z])([A-Z])/g, "$1\u200b$2");
+
 const maior = (linhas: (LinhaComparador | undefined)[], r: Resultado) => Math.max(0, ...linhas.map((linha) => linha?.odds[r] ?? 0));
 
 export function TabelaComparador({ dados }: { dados: RespostaJogo }) {
@@ -79,7 +82,7 @@ export function TabelaComparador({ dados }: { dados: RespostaJogo }) {
                     {resultados.map((r) => (
                       <th key={r} scope="col" className="px-1 py-2.5 text-center font-medium">
                         <span className="block text-base font-semibold leading-5 text-foreground">{r}</span>
-                        <span className="block truncate text-xs font-normal leading-4" title={nomes[r]}>{nomes[r]}</span>
+                        <span className="line-clamp-2 text-xs font-normal leading-4" title={nomes[r]}>{nomes[r]}</span>
                       </th>
                     ))}
                   </tr>
@@ -96,7 +99,7 @@ export function TabelaComparador({ dados }: { dados: RespostaJogo }) {
                             <div className="min-w-0 flex-1">
                               {linha?.link ? (
                                 <LinkCasa endereco={linha.link} nome={linha.noJogo ? `o jogo na ${nome}` : nome} className="min-h-6 min-w-0 text-[13px] font-semibold leading-4 [&>svg]:hidden sm:text-sm sm:leading-5 sm:[&>svg]:block">
-                                  <span className="min-w-0 [overflow-wrap:anywhere]">{nome}</span>
+                                  <span className="min-w-0 [overflow-wrap:anywhere]">{comQuebra(nome)}</span>
                                 </LinkCasa>
                               ) : (
                                 <span className="block font-semibold leading-5">{nome}</span>
