@@ -381,28 +381,6 @@ export function useBetsWorkspace(view: BetsView) {
     };
 
     const monthlyProfitSummary = useMemo(() => {
-        const calcProfit = (bet: Bet) => {
-            if (bet.status === 'pending' || bet.status === 'void') return 0;
-            if (bet.realizedProfit !== null && bet.realizedProfit !== undefined) return bet.realizedProfit;
-            if (bet.type === 'single') {
-                const stake = bet.stake ?? 0;
-                const odds = bet.odds ?? 0;
-                if (bet.status === 'won') return (stake * odds) - stake;
-                if (bet.status === 'lost') return -stake;
-                return 0;
-            } else if (bet.type === 'surebet' || bet.type === 'pa_surebet') {
-                if (bet.status === 'won') return (bet.guaranteedProfit ?? 0);
-                if (bet.status === 'lost') {
-                    const combinedPaidStake = bet.subBets
-                        ? (bet.subBets.reduce((s, sb) => s + ((sb.isFreebet ? 0 : (sb.stake ?? 0))), 0) ?? 0)
-                        : (bet.totalStake ?? 0);
-                    return -combinedPaidStake;
-                }
-                return 0;
-            }
-            return 0;
-        };
-
         const now = new Date();
         const currentYear = now.getFullYear();
         const currentMonth = now.getMonth();
@@ -413,14 +391,14 @@ export function useBetsWorkspace(view: BetsView) {
         const currentMonthProfit = bets.reduce((sum, bet) => {
             const d = new Date(bet.date);
             return d.getFullYear() === currentYear && d.getMonth() === currentMonth
-                ? sum + calcProfit(bet)
+                ? sum + calcBetNet(bet)
                 : sum;
         }, 0);
 
         const prevMonthProfit = bets.reduce((sum, bet) => {
             const d = new Date(bet.date);
             return d.getFullYear() === prevYear && d.getMonth() === prevMonth
-                ? sum + calcProfit(bet)
+                ? sum + calcBetNet(bet)
                 : sum;
         }, 0);
 

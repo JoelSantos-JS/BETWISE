@@ -150,3 +150,14 @@ test('NFL, NHL and MLB: sport names, ESPN games and settlement with overtime', a
   const hockeyBet = { ...bet('Vencedor - Maple Leafs'), sport: 'Hóquei', event: 'Bruins x Maple Leafs' };
   assert.equal((settleFromScore(hockeyBet, betScore(h, false)!) as any).status, 'won');
 });
+
+test('relógio do basquete e da NFL no Ao vivo: último minuto, fim de quarto, intervalo e prorrogação', () => {
+  const at = (period: number, displayClock: string, name = 'STATUS_IN_PROGRESS', sport: 'basketball' | 'american_football' = 'basketball') =>
+    fromEspnEvent(event({ period, displayClock, type: { name, state: 'in' } }, [], ['61', '44']), sport, 'nba')!.clock;
+  assert.equal(at(2, '38.9'), '2º Q 39 s');
+  assert.equal(at(3, '5:12'), '3º Q 5:12');
+  assert.equal(at(4, '0:38', 'STATUS_IN_PROGRESS', 'american_football'), '4º Q 38 s');
+  assert.equal(at(1, '0.0', 'STATUS_END_PERIOD'), 'Fim do 1º Q');
+  assert.equal(at(2, '0.0', 'STATUS_HALFTIME'), 'Intervalo');
+  assert.equal(at(5, '4:10'), 'Prorr. 4:10');
+});

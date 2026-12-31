@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ChevronDown, Pencil, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { nbaClock } from '@/lib/results/game-clock';
 import { gameElapsed, projectProp, propProgress, PROP_MARKETS, type BoxScore, type PlayerProp, type PropDir, type PropMarket, type PropResult } from '@/lib/props/model';
 import type { PlayerInsight } from '@/lib/props/espn-nba';
 import { propResultText } from '@/lib/props/settle-bet';
@@ -46,7 +47,7 @@ export function PropCard({ row, box, now, busy, onRemove, onEdit, marks = null }
     ? result.state === 'manual' ? { t: 'Conferir à mão', c: 'border-aviso/50 text-aviso' }
       : settled === 'win' ? { t: 'Green', c: 'border-ganho/50 bg-ganho/10 text-ganho' }
       : settled === 'loss' ? { t: 'Red', c: 'border-perda/50 bg-perda/10 text-perda' } : { t: 'Devolvida', c: 'border-border text-muted-foreground' }
-    : box?.state === 'in' ? { t: `Ao vivo · ${box.detail}`, c: 'border-primary/50 bg-primary/10 text-primary' }
+    : box?.state === 'in' ? { t: `Ao vivo · ${nbaClock(box)}`, c: 'border-primary/50 bg-primary/10 text-primary' }
     : box?.state === 'post' ? { t: 'Encerrado · conferindo', c: 'border-border text-muted-foreground' }
     : { t: started ? 'Começando' : `Aguardando · ${gameWhen(row.gameDate).split(' · ').pop()}`, c: 'border-border text-muted-foreground' };
   const projection = insight ? projectProp({ games: insight.games, market: row.market, dir: row.dir, line: row.line, odds: row.odds, home: row.home, status: insight.status }) : null;

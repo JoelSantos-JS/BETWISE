@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { cn, formatBRL } from "@/lib/utils";
-import type { DayResult } from "@/lib/daily-results";
+import { daySign, shortSigned, type DayResult } from "@/lib/daily-results";
 
 const compact = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
 const realizedColor = "hsl(var(--ganho))";
@@ -41,6 +41,8 @@ function DailyPanel({ data, monthLabel, firstWeekday, isLoading, showForecast, s
     return { ...day, realized: day.settled ? day.profit : null, cumulative: day.day <= lastSettled ? cumulative : null };
   }).filter(row => mode === "month" || Math.floor((row.day - 1) / 7) === week);
   const settledDays = days.filter(d => d.settled);
+  const positiveDays = data.filter(d => daySign(d.profit) > 0).length;
+  const negativeDays = data.filter(d => daySign(d.profit) < 0).length;
   const total = settledDays.reduce((sum, d) => sum + d.profit, 0);
   const best = settledDays.reduce<DayResult | null>((top, d) => !top || d.profit > top.profit ? d : top, null);
 
@@ -196,7 +198,7 @@ function DailyPanel({ data, monthLabel, firstWeekday, isLoading, showForecast, s
                   />
 
                   <YAxis
-                    width={43}
+                    width={50}
                     fontSize={11}
                     tickLine={false}
                     axisLine={false}
@@ -301,7 +303,7 @@ function DailyPanel({ data, monthLabel, firstWeekday, isLoading, showForecast, s
           </div>
 
           <p className="mb-4 mt-1 text-xs leading-5 text-muted-foreground">
-            Selecione um dia para ver os registros.
+            Resultado de cada dia em reais. Selecione um dia para ver os registros.
           </p>
 
           <div className="mx-auto grid max-w-[25rem] grid-cols-7 gap-x-0.5 gap-y-1">
@@ -313,34 +315,47 @@ function DailyPanel({ data, monthLabel, firstWeekday, isLoading, showForecast, s
 
             {Array.from({ length: firstWeekday }, (_, i) => <span key={i} />)}
 
-            {data.map(d => (
-              <button
+            {data.map(d => {
+              const sign = daySign(d.profit);
+              return <button
                 type="button"
                 key={d.day}
-                aria-label={`Dia ${d.day}, ${d.count} registros, ${d.pending} pendentes`}
+                aria-label={`Dia ${d.day}, ${d.settled ? `resultado ${sign > 0 ? "+" : ""}${formatBRL(sign ? d.profit : 0)}` : "sem resultado"}, ${d.count} registros, ${d.pending} pendentes`}
                 aria-pressed={selectedDay === d.day}
                 onClick={() => { setSelectedDay(d.day); if (mode === "week") setWeek(Math.floor((d.day - 1) / 7)); }}
                 className={cn(
-                  "flex min-h-10 min-w-0 flex-col items-center justify-center rounded-md text-xs font-medium leading-tight tabular-nums transition-colors hover:bg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary",
-                  d.pending ? "text-aviso" : d.count ? "text-foreground" : "text-muted-foreground",
-                  d.count > 0 && "bg-muted",
-                  selectedDay === d.day && "bg-accent text-primary ring-1 ring-primary"
+                  "flex min-h-12 min-w-0 flex-col items-center justify-center rounded-md text-[13px] font-medium leading-tight tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary",
+                  sign > 0 ? "bg-ganho/15 text-ganho hover:bg-ganho/25"
+                    : sign < 0 ? "bg-perda/15 text-perda hover:bg-perda/25"
+                    : d.count > 0 ? "bg-muted text-foreground hover:bg-secondary" : "text-muted-foreground hover:bg-secondary",
+                  selectedDay === d.day && "ring-2 ring-primary"
                 )}
               >
                 <span>{d.day}</span>
                 {d.count > 0 && (
                   <span
                     aria-hidden="true"
-                    className={cn("mt-0.5 text-[10px]", d.pending ? "text-aviso" : "text-muted-foreground")}
+                    className="mt-0.5 whitespace-nowrap text-[11px] font-semibold tracking-tight"
                   >
-                    {d.pending ? `${d.count}*` : d.count}
+                    {d.settled > 0 && shortSigned(d.profit)}
+                    {d.pending > 0 && <span className="text-aviso">*</span>}
                   </span>
                 )}
-              </button>
-            ))}
+              </button>;
+            })}
           </div>
 
-          <p className="mt-3 text-xs text-muted-foreground">* Há registros pendentes</p>
+          <ul aria-label="Legenda do calendário" className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs tabular-nums text-muted-foreground">
+            <li className="inline-flex items-center gap-1.5">
+              <i aria-hidden="true" className="size-2 rounded-sm bg-ganho" />
+              {positiveDays} {positiveDays === 1 ? "dia positivo" : "dias positivos"}
+            </li>
+            <li className="inline-flex items-center gap-1.5">
+              <i aria-hidden="true" className="size-2 rounded-sm bg-perda" />
+              {negativeDays} {negativeDays === 1 ? "dia negativo" : "dias negativos"}
+            </li>
+            <li><span className="font-semibold text-aviso">*</span> há registros pendentes</li>
+          </ul>
 
           {selected && (
             <dl aria-live="polite" className="mt-4 space-y-2 border-t pt-4 text-sm tabular-nums">
@@ -352,7 +367,7 @@ function DailyPanel({ data, monthLabel, firstWeekday, isLoading, showForecast, s
                 Realizado:{" "}
                 <span className={cn(
                   "numero font-medium",
-                  selected.profit > 0 ? "text-ganho" : selected.profit < 0 ? "text-perda" : "text-foreground"
+                  daySign(selected.profit) > 0 ? "text-ganho" : daySign(selected.profit) < 0 ? "text-perda" : "text-foreground"
                 )}>
                   {formatBRL(selected.profit)}
                 </span>

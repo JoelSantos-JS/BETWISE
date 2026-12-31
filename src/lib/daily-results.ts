@@ -21,6 +21,18 @@ export function conditionalProfit(bet: Bet): number | null {
     return projected == null ? null : currencyRound(projected);
 }
 
+/** 1, 0 ou -1 pelo valor em centavos: sobra de conta como 0,0000001 não pinta o dia. */
+export const daySign = (value: number) => Math.sign(Math.round(value * 100)) || 0;
+
+/** Valor curto com sinal para a casinha do calendário: +9,90 · -47 · +1,2k. O valor exato fica no detalhe do dia. */
+export function shortSigned(value: number): string {
+    const sign = daySign(value);
+    if (!sign) return '0';
+    const n = Math.abs(value);
+    const [amount, digits, suffix] = n < 9.995 ? [n, 2, ''] : n < 999.5 ? [n, 0, ''] : n < 9950 ? [n / 1000, 1, 'k'] : [n / 1000, 0, 'k'];
+    return `${sign < 0 ? '-' : '+'}${(amount as number).toFixed(digits as number).replace('.', ',')}${suffix}`;
+}
+
 const asValidDate = (value: Date) => {
     const date = new Date(value);
     return Number.isFinite(date.getTime()) ? date : null;

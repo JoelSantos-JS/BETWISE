@@ -1,6 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
+import { nbaClock } from '@/lib/results/game-clock';
 import { gameElapsed, propProgress, PROP_MARKETS, type BoxScore } from '@/lib/props/model';
 import type { PropRow } from './prop-card';
 import { QuarterRing } from './quarter-ring';
@@ -21,7 +22,7 @@ export function PropsStrip({ rows, boxes }: { rows: PropRow[]; boxes: Record<str
         const tone = won ? 'won' : lost ? 'lost' : live && !out ? 'live' : 'idle';
         const value = r.result?.value ?? prog.current ?? 0;
         const label = r.result ? (r.result.state === 'manual' ? 'Conferir' : won ? 'Green' : lost ? 'Red' : 'Devolvida')
-          : won ? 'Linha batida' : lost ? 'Estourou' : out ? (box?.state === 'post' ? 'Não jogou' : 'Fora até agora') : live ? 'Em quadra' : box?.state === 'post' ? 'Encerrado' : 'Aguardando';
+          : won ? 'Linha batida' : lost ? 'Estourou' : out ? (box?.state === 'post' ? 'Não jogou' : 'Fora até agora') : live ? nbaClock(box!, true) : box?.state === 'post' ? 'Encerrado' : 'Aguardando';
         return (
           <li key={r.id} className="shrink-0 snap-start">
             <a

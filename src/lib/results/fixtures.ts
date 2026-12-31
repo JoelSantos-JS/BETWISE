@@ -1,6 +1,7 @@
 import { nameTokens, plain, splitEvent, type TeamRef } from './market';
 import type { BetScore, SportKind, TeamStats } from './settle';
 import type { Lineups, Timeline } from './player-market';
+import { clockText as countdownText, secondsLeft } from './game-clock';
 
 export type ProviderId = 'espn' | 'football-data' | 'api-football' | 'serpapi';
 /** Fontes com chave que trazem todos os jogos de um dia. */
@@ -449,7 +450,9 @@ export function fromEspnEvent(ev: any, sport: SportKind, league: string, leagueN
       const qs = [0, 1, 2, 3].map(i => ({ home: q(home, i), away: q(away, i) }));
       if (qs.every(x => x.home !== null && x.away !== null)) quarters = qs as { home: number; away: number }[];
     }
-    const shown = sport === 'baseball' ? String(type.shortDetail ?? '') || us.label(period) : `${period > us.regular ? 'Prorr.' : us.label(period)} ${clockText}`.trim();
+    const part = period > us.regular ? 'Prorr.' : us.label(period);
+    const shown = sport === 'baseball' ? String(type.shortDetail ?? '') || us.label(period)
+      : secondsLeft(clockText) === 0 ? `Fim ${period > us.regular ? 'da prorr.' : `do ${part}`}` : `${part} ${countdownText(clockText) || clockText}`.trim();
     clock = /HALFTIME/.test(typeName) ? 'Intervalo' : status === 'live' ? shown : null;
   } else {
     extraTime = /AET|PEN|EXTRA|SHOOTOUT|OVERTIME/.test(typeName) || period > 2;

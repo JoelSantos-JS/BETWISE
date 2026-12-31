@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { availableBalance, bankrollMovements, cashLegs, exactHouse, refundedStakes, safeHouseUrl, searchHouses, settledHouseProfit } from '../src/lib/bankroll';
-import { buildDailyResults, conditionalProfit } from '../src/lib/daily-results';
+import { buildDailyResults, conditionalProfit, daySign, shortSigned } from '../src/lib/daily-results';
 import type { Bet, Bookmaker } from '../src/lib/types';
 
 const A: Bookmaker = { id: 'a', name: 'Casa Alfa', initialBankroll: 3000, currentBalance: 3000 };
@@ -66,4 +66,9 @@ test('projection uses pending current/future records, never enters realized, and
     assert.equal(days[29].profit, 0);
     assert.equal(days.reduce((sum, d) => sum + d.profit, 0), 22);
     assert.equal(conditionalProfit(win), null);
+});
+
+test('calendário: sinal pelo centavo e valor curto que cabe na casinha', () => {
+    assert.deepEqual([0.1 + 0.2, -0.004, 0.01, -5].map(daySign), [1, 0, 1, -1]);
+    assert.deepEqual([0, 0.05, 9.9, -47.4, 232.6, 999.7, -1234, 9960, -12345].map(shortSigned), ['0', '+0,05', '+9,90', '-47', '+233', '+1,0k', '-1,2k', '+10k', '-12k']);
 });

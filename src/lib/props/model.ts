@@ -1,6 +1,8 @@
 // Props de jogador da NBA: mercados, projeção, forma recente, progresso ao vivo e conferência.
 // Tudo aqui é cálculo puro (sem rede), usado no navegador e na conferência do servidor.
 
+import { secondsLeft } from '../results/game-clock';
+
 export type NbaStat = 'pts' | 'reb' | 'ast' | 'threes' | 'stl' | 'blk' | 'to';
 export type PropMarket = 'points' | 'rebounds' | 'assists' | 'threes' | 'steals' | 'blocks' | 'turnovers' | 'pra' | 'pr' | 'pa' | 'ra' | 'dd' | 'td';
 export type PropDir = 'over' | 'under';
@@ -228,8 +230,7 @@ export type BoxScore = {
 export function gameElapsed(box: Pick<BoxScore, 'state' | 'period' | 'clock'>): number {
   if (box.state === 'pre') return 0;
   if (box.state === 'post') return 1;
-  const [m, s] = box.clock.split(':').map(Number);
-  const left = (Number.isFinite(m) ? m : 0) + (Number.isFinite(s) ? s : 0) / 60;
+  const left = (secondsLeft(box.clock) ?? 0) / 60;
   const p = Math.max(1, box.period);
   if (p <= 4) return ((p - 1) * 12 + (12 - Math.min(12, left))) / 48;
   return 1 + ((p - 5) * 5 + (5 - Math.min(5, left))) / 48;

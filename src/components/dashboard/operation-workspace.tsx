@@ -9,6 +9,7 @@ import { addDays, eachDayOfInterval, endOfMonth, format, startOfMonth } from 'da
 import { ptBR } from 'date-fns/locale';
 import { addDoc, collection, deleteDoc, doc, getDocs, query, updateDoc, where } from 'firebase/firestore';
 import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown, Clock3, Pencil, Plus, Trash2 } from 'lucide-react';
+import { shortSigned } from '@/lib/daily-results';
 import { Button } from '@/components/ui/button';
 import { Cabecalho, Carregando, EstadoErro, EstadoVazio, Secao } from '@/components/base';
 import { useAuth } from '@/context/auth-context';
@@ -337,9 +338,10 @@ export function OperationWorkspace() {
               <div className="mt-4 grid grid-cols-7 gap-y-1 text-center sm:gap-1">
                 {['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map(x=><span key={x} className="pb-1 text-[13px] text-muted-foreground">{x}</span>)}
                 {Array.from({length:startOfMonth(date).getDay()},(_,i)=><span key={'gap'+i} aria-hidden="true"/>)}
-                {days.map(d=>{const n=sum(d).realized;return <button key={d} type="button" aria-current={d===day?'date':undefined} aria-label={d+(d===today?' hoje':'')+' '+signed(n)} title={signed(n)} onClick={()=>move(d)} className={'relative min-h-11 min-w-0 rounded-lg text-[15px] font-medium tabular-nums hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring '+(d===day?'ring-2 ring-inset ring-primary ':'')+(n>0?'bg-ganho/10 text-ganho':n<0?'bg-perda/10 text-perda':'text-muted-foreground')}>
-                  {Number(d.slice(-2))}
-                  {d===today&&<span className="absolute bottom-1 left-1/2 size-1 -translate-x-1/2 rounded-full bg-primary" aria-hidden="true"/>}
+                {days.map(d=>{const n=sum(d).realized;return <button key={d} type="button" aria-current={d===day?'date':undefined} aria-label={d+(d===today?' hoje':'')+' '+signed(n)} title={signed(n)} onClick={()=>move(d)} className={'relative min-h-12 min-w-0 rounded-lg text-[15px] font-medium tabular-nums hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring '+(d===day?'ring-2 ring-inset ring-primary ':'')+(n>0?'bg-ganho/15 text-ganho':n<0?'bg-perda/15 text-perda':'text-muted-foreground')}>
+                  <span className="block leading-tight">{Number(d.slice(-2))}</span>
+                  {n!==0&&<span className="block whitespace-nowrap text-[11px] font-semibold leading-tight tracking-tight" aria-hidden="true">{shortSigned(n/100)}</span>}
+                  {d===today&&<span className="absolute right-1 top-1 size-1.5 rounded-full bg-primary" aria-hidden="true"/>}
                 </button>;})}
               </div>
             </section>

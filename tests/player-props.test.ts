@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fromGamelog, fromSearch, fromSummary, nextGame, rosterStatus, gamelogSeason } from '../src/lib/props/espn-nba';
 import { projectProp, propProgress, settleProp, gameElapsed, propText, lineDecided, atBreak, type GameLine, type PlayerProp, type BoxScore } from '../src/lib/props/model';
+import { clockText, nbaClock, secondsLeft } from '../src/lib/results/game-clock';
 import { propBetUpdate } from '../src/lib/props/settle-bet';
 import { betNotice, propNotice, settledCard } from '../src/lib/props/notice';
 import { visibleProps } from '../src/lib/props/visible';
@@ -196,4 +197,28 @@ test('today shows only open or manual props, not settled or stale ones', () => {
   ] as const;
   assert.deepEqual(visibleProps([...rows], '2026-12-15', '2026-12-15', now).map(r => r.id), ['live', 'later', 'manual']);
   assert.equal(visibleProps([...rows], '2026-12-13', '2026-12-15', now).length, 5);
+});
+
+test('relógio da NBA: último minuto vem só em segundos e entra certo no ritmo e no texto', () => {
+  assert.deepEqual(['38.9', '0.0', '5:23', '12:00', '0:38.9', ':38.9', '', '-'].map(secondsLeft), [38.9, 0, 323, 720, 38.9, 38.9, null, null]);
+  assert.deepEqual(['38.9', '59.6', '5:23', '12:00', '0.0', ''].map(clockText), ['39 s', '1:00', '5:23', '12:00', '', '']);
+  const at = (period: number, clock: string) => gameElapsed({ state: 'in', period, clock }) * 48;
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} x ${b}`);
+  near(at(2, '38.9'), 24 - 38.9 / 60); near(at(2, '0.0'), 24); near(at(2, '5:23'), 24 - 323 / 60); near(at(1, '12:00'), 0); near(at(5, '30.0'), 52.5); near(at(5, '5:00'), 48);
+  // Print do Joel: 6 de P+R a 38,9 s do intervalo projeta ~12, não ~24.
+  const base = fromSummary(summary('in', '2'), '401') as BoxScore;
+  const box: BoxScore = { ...base, period: 2, clock: '38.9', detail: '38.9 - 2nd', players: { '4396993': { min: 20, pts: 5, reb: 1, ast: 0 } } };
+  assert.equal(Math.round(propProgress({ ...prop, market: 'pr', line: 11.5 }, box).pace!), 12);
+  const say = (period: number, clock: string, detail: string, short = false) => nbaClock({ period, clock, detail }, short);
+  assert.equal(say(2, '38.9', '38.9 - 2nd'), '2º quarto, faltam 39 s');
+  assert.equal(say(2, '38.9', '38.9 - 2nd', true), '2º Q · 39 s');
+  assert.equal(say(3, '5:23', '5:23 - 3rd'), '3º quarto, faltam 5:23');
+  assert.equal(say(4, '0.4', '0.4 - 4th'), '4º quarto, falta 1 s');
+  assert.equal(say(2, '0.0', 'Halftime'), 'Intervalo');
+  assert.equal(say(1, '0.0', 'End of 1st'), 'Fim do 1º quarto');
+  assert.equal(say(3, '0.0', '0.0 - 3rd'), 'Fim do 3º quarto');
+  assert.equal(say(5, '4:10', '4:10 - OT'), 'Prorrogação, faltam 4:10');
+  assert.equal(say(6, '17.1', '17.1 - 2OT'), '2ª prorrogação, faltam 18 s');
+  assert.equal(say(5, '0.0', 'End of OT'), 'Fim da prorrogação');
+  assert.equal(say(1, '', ''), '1º quarto');
 });
