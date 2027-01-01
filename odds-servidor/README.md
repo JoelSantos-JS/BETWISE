@@ -69,6 +69,7 @@ A vitrine de cada casa é lida a cada 10 s e a contagem por jogo a cada 20 s. Ca
 O lançamento é avisado antes do detalhe do jogo e da conta da surebet, que entram depois no mesmo aviso. Com o aviso ligado, a tela mostra quanto passou entre o servidor ver a oferta e o aviso sair; a medida fica só na memória.
  Deixe a aba aberta e clique em `Ligar aviso com som`.
 O que já estava no ar ao ligar não conta como lançamento. O servidor não grava histórico: em `data/` fica só a última leitura das odds, com as pausas.
+O valor justo (`justo`) entra depois do aviso: a mesma linha com os dois lados abertos, na Jogada7 e na casa parceira, sem a margem. Com as duas, vale a mais exigente. Lê um jogo por vez, a cada 15 s, e relê cada jogo depois de 30 min. Aposta só de um lado (marcar gol, por exemplo) fica sem.
 A surebet só aparece se a Golden Boost estiver confirmada no jogo e o lado contrário cobrir todos os resultados.
 
 ## Ícones

@@ -11,11 +11,12 @@ const render = require('./lib/render');
 const { chaveEvento } = require('./lib/util');
 
 const { criarVigia, juntarOfertas } = require('./lib/superodds');
+const { criarJusto } = require('./lib/justo');
 const { responder, autorizado } = require('./lib/api');
 
 let respostaSuper = null;
 const vigia = criarVigia({
-  aoLancar: () => { respostaSuper = null; }, // lançamento não espera a resposta guardada vencer
+  aoLancar: () => { respostaSuper = null; logoDepois(); }, // lançamento não espera a resposta guardada vencer
   pausaDaCasa,
   negouAcesso,
   oddMaxima: lerConfig().superOddMaxima,
@@ -24,6 +25,25 @@ const vigia = criarVigia({
     return eventosValidos().map(e => ({ ...e, casaNome: (casas[e.casa] || {}).nome, casaSite: (casas[e.casa] || {}).site }));
   }
 });
+
+// Entra depois do aviso, um jogo por vez: nunca atrasa o lançamento
+const justo = criarJusto({
+  eventos: eventosValidos,
+  contrario: i => vigia.precoDosDoisLados(i),
+  ligada: id => lerConfig().casas.some(c => c.id === id && c.coleta),
+  emPausa: id => Date.now() < pausaDaCasa(id)
+});
+const JUSTO_MS = 15e3;
+let ultimoJusto = 0, marcado = null;
+// Lançamento adianta a vez dele, mas nunca com menos de 5 s entre o fim de um jogo e o começo do outro
+function logoDepois() {
+  if (!marcado) marcado = setTimeout(() => { marcado = null; valorJusto(); }, Math.max(300, ultimoJusto + 5000 - Date.now())).unref();
+}
+function valorJusto() {
+  if (Date.now() - ultimoJusto < 5000) return;
+  ultimoJusto = Date.now();
+  justo.atualizar(vigia.listar()).catch(e => console.error('Falha no valor justo:', e.message)).finally(() => { ultimoJusto = Date.now(); });
+}
 
 const fonte = {
   eventos: () => eventosValidos(),
@@ -34,7 +54,7 @@ const fonte = {
 function superoddsAgora() {
   const agora = Date.now();
   if (respostaSuper && agora - respostaSuper.agora < 2000) return respostaSuper;
-  const itens = juntarOfertas(vigia);
+  const itens = juntarOfertas(vigia).map(i => ({ ...i, justo: justo.de(i) }));
   respostaSuper = {
     agora, itens, recusas: vigia.recusas.filter(r => agora - r.em < 600e3),
     casas: vigia.casas.map(c => ({ id: c.id, nome: c.nome, erro: vigia.estado[c.id].erro, pronta: vigia.estado[c.id].pronta, atrasados: vigia.estado[c.id].atrasados, idade: vigia.estado[c.id].ok ? agora - vigia.estado[c.id].ok : null }))
@@ -253,6 +273,7 @@ function iniciarServidor() {
     console.log('Para buscar odds agora: node server.js --cache');
     // Só lê as casas depois de conseguir atender
     vigia.ligar();
+    setInterval(valorJusto, JUSTO_MS).unref();
     agendarBuscaPeriodica();
   });
   server.on('error', (e) => {

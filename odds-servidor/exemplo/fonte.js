@@ -77,7 +77,8 @@ function fonteDeExemplo(agora = Date.now()) {
     eventos: () => eventos.map(e => ({ ...e, lido: agora - idadeDe(e.casa) })),
     relatorio: () => ({ atualizado: new Date(agora - 45e3).toISOString(), relatorio, desde }),
     superodds: () => ({
-      agora, recusas: [], itens: itens.map(i => ({ ...i, visto: agora, novaEm: lancadas.get(i) || null })),
+      // A odd justa é INVENTADA no exemplo: metade das ofertas fica sem, como acontece de verdade
+      agora, recusas: [], itens: itens.map((i, n) => ({ ...i, visto: agora, novaEm: lancadas.get(i) || null, justo: n % 2 || i.pernas.length > 1 ? null : { odd: i.base * 1.07, valor: (i.odd / i.base / 1.07 - 1) * 100, fonte: '99play', fontes: 1, lido: agora - 60e3 } })),
       casas: TODAS.map((c, n) => ({ id: c.id, nome: c.nome, erro: n === 2 ? 'a casa pediu para ir mais devagar' : null, pronta: true, atrasados: 0, idade: n === 2 ? 38e3 : 4e3 + n * 900 }))
     })
   };
