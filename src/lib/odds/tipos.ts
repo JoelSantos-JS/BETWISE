@@ -16,12 +16,16 @@ export type SuperOdd = {
   inicio: number; selo: string; golden: boolean; novosJogadores: boolean; limite: number | null; pernas: Perna[];
   base: number; odd: number; aumento: number; novaEm: number | null; subiuDe?: number; link: string;
   apostas?: number; esgotada?: boolean;
+  /** O jogo em cada casa da oferta: endereço, apostas feitas e se esgotou nela. */
+  porCasa?: Record<string, { link?: string | null; apostas?: number; esgotada?: boolean }>;
   surebet?: { lucro: number; parte: number; lados: LadoContrario[] };
   /** A odd sem a margem da casa, pela mesma linha com os dois lados abertos; valor = quanto (%) a oferta paga acima dela. */
   justo?: { odd: number; valor: number; fonte: string; fontes: number; lido: number } | null;
 };
 export type RespostaSuperOdds = {
   agora: number; itens: SuperOdd[]; exemplo?: boolean;
+  /** Para medir o atraso do aviso: hora do envio pelo servidor, tempo guardada na ponte e duração do pedido (ms). */
+  enviado?: number; guardada?: number; trajeto?: number;
   casas: { id: string; nome: string; erro: string | null; pronta: boolean; atrasados: number; idade: number | null }[];
 };
 
@@ -42,12 +46,21 @@ export type PernaSurebet = {
   invertido?: boolean;
   /** A casa pediu calma: esta é a última odd que ela mandou, e some com 6 minutos. */
   emPausa?: boolean;
+  /** Nos outros mercados: o que marcar ("Mais de 220,5") e como a casa escreve. */
+  escolha?: string; naCasa?: string; pa?: boolean;
 };
+export type Esporte = 'futebol' | 'basquete';
+/** O que acontece em cada faixa de resultado. retornos: quanto cada perna devolve por real (odd, 1 = devolve, 0 = perde). */
+export type Cenario = { quando: string; lucro: number; retornos: number[] };
 export type Surebet = {
   id?: string; jogo: string; liga: string; inicio: string; casas: number; roi: number; suspeita?: boolean; desde?: number | null; pernas: PernaSurebet[];
   /** Só no duplo green: lucro (%) quando duas pernas pagam. */
   duplo?: number;
+  /** Só nos outros mercados. No intervalo, roi é o pior caso (fora do meio) e melhor é o lucro no meio. */
+  jogoId?: string; esporte?: Esporte; mercado?: string; filtro?: string; tipo?: 'surebet' | 'intervalo';
+  melhor?: number; empata?: number | null; conferir?: string | null; devolve?: boolean; cenarios?: Cenario[] | null;
 };
+export type MercadosLidos = { casa: string; nome: string; esporte: Esporte; jogos: number; tipos: string[] };
 export type RespostaJogo = {
   agora?: number;
   atualizado: string | null; parada?: boolean; casasNomes: Record<string, string>; exemplo?: boolean;
@@ -55,6 +68,8 @@ export type RespostaJogo = {
 };
 export type RespostaSurebets = {
   agora?: number; atualizado: string | null; parada?: boolean; surebets: Surebet[]; duplos?: Surebet[]; exemplo?: boolean;
+  /** O servidor antigo não manda. */
+  mercados?: { surebets: Surebet[]; intervalos: Surebet[]; conferir: Surebet[]; lidos: MercadosLidos[] };
   casas?: { id: string; nome: string; jogos: number }[];
 };
 

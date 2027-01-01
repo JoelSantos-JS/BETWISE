@@ -6,45 +6,70 @@ const path = require('node:path');
 const { URL } = require('node:url');
 
 const { ROOT } = require('./lib/util');
-const { eventosValidos, lerConfig, atualizarCacheDeOdds, lerRelatorio, faltaParaBuscar, pausaDaCasa } = require('./lib/datasource');
+const { eventosValidos, lerConfig, atualizarCacheDeOdds, lerRelatorio, faltaParaBuscar, pausaDaCasa, negouAcesso } = require('./lib/datasource');
 const render = require('./lib/render');
 const { chaveEvento } = require('./lib/util');
 
-const { criarVigia } = require('./lib/superodds');
+const { criarVigia, juntarOfertas, lerJSON } = require('./lib/superodds');
+const { criarJusto } = require('./lib/justo');
 const { responder, autorizado } = require('./lib/api');
+const { criarEstante, criarLeitor } = require('./lib/estante');
 
+// Todos os mercados dos jogos cujas páginas as Super Odds e o valor justo já leem
+const estante = criarEstante();
+let respostaSuper = null;
 const vigia = criarVigia({
+  aoLancar: () => { respostaSuper = null; logoDepois(); }, // lançamento não espera a resposta guardada vencer
+  aoLerJogo: (casa, id, evento, oferta) => estante.doV2(casa, id, evento, oferta),
   pausaDaCasa,
+  negouAcesso,
+  oddMaxima: lerConfig().superOddMaxima,
   oddsDasOutras: () => {
     const casas = Object.fromEntries(lerConfig().casas.map(c => [c.id, c]));
     return eventosValidos().map(e => ({ ...e, casaNome: (casas[e.casa] || {}).nome, casaSite: (casas[e.casa] || {}).site }));
   }
 });
 
-// Junta a mesma superodd que aparece em mais de uma casa (Betaro e VelvetSpin usam a mesma lista).
-let respostaSuper = null;
+// Entra depois do aviso, um jogo por vez: nunca atrasa o lançamento
+const justo = criarJusto({
+  eventos: eventosValidos,
+  contrario: i => vigia.precoDosDoisLados(i),
+  ligada: id => lerConfig().casas.some(c => c.id === id && c.coleta),
+  emPausa: id => Date.now() < pausaDaCasa(id),
+  aoLerJogo: (casa, id, d, item) => estante.doMatches(casa, id, d, { esporte: { 66: 'futebol', 67: 'basquete' }[item.esporteId], inicio: item.inicio, liga: item.liga })
+});
+// Desligado até casas.json ter "mercados" na casa: sem isso, nenhum pedido a mais
+const leitor = criarLeitor({
+  casas: () => lerConfig().casas, estante, eventos: eventosValidos, buscar: lerJSON,
+  parada: id => Date.now() < pausaDaCasa(id) || Date.now() < vigia.pausaAte(id),
+  integracao: Object.fromEntries(vigia.casas.map(c => [c.id, c.integracao]))
+});
+const JUSTO_MS = 15e3;
+let ultimoJusto = 0, marcado = null;
+// Lançamento adianta a vez dele, mas nunca com menos de 5 s entre o fim de um jogo e o começo do outro
+function logoDepois() {
+  if (!marcado) marcado = setTimeout(() => { marcado = null; valorJusto(); }, Math.max(300, ultimoJusto + 5000 - Date.now())).unref();
+}
+function valorJusto() {
+  if (Date.now() - ultimoJusto < 5000) return;
+  ultimoJusto = Date.now();
+  justo.atualizar(vigia.listar()).catch(e => console.error('Falha no valor justo:', e.message)).finally(() => { ultimoJusto = Date.now(); });
+}
+
 const fonte = {
   eventos: () => eventosValidos(),
   relatorio: () => lerRelatorio(),
   casas: () => lerConfig().casas,
-  superodds: () => superoddsAgora()
+  superodds: () => superoddsAgora(),
+  grupos: (eventos, opcoes) => estante.grupos(eventos, opcoes),
+  leitor: () => leitor.situacao()
 };
 function superoddsAgora() {
   const agora = Date.now();
   if (respostaSuper && agora - respostaSuper.agora < 2000) return respostaSuper;
-  const juntas = new Map();
-  for (const i of vigia.listar()) {
-    const chave = `${i.id}|${i.odd}`;
-    const j = juntas.get(chave);
-    if (!j) { juntas.set(chave, { ...i, chave, ids: [i.casa], casas: [i.casaNome] }); continue; }
-    const ids = [...j.ids, i.casa], casas = [...j.casas, i.casaNome];
-    const novaEm = j.novaEm && i.novaEm ? Math.min(j.novaEm, i.novaEm) : j.novaEm || i.novaEm;
-    // Link, disponibilidade e cálculo vêm sempre da mesma casa: a que ainda dá para apostar
-    const nota = x => (x.esgotada ? 0 : 2) + (x.surebet ? 1 : 0);
-    juntas.set(chave, { ...(nota(i) > nota(j) ? i : j), chave, ids, casas, novaEm });
-  }
+  const itens = juntarOfertas(vigia).map(i => ({ ...i, justo: justo.de(i) }));
   respostaSuper = {
-    agora, itens: [...juntas.values()], recusas: vigia.recusas.filter(r => agora - r.em < 600e3),
+    agora, itens, recusas: vigia.recusas.filter(r => agora - r.em < 600e3),
     casas: vigia.casas.map(c => ({ id: c.id, nome: c.nome, erro: vigia.estado[c.id].erro, pronta: vigia.estado[c.id].pronta, atrasados: vigia.estado[c.id].atrasados, idade: vigia.estado[c.id].ok ? agora - vigia.estado[c.id].ok : null }))
   };
   return respostaSuper;
@@ -261,6 +286,8 @@ function iniciarServidor() {
     console.log('Para buscar odds agora: node server.js --cache');
     // Só lê as casas depois de conseguir atender
     vigia.ligar();
+    setInterval(valorJusto, JUSTO_MS).unref();
+    setInterval(() => { leitor.volta().catch(e => console.error('Falha no leitor de mercados:', e.message)); }, 3000).unref();
     agendarBuscaPeriodica();
   });
   server.on('error', (e) => {

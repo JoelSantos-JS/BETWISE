@@ -47,4 +47,8 @@ function soPrincipais(eventos) {
 
 const nomeDaLiga = id => (LIGAS.find(l => l.id === id) || {}).nome || '';
 
-module.exports = { LIGAS, classificar, soPrincipais, nomeDaLiga };
+// Basquete: só entra nas surebets de todos os mercados. Jogo simulado e liga de verão ficam de fora.
+const LIGAS_BASQUETE = [{ id: 'nba', nome: 'NBA', re: /^(?:(?:eua|usa|estados unidos|united states|america do norte|internacional)(?: da america)? )?(?:basquete )?nba(?: temporada regular)?$/ }];
+const ligaBasquete = liga => LIGAS_BASQUETE.find(l => l.re.test(limpar(liga))) || null;
+
+module.exports = { LIGAS_BASQUETE, ligaBasquete, LIGAS, classificar, soPrincipais, nomeDaLiga };

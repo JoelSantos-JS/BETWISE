@@ -15,7 +15,7 @@ O navegador nunca recebe o endereço nem a senha da VPS. Apostas e login continu
 2. O repositório é **público**. Senha, token, IP da VPS e arquivo `.env` não entram em commit, issue nem PR.
 3. Push na `main` publica o site na Vercel. Só faça merge com o ok do Joel.
 4. As cinco casas com `"coleta": null` recusam acesso automático. Deixe desligadas; não tente contornar. Se outra casa passar a recusar a VPS, desligue-a também e avise o Joel.
-5. Não diminua os intervalos de leitura (`T` em `odds-servidor/lib/superodds.js`, `INTERVALO_MS` em `odds-servidor/server.js`).
+5. Não diminua os intervalos de leitura (`T` em `odds-servidor/lib/superodds.js`, `INTERVALO_MS` em `odds-servidor/server.js`) nem ponha `"mercados"` numa casa do `casas.json` sem o ok dele: isso aumenta os pedidos.
 
 ## Peça ao Joel antes de começar
 
@@ -140,6 +140,7 @@ Não testado:
 | --- | --- |
 | `odds-servidor/server.js`, `lib/api.js` | servidor e as rotas `/api/v1/*` |
 | `odds-servidor/lib/adaptadores.js`, `casas.json` | leitura do resultado final (1/X/2) de cada casa |
+| `odds-servidor/lib/mercados.js`, `pares.js`, `estante.js` | surebets e intervalos dos outros mercados e da NBA |
 | `odds-servidor/lib/superodds.js` | vigia das Super Odds |
 | `odds-servidor/vps/` | instalação, serviço, https e conferência das casas |
 | `src/app/api/odds/[rota]/route.ts`, `src/lib/odds/` | ponte da Vercel para a VPS |

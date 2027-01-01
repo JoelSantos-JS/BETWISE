@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { Bell, BellOff } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { atrasoDoAviso, mediana, naCasa } from "@/lib/odds/superodds";
 import type { RespostaSuperOdds, SuperOdd } from "@/lib/odds/tipos";
-import { enderecoSeguro, odd } from "./formatacao";
-import { confirmada, guardar, interessa, ler, recente } from "./filtros-superodds";
+import { enderecoSeguro, odd, porcentagem } from "./formatacao";
+import { confirmada, guardar, interessa, ler, recente, temSurebet } from "./filtros-superodds";
 
 const CHAVE_AVISO = "so_aviso";
 
@@ -35,9 +36,9 @@ function bip(contexto: AudioContext) {
   });
 }
 
-async function mostrar(titulo: string, corpo: string, marca: string, destino: string | null) {
+async function mostrar(titulo: string, corpo: string, marca: string, destino: string | null, quieto = false) {
   try {
-    const aviso = new Notification(titulo, { body: corpo, tag: marca });
+    const aviso = new Notification(titulo, { body: corpo, tag: marca, silent: quieto });
     aviso.onclick = () => {
       if (destino) window.open(destino, "_blank", "noopener,noreferrer");
       else window.focus();
@@ -49,6 +50,7 @@ async function mostrar(titulo: string, corpo: string, marca: string, destino: st
     await registro?.showNotification(titulo, {
       body: corpo,
       tag: marca,
+      silent: quieto,
       icon: "/icons/icon-192.png",
       badge: "/icons/badge-96.png",
       data: { url: destino ?? window.location.pathname },
@@ -56,20 +58,24 @@ async function mostrar(titulo: string, corpo: string, marca: string, destino: st
   }
 }
 
-function notificar(novas: SuperOdd[], exemplo?: boolean) {
+const segundos = (ms: number) => `${(ms / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s`;
+
+/** completa: o aviso já saiu sem a surebet; agora ela entra no mesmo aviso, sem som. */
+function notificar(novas: SuperOdd[], exemplo?: boolean, completa = false) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   const antes = exemplo ? "EXEMPLO · " : "";
 
   for (const item of novas.slice(0, 3)) {
     void mostrar(
       `${antes}${item.casas.join(" + ") || item.casaNome}: ${odd(item.base)} → ${odd(item.odd)}`,
-      `${item.jogo}\n${item.pernas.map((p) => p.escolha).join(" + ")}`,
+      `${temSurebet(item) ? `Surebet ${porcentagem(item.surebet?.lucro ?? 0)}\n` : ""}${item.jogo}\n${item.pernas.map((p) => p.escolha).join(" + ")}`,
       `betwise-${item.chave}`,
-      enderecoSeguro(item.link)
+      enderecoSeguro(item.link),
+      completa
     ).catch(() => undefined);
   }
 
-  if (novas.length > 3) {
+  if (novas.length > 3 && !completa) {
     void mostrar(
       `${antes}Mais ${novas.length - 3} Super Odds lançadas`,
       novas.slice(3, 8).map((item) => `${item.jogo}: ${odd(item.odd)}`).join("\n"),
@@ -82,21 +88,26 @@ function notificar(novas: SuperOdd[], exemplo?: boolean) {
 interface AvisoProps {
   dados: RespostaSuperOdds | null;
   minimo: number;
+  /** Casa escolhida no filtro: o toque no aviso abre o jogo nela, se a oferta estiver lá. */
+  casa: string;
   prontas: boolean;
   /** A leitura caiu: com o aviso ligado, isso precisa aparecer. */
   semLeitura?: boolean;
 }
 
-export function AvisoSuperOdds({ dados, minimo, prontas, semLeitura }: AvisoProps) {
+export function AvisoSuperOdds({ dados, minimo, casa, prontas, semLeitura }: AvisoProps) {
   const [ligado, definirLigado] = useState(false);
   const [ativando, definirAtivando] = useState(false);
   const [mensagem, definirMensagem] = useState("");
   /** Ligado, mas o navegador só solta o som depois de um toque na página. */
   const [esperaToque, definirEsperaToque] = useState(false);
+  // Só na memória: some ao fechar a página
+  const [atrasos, definirAtrasos] = useState<number[]>([]);
 
   const som = useRef<AudioContext | null>(null);
   const botao = useRef<HTMLButtonElement>(null);
   const vistos = useRef(new Map<string, number>());
+  const semSurebet = useRef(new Set<string>());
   const primeira = useRef(true);
   const ultimaLeitura = useRef<RespostaSuperOdds | null>(null);
   const tituloOriginal = useRef("");
@@ -169,9 +180,13 @@ export function AvisoSuperOdds({ dados, minimo, prontas, semLeitura }: AvisoProp
 
     const agora = dados.agora;
     const novas: SuperOdd[] = [];
+    const completas: SuperOdd[] = [];
 
     vistos.current.forEach((quando, chave) => {
-      if (agora - quando > 600000) vistos.current.delete(chave);
+      if (agora - quando > 600000) {
+        vistos.current.delete(chave);
+        semSurebet.current.delete(chave);
+      }
     });
 
     for (const item of dados.itens) {
@@ -179,10 +194,14 @@ export function AvisoSuperOdds({ dados, minimo, prontas, semLeitura }: AvisoProp
 
       const chave = JSON.stringify([item.chave, item.odd]);
 
-      if (vistos.current.has(chave)) continue;
+      if (vistos.current.has(chave)) {
+        if (temSurebet(item) && semSurebet.current.delete(chave)) completas.push(naCasa(item, casa));
+        continue;
+      }
 
       vistos.current.set(chave, agora);
-      novas.push(item);
+      if (!temSurebet(item)) semSurebet.current.add(chave);
+      novas.push(naCasa(item, casa));
     }
 
     if (primeira.current) {
@@ -190,6 +209,7 @@ export function AvisoSuperOdds({ dados, minimo, prontas, semLeitura }: AvisoProp
       return;
     }
 
+    if (ligado && completas.length) notificar(completas, dados.exemplo, true);
     if (!novas.length) return;
 
     document.title = `(${novas.length}) Super Odds · BetWise`;
@@ -213,7 +233,14 @@ export function AvisoSuperOdds({ dados, minimo, prontas, semLeitura }: AvisoProp
     }
 
     notificar(novas, dados.exemplo);
-  }, [dados, esperaToque, ligado, minimo, prontas]);
+
+    // Oferta que só interessa pela surebet espera a conta: não entra na medida
+    const medidos = novas
+      .filter((item) => item.golden || item.aumento >= minimo)
+      .map((item) => atrasoDoAviso(item, dados))
+      .filter((ms): ms is number => ms !== null);
+    if (medidos.length) definirAtrasos((antes) => [...antes, ...medidos].slice(-50));
+  }, [casa, dados, esperaToque, ligado, minimo, prontas]);
 
   async function alternar() {
     if (ativando) return;
@@ -302,6 +329,13 @@ export function AvisoSuperOdds({ dados, minimo, prontas, semLeitura }: AvisoProp
       {ligado && semLeitura && (
         <p role="alert" className="max-w-72 text-sm font-medium leading-5 text-aviso sm:text-right">
           Sem leitura agora: nenhum aviso vai tocar até ela voltar.
+        </p>
+      )}
+
+      {ligado && atrasos.length > 0 && (
+        <p className="max-w-72 text-xs leading-5 tabular-nums text-muted-foreground sm:text-right">
+          Último aviso: até {segundos(atrasos[atrasos.length - 1])} depois de o servidor ver a oferta
+          {atrasos.length > 1 && ` · mediana de ${atrasos.length}: ${segundos(mediana(atrasos))}, pior ${segundos(Math.max(...atrasos))}`}
         </p>
       )}
 

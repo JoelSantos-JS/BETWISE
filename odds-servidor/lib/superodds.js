@@ -26,6 +26,8 @@ function casasLigadas(config, todas = TODAS) {
 }
 const CASAS = casasLigadas(readJSON(path.join(ROOT, 'casas.json'), { casas: [] }).casas);
 
+// Enquanto a casa pede calma na leitura das odds comuns, as Super Odds seguem mais devagar
+const T_CALMA = { vitrine: 30e3, contagem: 60e3, folga: 1500 };
 const T = { vitrine: 10e3, contagem: 20e3, varredura: 600e3, detalhe: 15e3, novos: 60e3 };
 const VALIDADE_MS = 21 * 60e3;       // sem ver há mais que duas varreduras: some
 const DETALHE_VALIDO_MS = 3 * 60e3;  // odd do lado contrário mais velha que isto não vale
@@ -123,7 +125,10 @@ function calcularSurebet(oddTurbinada, lados) {
 
 // ---------- vigia ----------
 const casasPadrao = CASAS;
-function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date.now, oddsDasOutras = () => [], pausaDaCasa = () => 0, avisar = true } = {}) {
+function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date.now, oddsDasOutras = () => [], pausaDaCasa = () => 0, negouAcesso = () => false, oddMaxima = null, avisar = true, aoLancar = () => {}, aoLerJogo = () => {} } = {}) {
+  // oddMaxima: Super Odd que paga mais que isto não é mostrada nem gasta pedido de detalhe
+  const cabe = i => !oddMaxima || i.odd <= oddMaxima;
+  const calma = id => agora() < pausaDaCasa(id) && !negouAcesso(id);
   const itens = new Map();      // casa|id -> item
   const detalhes = new Map();   // casa|evento -> { em, mercados, super }
   const contagens = new Map();  // casa -> { evento: quantidade }
@@ -144,19 +149,32 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
   const base = (c, eventoId) => !vitrineLida.has(c.id) || !pendentes.has(referencia(c).id) || pendentes.get(referencia(c).id).has(String(eventoId));
   const pronta = c => vitrineLida.has(c.id) && pendentes.has(referencia(c).id) && !pendentes.get(referencia(c).id).size;
 
-  // No máximo 2 pedidos por vez em cada casa (vitrine e contagem não esperam). Se a casa recusar (429/503),
+  // No máximo 2 pedidos por vez em cada casa (vitrine e contagem não esperam), e só 1 de detalhe: o jogo que acabou de
+  // mudar passa na frente da varredura e do detalhe, que é pesado e só completa o aviso. Se a casa recusar (429/503),
   // só aquele tipo de pedido para um tempo; se recusar a própria vitrine, para tudo.
   // Acesso negado (401/403) para por mais tempo: de 5 minutos até 1 hora.
   const recusas = [];
-  const uso = Object.fromEntries(CASAS.map(c => [c.id, { n: 0, espera: [], pausas: {} }]));
-  async function pedir(c, endereco, tipo) {
+  const uso = Object.fromEntries(CASAS.map(c => [c.id, { n: 0, pesados: 0, espera: [], pausas: {} }]));
+  const temVaga = (u, ordem) => u.n < 2 && (ordem < 2 || u.pesados < 1);
+  const ocupar = (u, ordem) => { u.n++; if (ordem === 2) u.pesados++; };
+  function desocupar(u, ordem) {
+    u.n--; if (ordem === 2) u.pesados--;
+    for (const o of [0, 1, 2]) for (let i = 0; i < u.espera.length && temVaga(u, o);) {
+      if (u.espera[i].ordem !== o) { i++; continue; }
+      const [prox] = u.espera.splice(i, 1); ocupar(u, o); prox.entra();
+    }
+  }
+  // ordem: 0 = jogo que mudou agora; 1 = releitura de reserva; 2 = pesado
+  async function pedir(c, endereco, tipo, ordem = 2) {
     const u = uso[c.id], p = u.pausas[tipo] = u.pausas[tipo] || { ate: 0, dura: 0 };
     const urgente = tipo === 'vitrine' || tipo === 'contagem';
-    // Se a casa pediu calma na leitura das odds normais, aqui também se espera
-    const parada = () => agora() < p.ate || agora() < ((u.pausas.vitrine || {}).ate || 0) || agora() < pausaDaCasa(c.id);
-    const aviso = () => new Error(p.negado || (u.pausas.vitrine || {}).negado ? 'a casa recusou o acesso' : 'a casa pediu para ir mais devagar');
+    // A leitura das odds comuns foi recusada: se a casa negou o acesso, aqui para tudo. Se só pediu calma, o pedido
+    // pesado espera, e os leves seguem mais devagar. Se ela recusar também um destes, ele para sozinho logo abaixo.
+    const pesado = tipo === 'detalhe' || tipo === 'novos' || tipo === 'justo';
+    const parada = () => agora() < p.ate || agora() < ((u.pausas.vitrine || {}).ate || 0) || (agora() < pausaDaCasa(c.id) && (pesado || negouAcesso(c.id)));
+    const aviso = () => new Error(p.negado || (u.pausas.vitrine || {}).negado || (agora() < pausaDaCasa(c.id) && negouAcesso(c.id)) ? 'a casa recusou o acesso' : 'a casa pediu para ir mais devagar');
     if (parada()) throw aviso();
-    if (!urgente) { if (u.n >= 2) await new Promise(r => u.espera.push(r)); else u.n++; }
+    if (!urgente) { if (temVaga(u, ordem)) ocupar(u, ordem); else await new Promise(entra => u.espera.push({ ordem, entra })); }
     try {
       if (parada()) throw aviso();
       const j = await buscar(endereco); p.dura = 0; p.negado = false; return j;
@@ -168,7 +186,7 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
         recusas.push({ em: agora(), casa: c.id, tipo, motivo: e.message }); if (recusas.length > 200) recusas.shift();
       }
       throw e;
-    } finally { if (!urgente) { const prox = u.espera.shift(); if (prox) prox(); else u.n--; } }
+    } finally { if (!urgente) desocupar(u, ordem); }
   }
 
   const url = (c, rota, extra = '') => `${c.base}/api/v2/${rota}?integration=${c.integracao}${extra}`;
@@ -190,6 +208,7 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
       if (item.novaEm === t) novas.push(item);
     }
     if (novas.length) {
+      aoLancar(novas); // primeiro avisa; o detalhe e a surebet completam depois
       for (const n of novas) if (precisaDetalhe(n)) lerDetalhes(n).catch(() => {});
     }
     return novas;
@@ -203,13 +222,13 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
     vitrineLida.add(c.id);
   }
 
-  async function lerEvento(c, eventoId) {
+  async function lerEvento(c, eventoId, ordem = 0) {
     const k = `${c.id}|${eventoId}`;
     if (lendo.has(k)) return;
     lendo.add(k);
     try {
       const t = agora();
-      const j = await pedir(c, url(c, 'promotions', `&eventId=${eventoId}`), 'jogo');
+      const j = await pedir(c, url(c, 'promotions', `&eventId=${eventoId}`), 'jogo', ordem);
       if (!Array.isArray(j.data)) throw new Error('resposta sem lista');
       registrar(c, j.data);
       const ids = new Set(j.data.map(x => String(x.id)));
@@ -228,15 +247,17 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
     for (const [k, i] of itens) if (i.casa === c.id && i.novosJogadores && !ids.has(i.id)) itens.delete(k);
   }
 
-  // Lê os jogos da fila; o que falhar continua nela para a próxima volta.
+  // Lê os jogos da fila, começando pelos que acabaram de mudar; o que falhar continua nela para a próxima volta.
   const filas = new Map(CASAS.map(c => [c.id, new Set()]));
-  async function lerFila(c) {
-    const fila = filas.get(c.id), vez = [...fila];
+  async function lerFila(c, mudou = new Set()) {
+    const fila = filas.get(c.id), vez = [...mudou, ...[...fila].filter(e => !mudou.has(e))];
     let falhas = 0;
-    await Promise.all([1, 2].map(async () => {
+    await Promise.all((calma(c.id) ? [1] : [1, 2]).map(async () => {
       while (vez.length) {
         const e = vez.shift();
-        try { await lerEvento(c, e); fila.delete(e); } catch { falhas++; }
+        if (!fila.has(e)) continue; // a outra volta já leu
+        if (calma(c.id)) await espera(T_CALMA.folga);
+        try { await lerEvento(c, e, mudou.has(e) ? 0 : 1); fila.delete(e); } catch { falhas++; }
       }
     }));
     estado[c.id].atrasados = falhas;
@@ -246,13 +267,14 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
     const j = await pedir(c, url(c, 'promotions/boosts'), 'contagem');
     const nova = j.data || {}, velha = contagens.get(c.id);
     contagens.set(c.id, nova);
-    const fila = filas.get(c.id);
+    const fila = filas.get(c.id), mudou = new Set();
     if (!velha) { pendentes.set(c.id, new Set(Object.keys(nova))); for (const e of Object.keys(nova)) fila.add(e); }
-    else for (const e of new Set([...Object.keys(nova), ...Object.keys(velha)])) if (nova[e] !== velha[e]) fila.add(e);
-    await lerFila(c);
+    else for (const e of new Set([...Object.keys(nova), ...Object.keys(velha)])) if (nova[e] !== velha[e]) { fila.add(e); mudou.add(e); }
+    await lerFila(c, mudou);
   }
 
   async function varrer(c) {
+    if (calma(c.id)) return; // relê todos os jogos: fica para a próxima volta
     for (const e of Object.keys(contagens.get(c.id) || {})) filas.get(c.id).add(e);
     await lerFila(c);
   }
@@ -263,17 +285,30 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
   const cobertura = id => ['99play', 'br365', ...CASAS.map(c => c.id)].filter(x => x !== id).map(casaPor).find(Boolean) || null;
   // Turbinada com aumento pequeno nunca paga a margem da casa: não vale baixar o jogo inteiro por ela
   const cobrivel = i => i.oddId && (i.golden || i.aumento >= 12) && !/resultado correto|placar exato|marcador/i.test(i.pernas[0].mercado);
-  const precisaDetalhe = i => i.golden || cobrivel(i);
+  const precisaDetalhe = i => cabe(i) && (i.golden || cobrivel(i));
 
-  async function lerDetalhe(c, eventoId) {
+  async function lerDetalhe(c, eventoId, tipo = 'detalhe') {
     const k = `${c.id}|${eventoId}|d`;
     if (lendo.has(k)) return;
     lendo.add(k);
     try {
-      const j = await pedir(c, url(c, `events/${eventoId}`), 'detalhe');
+      const j = await pedir(c, url(c, `events/${eventoId}`), tipo);
       const d = j.data || {};
       detalhes.set(`${c.id}|${eventoId}`, { em: agora(), mercados: (d.event && !d.event.live && d.event.markets) || [], super: d.superOdds || [] });
+      // A mesma página serve às surebets de todos os mercados, sem pedir de novo
+      if (d.event) try { aoLerJogo(c.id, eventoId, d.event, [...itens.values()].find(i => i.eventoId === Number(eventoId))); } catch { /* as Super Odds não dependem disto */ }
     } finally { lendo.delete(k); }
+  }
+  // Para o valor justo: a mesma aposta sem turbo e o lado contrário, lidos juntos na outra casa do fornecedor.
+  async function precoDosDoisLados(i) {
+    const c = i.oddId && cobertura(i.casa);
+    if (!c) return null;
+    const k = `${c.id}|${i.eventoId}`, velho = () => !detalhes.has(k) || agora() - detalhes.get(k).em > DETALHE_VALIDO_MS;
+    if (velho()) await lerDetalhe(c, i.eventoId, 'justo');
+    if (velho()) return null; // outro pedido do mesmo jogo ainda está no caminho
+    const { mercados } = detalhes.get(k), lc = ladoContrario(mercados, i.oddId);
+    const minha = lc && mercados.flatMap(m => m.odds || []).find(o => Number(o.id) === i.oddId);
+    return minha && minha.status === 0 && preco(minha.price) ? { odd: preco(minha.price), lados: lc.lados.map(l => l.odd), casaNome: c.nome } : null;
   }
   async function lerDetalhes(i) {
     const t = [];
@@ -284,7 +319,7 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
   async function atualizarDetalhes() {
     listar(); // atualiza os quentes
     const quer = new Map();
-    for (const i of ativos()) {
+    for (const i of ativos().filter(cabe)) {
       if (i.golden) quer.set(`${i.casa}|${i.eventoId}`, [casaPor(i.casa), i.eventoId]);
       const c = cobrivel(i) && cobertura(i.casa); if (c) { quer.set(`${c.id}|${i.eventoId}`, [c, i.eventoId]); }
     }
@@ -301,6 +336,7 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
     return [...itens.values()];
   }
 
+  const linkDoJogo = (c, i) => `${c.site}#/sport/${i.esporteId}/event/${i.eventoId}`;
   function listar() {
     const t = agora();
     let outras; try { outras = oddsDasOutras(); } catch { outras = []; }
@@ -313,8 +349,7 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
     }
     const nomes = Object.fromEntries(CASAS.map(c => [c.id, c.nome]));
     const lucros = new Map();
-    const linkDoJogo = (c, i) => c.site + (c.id === 'velvet' ? '' : `#/sport/${i.esporteId}/event/${i.eventoId}`);
-    const lista = ativos().map(i => {
+    const lista = ativos().filter(cabe).map(i => {
       const o = { ...i, casaNome: nomes[i.casa], link: linkDoJogo(casaPor(i.casa), i) };
       const d = detalhes.get(`${i.casa}|${i.eventoId}`);
       const s = d && t - d.em < 6 * 60e3 && d.super.find(s => String(s.id) === i.id);
@@ -348,16 +383,35 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
     return lista;
   }
 
+  // Casas com a mesma lista leem a vitrine intercaladas: uma no segundo 0, a outra no 5. O lançamento aparece na que
+  // ler primeiro, e cada casa continua com uma leitura a cada 10 s. Se uma pausa, a outra não muda de ritmo.
+  function desvio(c) {
+    const grupo = CASAS.filter(x => x.integracao === c.integracao);
+    return grupo.indexOf(c) * T.vitrine / grupo.length;
+  }
+  // Cada leitura tem hora marcada a partir do início, para as intercaladas não irem se juntando.
+  // A volta que atrasa pula a hora perdida em vez de compensar.
+  function cicloMarcado(inicio, ms, f) {
+    (async () => {
+      if (inicio > Date.now()) await espera(inicio - Date.now());
+      while (ligado) {
+        const t = Date.now(); await f().catch(() => {});
+        const passo = ms(), cedo = Math.max(Date.now(), t + passo / 2);
+        await espera(inicio + Math.ceil((cedo - inicio) / passo) * passo - Date.now());
+      }
+    })();
+  }
   function ciclo(nome, ms, f) {
-    (async () => { while (ligado) { const t = Date.now(); await f().catch(() => {}); await espera(Math.max(1000, ms - (Date.now() - t))); } })();
+    (async () => { while (ligado) { const t = Date.now(); await f().catch(() => {}); await espera(Math.max(1000, (typeof ms === 'function' ? ms() : ms) - (Date.now() - t))); } })();
   }
   function ligar() {
     if (ligado) return; ligado = true;
+    const inicio = Date.now();
     for (const c of CASAS) {
-      ciclo('vitrine', T.vitrine, async () => { try { await lerVitrine(c); } catch (e) { estado[c.id].erro = e.name === 'TimeoutError' ? 'demorou demais' : e.message; } });
+      cicloMarcado(inicio + desvio(c), () => (calma(c.id) ? T_CALMA : T).vitrine, async () => { try { await lerVitrine(c); } catch (e) { estado[c.id].erro = e.name === 'TimeoutError' ? 'demorou demais' : e.message; } });
       if (c.novosJogadores) ciclo('novos', T.novos, () => lerNovosJogadores(c));
       if (c.soVitrine) continue;
-      ciclo('contagem', T.contagem, () => lerContagem(c));
+      ciclo('contagem', () => (calma(c.id) ? T_CALMA : T).contagem, () => lerContagem(c));
       (async () => { await espera(T.varredura); ciclo('varredura', T.varredura, () => varrer(c)); })();
     }
     ciclo('detalhe', T.detalhe, async () => { if (!itens.size) await espera(4000); await atualizarDetalhes(); });
@@ -365,7 +419,29 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
   for (const c of CASAS) Object.defineProperty(estado[c.id], 'pronta', { get: () => pronta(c), enumerable: true });
   // Até quando a vitrine, o pedido mais importante, está em pausa
   const pausaAte = id => (uso[id] && (uso[id].pausas.vitrine || {}).ate) || 0;
-  return { ligar, pausaAte, desligar: () => { ligado = false; }, listar, registrar, lerVitrine, lerNovosJogadores, lerEvento, lerContagem, varrer, atualizarDetalhes, estado, recusas, casas: CASAS };
+  // Casa "só vitrine" tem a mesma lista da completa: a oferta vale nela também, se ela respondeu no último minuto
+  const espelhos = ids => CASAS.filter(c => c.soVitrine && !ids.includes(c.id) && ids.includes((referencia(c) || {}).id) && estado[c.id].ok && agora() - estado[c.id].ok <= 60e3);
+  return { ligar, linkNaCasa: (id, i) => linkDoJogo(casaPor(id), i), espelhos, pausaAte, desligar: () => { ligado = false; }, listar, registrar, lerVitrine, lerNovosJogadores, lerEvento, lerContagem, varrer, atualizarDetalhes, precoDosDoisLados, estado, recusas, casas: CASAS };
 }
 
-module.exports = { criarVigia, normalizarItem, ladoContrario, calcularSurebet, casasLigadas, CASAS, TODAS };
+// Junta a mesma superodd que aparece em mais de uma casa (Betaro e VelvetSpin usam a mesma lista).
+// porCasa: o endereço do jogo e a disponibilidade em cada uma, para o site abrir a casa escolhida no filtro.
+function juntarOfertas(vigia) {
+  const juntas = new Map();
+  const dela = i => ({ link: i.link, apostas: i.apostas, esgotada: i.esgotada });
+  for (const i of vigia.listar()) {
+    const chave = `${i.id}|${i.odd}`, j = juntas.get(chave);
+    if (!j) { juntas.set(chave, { ...i, chave, ids: [i.casa], casas: [i.casaNome], porCasa: { [i.casa]: dela(i) } }); continue; }
+    const ids = [...j.ids, i.casa], casas = [...j.casas, i.casaNome], porCasa = { ...j.porCasa, [i.casa]: dela(i) };
+    const novaEm = j.novaEm && i.novaEm ? Math.min(j.novaEm, i.novaEm) : j.novaEm || i.novaEm;
+    // Link, disponibilidade e cálculo vêm sempre da mesma casa: a que ainda dá para apostar
+    const nota = x => (x.esgotada ? 0 : 2) + (x.surebet ? 1 : 0);
+    juntas.set(chave, { ...(nota(i) > nota(j) ? i : j), chave, ids, casas, porCasa, novaEm });
+  }
+  for (const j of juntas.values()) for (const c of vigia.espelhos(j.ids)) {
+    j.ids.push(c.id); j.casas.push(c.nome); j.porCasa[c.id] = { link: vigia.linkNaCasa(c.id, j) };
+  }
+  return [...juntas.values()];
+}
+
+module.exports = { lerJSON, criarVigia, juntarOfertas, normalizarItem, ladoContrario, calcularSurebet, casasLigadas, CASAS, TODAS };
