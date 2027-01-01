@@ -8,6 +8,7 @@
       "coleta": "matches",
       "formato": "matches",
       "base": "https://superscore4.com",
+      "mercados": { "porMinuto": 4, "basquete": true },
       "motivo": null
     },
     {
@@ -17,6 +18,7 @@
       "coleta": "matches",
       "formato": "matches",
       "base": "https://br-chutedasorte.com",
+      "mercados": { "porMinuto": 4, "basquete": true },
       "motivo": null
     },
     {
@@ -26,6 +28,7 @@
       "coleta": "matches",
       "formato": "matches",
       "base": "https://www.amazoniasports.net",
+      "mercados": { "porMinuto": 4, "basquete": true },
       "motivo": null
     },
     {
@@ -35,6 +38,7 @@
       "coleta": "matches",
       "formato": "matches",
       "base": "https://jogada7.fun",
+      "mercados": { "porMinuto": 4, "basquete": true },
       "motivo": null
     },
     {
@@ -78,6 +82,7 @@
       "coleta": "v2",
       "formato": "v2",
       "base": "https://sports.ctech.site/api/v2",
+      "mercados": { "porMinuto": 4, "basquete": true },
       "motivo": null
     },
     {
@@ -87,6 +92,7 @@
       "coleta": "v2",
       "formato": "v2",
       "base": "https://sports.partnerzz.app/betaro/api/v2",
+      "mercados": { "porMinuto": 4, "basquete": true },
       "motivo": null
     },
     {
@@ -96,6 +102,7 @@
       "coleta": "v2",
       "formato": "v2",
       "base": "https://br365.xyz/sports-native-api/api/v2",
+      "mercados": { "porMinuto": 4, "basquete": true },
       "motivo": null
     },
     {

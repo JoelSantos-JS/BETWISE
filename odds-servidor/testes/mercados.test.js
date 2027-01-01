@@ -255,3 +255,9 @@ test('três resultados: se a maior odd é de uma casa com regra diferente, usa a
   assert.deepEqual([p.pernas[0].casa, p.pernas[2].casa], ['99play', 'br365']); assert.equal(p.pernas[1].odd, 2.9); assert.equal(p.conferir, null);
   perto(p.roi, (1 / (2 / 3.6 + 1 / 2.9) - 1) * 100);
 });
+
+test('página dos jogos: ligada com teto baixo, e nunca em casa que recusa acesso ou pede calma', () => {
+  const { casas: lista } = require('../casas.json'), ligadas = lista.filter(c => c.mercados);
+  assert.deepEqual(ligadas.map(c => c.id).sort(), ['99play', 'amazonia', 'betaro', 'br365', 'chute', 'jogada7', 'superscore']);
+  for (const c of ligadas) { assert.ok(/^(v2|matches)$/.test(c.coleta), c.id); assert.ok(c.mercados.porMinuto <= 4, c.id); assert.ok(!c.intervaloMin, c.id); }
+});
