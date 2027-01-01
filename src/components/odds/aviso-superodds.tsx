@@ -6,7 +6,9 @@ import { Bell, BellOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { RespostaSuperOdds, SuperOdd } from "@/lib/odds/tipos";
 import { enderecoSeguro, odd } from "./formatacao";
-import { confirmada, interessa, recente } from "./filtros-superodds";
+import { confirmada, guardar, interessa, ler, recente } from "./filtros-superodds";
+
+const CHAVE_AVISO = "so_aviso";
 
 function bip(contexto: AudioContext) {
   const inicio = contexto.currentTime;
@@ -89,8 +91,11 @@ export function AvisoSuperOdds({ dados, minimo, prontas, semLeitura }: AvisoProp
   const [ligado, definirLigado] = useState(false);
   const [ativando, definirAtivando] = useState(false);
   const [mensagem, definirMensagem] = useState("");
+  /** Ligado, mas o navegador só solta o som depois de um toque na página. */
+  const [esperaToque, definirEsperaToque] = useState(false);
 
   const som = useRef<AudioContext | null>(null);
+  const botao = useRef<HTMLButtonElement>(null);
   const vistos = useRef(new Map<string, number>());
   const primeira = useRef(true);
   const ultimaLeitura = useRef<RespostaSuperOdds | null>(null);
@@ -120,6 +125,42 @@ export function AvisoSuperOdds({ dados, minimo, prontas, semLeitura }: AvisoProp
       }
     };
   }, []);
+
+  // O aviso volta como a pessoa deixou
+  useEffect(() => {
+    if (ler(CHAVE_AVISO, "0") !== "1") return;
+
+    definirLigado(true);
+
+    try {
+      const contexto = som.current ?? new AudioContext();
+      som.current = contexto;
+      definirEsperaToque(contexto.state !== "running");
+      contexto.onstatechange = () => {
+        if (montado.current && contexto.state === "running") definirEsperaToque(false);
+      };
+    } catch {
+      definirMensagem("Não foi possível ligar o som neste navegador.");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!ligado || !esperaToque) return;
+
+    function soltar(evento: Event) {
+      // O próprio botão já cuida do som no clique dele
+      if (botao.current?.contains(evento.target as Node)) return;
+      void som.current?.resume().catch(() => undefined);
+    }
+
+    window.addEventListener("pointerup", soltar);
+    window.addEventListener("keydown", soltar);
+
+    return () => {
+      window.removeEventListener("pointerup", soltar);
+      window.removeEventListener("keydown", soltar);
+    };
+  }, [ligado, esperaToque]);
 
   useEffect(() => {
     if (!dados || !prontas || ultimaLeitura.current === dados) return;
@@ -157,7 +198,8 @@ export function AvisoSuperOdds({ dados, minimo, prontas, semLeitura }: AvisoProp
 
     const contexto = som.current;
 
-    if (contexto && contexto.state !== "closed") {
+    // À espera do toque, o bip não fica na fila para tocar atrasado
+    if (contexto && contexto.state !== "closed" && !esperaToque) {
       void contexto
         .resume()
         .then(() => {
@@ -171,14 +213,15 @@ export function AvisoSuperOdds({ dados, minimo, prontas, semLeitura }: AvisoProp
     }
 
     notificar(novas, dados.exemplo);
-  }, [dados, ligado, minimo, prontas]);
+  }, [dados, esperaToque, ligado, minimo, prontas]);
 
   async function alternar() {
     if (ativando) return;
 
-    if (ligado) {
+    if (ligado && !esperaToque) {
       definirLigado(false);
       definirMensagem("");
+      guardar(CHAVE_AVISO, "0");
 
       if (som.current?.state === "running") {
         void som.current.suspend().catch(() => undefined);
@@ -208,7 +251,9 @@ export function AvisoSuperOdds({ dados, minimo, prontas, semLeitura }: AvisoProp
       if (!montado.current) return;
 
       bip(contexto);
+      definirEsperaToque(false);
       definirLigado(true);
+      guardar(CHAVE_AVISO, "1");
 
       const resultado = await permissao;
 
@@ -236,6 +281,7 @@ export function AvisoSuperOdds({ dados, minimo, prontas, semLeitura }: AvisoProp
   return (
     <div className="flex min-w-0 max-w-full flex-col items-start gap-1.5 sm:items-end">
       <Button
+        ref={botao}
         type="button"
         variant={ligado ? "secondary" : "default"}
         aria-pressed={ligado}
@@ -246,6 +292,12 @@ export function AvisoSuperOdds({ dados, minimo, prontas, semLeitura }: AvisoProp
         <Icone aria-hidden="true" className="size-4 shrink-0" />
         {ativando ? "Ativando…" : ligado ? "Aviso ligado" : "Ligar aviso com som"}
       </Button>
+
+      {ligado && esperaToque && (
+        <p role="status" className="max-w-72 text-sm font-medium leading-5 text-aviso sm:text-right">
+          Clique em qualquer lugar da página para o som voltar.
+        </p>
+      )}
 
       {ligado && semLeitura && (
         <p role="alert" className="max-w-72 text-sm font-medium leading-5 text-aviso sm:text-right">

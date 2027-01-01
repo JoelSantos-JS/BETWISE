@@ -39,7 +39,7 @@ const padrao: PreferenciasSuperOdds = {
   valor: "",
 };
 
-function ler(chave: string, alternativa: string) {
+export function ler(chave: string, alternativa: string) {
   try {
     return localStorage.getItem(chave) ?? alternativa;
   } catch {
@@ -47,7 +47,7 @@ function ler(chave: string, alternativa: string) {
   }
 }
 
-function guardar(chave: string, valor: string) {
+export function guardar(chave: string, valor: string) {
   try {
     localStorage.setItem(chave, valor);
   } catch {
