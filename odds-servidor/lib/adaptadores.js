@@ -2,6 +2,7 @@
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
 const { classificar } = require('./ligas');
+const { cabecalhoPara } = require('./acesso');
 const { lerMercados, brutosV2, brutosMatches } = require('./mercados');
 const TIMEOUT_MS = 15000;
 const MAX_POR_CASA = 1000;
@@ -46,10 +47,11 @@ async function fetchTexto(url, sinal, etag) {
   const parar = () => ctrl.abort();
   if (sinal) sinal.addEventListener('abort', parar, { once: true });
   try {
+    const combinado = cabecalhoPara(url);
     const r = await fetch(url, {
-      headers: { 'User-Agent': UA, Accept: 'application/json,text/html,*/*;q=0.8', 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8', ...(etag && { 'If-None-Match': etag }) },
+      headers: { 'User-Agent': UA, Accept: 'application/json,text/html,*/*;q=0.8', 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8', ...(etag && { 'If-None-Match': etag }), ...combinado },
       signal: ctrl.signal,
-      redirect: 'follow'
+      redirect: combinado ? 'manual' : 'follow'
     });
     const texto = r.status === 304 ? '' : await r.text();
     const lido = Date.now();

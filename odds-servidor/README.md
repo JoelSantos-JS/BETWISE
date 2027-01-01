@@ -31,6 +31,12 @@ Ficam em `casas.json`. Se uma casa trocar de endereço, mude `site` e `base`.
 `coleta` liga a casa e diz o formato: `matches`, `recsports`, `v2` ou `bota`. Com `null`, nada é pedido a ela (nem as Super Odds) e `motivo` aparece na tela.
 `formato` guarda o valor que volta para `coleta` ao religar a casa.
 
+### Casa desligada que passar a aceitar a VPS
+
+1. Se ela combinar um cabeçalho secreto, ponha em `/etc/betwise-odds.env`, na VPS: `CASA_BINGOCASA_CABECALHO="X-Nome: valor"`. Nunca no repositório. Ele só vai para o endereço da própria casa.
+2. Faça um pedido de teste: `sudo ODDS_CONFERIR=vps node vps/testar-casa.js bingocasa`. Se não aceitar, pare: nada aqui contorna bloqueio ou verificação.
+3. Se aceitar, falta saber o formato dela. Se for um dos quatro, troque `coleta` em `casas.json` e a casa entra no comparador, nas surebets e nos outros mercados. Se for outro, o leitor precisa ser escrito antes.
+
 ## Proteções contra lucro falso
 
 - Só junta jogos com o mesmo horário e times equivalentes. Na dúvida, deixa separado.

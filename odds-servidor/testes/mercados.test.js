@@ -203,3 +203,20 @@ test('amostras: resume os mercados, para na recusa e sem ODDS_CONFERIR não pede
   const j = (await amostrar({ id: 'jogada7', nome: 'Jogada7', coleta: 'matches', base: 'https://b' }, { ler: async u => (/matches\/7/.test(u) ? m : { matches: /soccer/.test(u) ? [m] : [] }), folga: 0 })).join('\n');
   assert.match(j, /\(3 pedidos\)/); assert.match(j, /gols\|jogo\|jogo/);
 });
+
+test('casa desligada: um pedido só, e página de verificação conta como recusa', async () => {
+  const { testar, lerCabecalhos } = require('../vps/testar-casa'); let n = 0, enviado;
+  const com = (status, corpo, h = {}) => testar({ site: 'https://x.example' }, async (u, o) => { n++; enviado = o; return new Response(corpo, { status, headers: h }); }, { 'X-Casa': 'v' });
+  assert.equal((await com(200, '<title>Casa</title>')).ok, true); assert.equal(enviado.headers['X-Casa'], 'v'); assert.equal(enviado.redirect, 'manual');
+  assert.equal((await com(403, '')).ok, false); assert.equal((await com(200, '<title>Just a moment...</title>')).ok, false); assert.equal(n, 3);
+  assert.deepEqual(lerCabecalhos('ODDS_API_TOKEN=abc\nCASA_BINGOCASA_CABECALHO="X-A: b c"\nPORT=1\n'), { CASA_BINGOCASA_CABECALHO: 'X-A: b c' });
+});
+
+test('cabeçalho combinado só vai para o endereço da própria casa', () => {
+  const { cabecalhoPara } = require('../lib/acesso'), casas = [{ id: 'bingocasa', site: 'https://casa.example', base: 'https://api.casa.example' }, { id: 'bota', site: 'https://bota.example' }];
+  const de = (u, valor = 'X-Acesso: segredo 1') => cabecalhoPara(u, { casas, env: { CASA_BINGOCASA_CABECALHO: valor } });
+  assert.deepEqual(de('https://casa.example/jogos'), { 'X-Acesso': 'segredo 1' }); assert.deepEqual(de('https://api.casa.example/x'), { 'X-Acesso': 'segredo 1' });
+  for (const u of ['https://bota.example/', 'http://casa.example/', 'https://casa.example.outro.com/', 'https://outro.com/?u=https://casa.example', 'nada']) assert.equal(de(u), null, u);
+  assert.equal(de('https://casa.example/', 'sem dois pontos'), null); assert.equal(de('https://casa.example/', 'X-A: b\r\nX-B: c'), null);
+  assert.equal(cabecalhoPara('https://casa.example/', { casas, env: {} }), null);
+});
