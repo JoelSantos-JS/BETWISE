@@ -75,6 +75,7 @@ function Perna({ perna, valor, agora }: { perna: PernaSurebet; valor: number | n
         {tempo !== null && (
           <span className={cn("tabular-nums", tempo > VELHA_MS && "font-medium text-aviso")}>lida há {idade(tempo)}</span>
         )}
+        {perna.emPausa && <span className="font-medium text-aviso">casa em pausa</span>}
         {perna.minima != null && perna.minima < perna.odd && (
           <span className="tabular-nums">fecha até {odd(Math.ceil(perna.minima * 100) / 100)}</span>
         )}

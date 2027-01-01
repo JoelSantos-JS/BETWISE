@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { readJSON, writeJSON, ROOT } = require('./util');
 const { buscarCasa } = require('./adaptadores');
-const { unificar } = require('./times');
+const { unificar, comoNaCasa } = require('./times');
 const { soPrincipais } = require('./ligas');
 const { montarSurebets } = require('./odds');
 
@@ -40,25 +40,40 @@ function pausar(antes, recusa, agora) {
 }
 const textoPausa = p => (p.negou ? 'a casa recusou o acesso' : 'a casa pediu para ir mais devagar');
 
-async function buscarTodas(casas, { buscar = buscarCasa, agora = Date.now, antes = VAZIO, limiteMs = LIMITE_CASA_MS } = {}) {
+// O que a casa não mandou agora (está em pausa, recusou no meio, falhou) continua valendo até a odd fazer 6 minutos.
+// A hora da leitura é a original. Jogo que veio na leitura nova nunca usa o guardado, nem se a odd dele fechou;
+// liga lida por inteiro também não, mesmo que tenha vindo vazia.
+function guardados(antes, casa, { eventos, faltou, vistos }, t) {
+  if (!faltou || (faltou !== true && !faltou.length)) return [];
+  const novos = new Set(eventos.map(e => String(e.id))), lotes = faltou === true ? null : new Set(faltou.map(String));
+  return (antes.eventos || []).filter(e => e.casa === casa && e.lido && t - e.lido <= VALIDADE_MS && Date.parse(e.inicio) > t
+    && (!lotes || lotes.has(String(e.lote))) && !novos.has(String(e.id)) && !(vistos && vistos.has(String(e.id)))).map(comoNaCasa);
+}
+
+// pausada: a vigia das Super Odds está em pausa nesta casa. É o mesmo pedido de calma: aqui também se espera.
+async function buscarTodas(casas, { buscar = buscarCasa, agora = Date.now, antes = VAZIO, limiteMs = LIMITE_CASA_MS, pausada = () => 0 } = {}) {
   const pausas = { ...antes.pausas };
   const anterior = Object.fromEntries((antes.relatorio || []).map(r => [r.casa, r]));
   const resultados = await Promise.all(casas.map(async c => {
-    const r = { casa: c.id, nome: c.nome, eventos: [], erro: null, aviso: null, pausaAte: null };
+    const r = { casa: c.id, nome: c.nome, eventos: [], erro: null, aviso: null, pausaAte: null, faltou: null, vistos: null };
     const p = pausas[c.id];
-    if (c.coleta && p && agora() < p.ate) return { ...r, erro: textoPausa(p), pausaAte: p.ate };
+    if (c.coleta && p && agora() < p.ate) return { ...r, erro: textoPausa(p), pausaAte: p.ate, faltou: true };
+    const daVigia = c.coleta ? pausada(c.id) : 0;
+    if (daVigia > agora()) return { ...r, erro: textoPausa({}), pausaAte: daVigia, faltou: true };
     try {
       const b = await buscar(c, c.coleta ? AbortSignal.timeout(limiteMs) : undefined);
-      Object.assign(r, { eventos: b.eventos || [], erro: b.erro || null, aviso: b.aviso || null });
+      Object.assign(r, { eventos: b.eventos || [], erro: b.erro || null, aviso: b.aviso || null, faltou: c.coleta ? b.faltou : null, vistos: b.vistos });
       if (b.recusa) { pausas[c.id] = pausar(p, b.recusa, agora()); Object.assign(r, { erro: textoPausa(pausas[c.id]), pausaAte: pausas[c.id].ate }); }
       else if (c.coleta && !b.erro) delete pausas[c.id];
     } catch (e) {
       r.erro = String(e && e.message ? e.message : e);
+      if (c.coleta) r.faltou = true;
     }
     return r;
   }));
 
-  const todos = soPrincipais(unificar(resultados.flatMap(r => r.eventos)));
+  for (const r of resultados) r.guardados = guardados(antes, r.casa, r, agora());
+  const todos = soPrincipais(unificar(resultados.flatMap(r => [...r.eventos, ...r.guardados])));
   const casasDoJogo = new Map();
   for (const e of todos) casasDoJogo.set(e.chave, (casasDoJogo.get(e.chave) || new Set()).add(e.casa));
   const relatorio = resultados.map(r => {
@@ -70,6 +85,7 @@ async function buscarTodas(casas, { buscar = buscarCasa, agora = Date.now, antes
       eventos: dela.length,                                             // só as ligas do painel
       emComum: dela.filter(e => casasDoJogo.get(e.chave).size > 1).length, // achados também em outra casa
       comPA: dela.filter(e => e.odds['1'].pa || e.odds['2'].pa).length,
+      guardados: r.guardados.length,                                    // da leitura anterior, ainda dentro dos 6 minutos
       obtido: r.eventos.length > 0,
       ultimaBoa: r.eventos.length ? Math.max(...r.eventos.map(e => e.lido || agora())) : (anterior[r.casa] || {}).ultimaBoa || null,
       erro: r.erro,
@@ -83,8 +99,8 @@ async function buscarTodas(casas, { buscar = buscarCasa, agora = Date.now, antes
   return { eventos: todos, relatorio, pausas, desde };
 }
 
-async function atualizarCacheDeOdds() {
-  const r = await buscarTodas(lerConfig().casas, { antes: lerCache() });
+async function atualizarCacheDeOdds(opcoes) {
+  const r = await buscarTodas(lerConfig().casas, { ...opcoes, antes: lerCache() });
   writeJSON(ARQUIVO, { atualizado: new Date().toISOString(), ...r });
   return { quantidade: r.eventos.length, relatorio: r.relatorio };
 }
@@ -102,8 +118,12 @@ function faltaParaBuscar(intervaloMs, agora = Date.now()) {
   return falta > 0 && falta <= intervaloMs ? falta : 0;
 }
 
+// Até quando a casa pediu para esperar (0 = não pediu). As Super Odds dela esperam junto.
+const pausaDaCasa = id => ((lerCache().pausas || {})[id] || {}).ate || 0;
+
 module.exports = {
   VALIDADE_MS,
+  pausaDaCasa,
   eventosValidos,
   buscarTodas,
   faltaParaBuscar,

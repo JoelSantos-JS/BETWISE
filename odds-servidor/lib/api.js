@@ -26,15 +26,20 @@ function responder(rota, q, fonte) {
     const rel = relatorio().filter(r => r.ultimaBoa !== undefined);
     return rel.length > 0 && !rel.some(r => Date.now() - r.ultimaBoa <= VALIDADE_MS);
   };
+  // Casas em pausa agora: a odd delas é a última que mandaram
+  const pausaAte = Object.fromEntries(relatorio().filter(r => r.pausaAte > Date.now()).map(r => [r.casa, r.pausaAte]));
+  const emPausa = id => Boolean(pausaAte[id]);
   const casaPor = Object.fromEntries(fonte.casas().map(c => [c.id, c]));
   const nome = id => (casaPor[id] || {}).nome || id;
   const completar = desde => s => ({
     ...s, desde: desde[s.id] || null,
-    pernas: s.pernas.map(p => ({ ...p, casaNome: nome(p.casa), iguais: p.iguais.map(nome), ...linkDaCasa(casaPor[p.casa], fonte.semJogo ? null : p.eventoId) }))
+    pernas: s.pernas.map(p => ({ ...p, casaNome: nome(p.casa), iguais: p.iguais.map(nome), emPausa: emPausa(p.casa), ...linkDaCasa(casaPor[p.casa], fonte.semJogo ? null : p.eventoId) }))
   });
 
   if (rota === '/api/v1/estado') {
     const rel = Object.fromEntries(relatorio().map(r => [r.casa, r]));
+    const agora = Date.now(), valendo = {}, velhas = {};
+    for (const e of eventos()) { valendo[e.casa] = (valendo[e.casa] || 0) + 1; if (e.lido) velhas[e.casa] = Math.max(velhas[e.casa] || 0, agora - e.lido); }
     const sup = Object.fromEntries((fonte.superodds().casas || []).map(c => [c.id, c]));
     return ok({
       atualizado: atualizado(), coletaParada: parada(),
@@ -42,10 +47,11 @@ function responder(rota, q, fonte) {
         const r = rel[c.id];
         return {
           id: c.id, nome: c.nome, site: c.site, ativa: Boolean(c.coleta), motivo: c.motivo || null,
-          jogos: (r || {}).eventos || 0, erro: c.coleta ? (r || {}).erro || null : null,
+          // Com odds guardadas, conta só as que ainda valem neste momento
+          jogos: r && r.guardados ? valendo[c.id] || 0 : (r || {}).eventos || 0, erro: c.coleta ? (r || {}).erro || null : null,
           leitura: c.coleta && r ? {
             idade: r.ultimaBoa ? Date.now() - r.ultimaBoa : null, lidos: r.lidos ?? null, emComum: r.emComum ?? null, comPA: r.comPA ?? null,
-            aviso: r.aviso || null, pausaAte: r.pausaAte || null
+            aviso: r.aviso || null, pausaAte: r.pausaAte || null, guardados: r.guardados ? valendo[c.id] || 0 : 0, maisVelha: r.guardados ? velhas[c.id] || null : null
           } : null,
           superodds: sup[c.id] ? { idade: sup[c.id].idade, erro: sup[c.id].erro, pronta: sup[c.id].pronta } : null
         };
@@ -99,7 +105,7 @@ function responder(rota, q, fonte) {
     const completa = completar(fonte.relatorio().desde || {});
     const jogo = {
       ...comp, sureBets: comp.sureBets.map(completa), duplos: comp.duplos.map(completa),
-      linhas: comp.linhas.map(l => ({ ...l, ...linkDaCasa(casaPor[l.casa], fonte.semJogo ? null : l.eventoId) }))
+      linhas: comp.linhas.map(l => ({ ...l, emPausa: emPausa(l.casa), ...linkDaCasa(casaPor[l.casa], fonte.semJogo ? null : l.eventoId) }))
     };
     return ok({ atualizado: atualizado(), parada: false, casasNomes: Object.fromEntries(fonte.casas().map(c => [c.id, c.nome])), jogo });
   }

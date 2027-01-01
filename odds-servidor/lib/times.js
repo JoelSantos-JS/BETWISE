@@ -326,6 +326,12 @@ function unificar(eventos) {
   return out;
 }
 
+// Desfaz a junção: devolve o jogo como a casa manda, para juntar de novo com uma leitura nova.
+function comoNaCasa({ chave, ligaId, invertido, ...e }) {
+  if (!invertido) return e;
+  return { ...e, mandante: e.visitante, visitante: e.mandante, nome: `${e.visitante} x ${e.mandante}`, odds: trocar(e.odds || {}) };
+}
+
 // O nome de um jogo pode mudar de uma leitura para a outra: acha de novo pelo horário e pelos times.
 function reencontrar(id, jogos) {
   const m = String(id || '').match(/^(.+?) x (.+) (\d{4}-\d\d-\d\dT[\d:.]+Z)(?: #\d+)?$/);
@@ -335,4 +341,4 @@ function reencontrar(id, jogos) {
   return iguais.length === 1 ? iguais[0] : null;
 }
 
-module.exports = { unificar, reencontrar, mesmoTime, analisar, normalizar };
+module.exports = { comoNaCasa, unificar, reencontrar, mesmoTime, analisar, normalizar };

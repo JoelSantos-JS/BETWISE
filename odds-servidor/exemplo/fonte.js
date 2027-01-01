@@ -48,7 +48,7 @@ function montar(inicio) {
   return { inicio, eventos, casasDoJogo, itens, desde: Object.fromEntries(montarSurebets(eventos).map((s, n) => [s.id, inicio - n * 200e3])) };
 }
 
-const idadeDe = casa => (casa === LENTA ? 270e3 : 50e3 + (casa.charCodeAt(0) % 5) * 9e3);
+const idadeDe = casa => (casa === PAUSADA ? 330e3 : casa === LENTA ? 270e3 : 50e3 + (casa.charCodeAt(0) % 5) * 9e3);
 let atual = null;
 
 function fonteDeExemplo(agora = Date.now()) {
@@ -60,8 +60,8 @@ function fonteDeExemplo(agora = Date.now()) {
   const relatorio = dados.odds.relatorio.map(r => {
     const dela = eventos.filter(e => e.casa === r.casa), caiu = r.casa === PAUSADA;
     return {
-      ...r, lidos: r.eventos ? r.eventos * 3 : 0, eventos: caiu ? 0 : dela.length, emComum: dela.filter(e => casasDoJogo.get(e.chave).size > 1).length, comPA: dela.filter(e => e.odds['1'].pa).length,
-      ultimaBoa: r.eventos ? agora - (caiu ? 25 * 60e3 : idadeDe(r.casa)) : null, erro: caiu ? 'a casa pediu para ir mais devagar' : r.erro,
+      ...r, lidos: r.eventos ? r.eventos * 3 : 0, eventos: dela.length, emComum: dela.filter(e => casasDoJogo.get(e.chave).size > 1).length, comPA: dela.filter(e => e.odds['1'].pa).length,
+      ultimaBoa: r.eventos ? agora - idadeDe(r.casa) : null, guardados: caiu ? dela.length : 0, erro: caiu ? 'a casa pediu para ir mais devagar' : r.erro,
       aviso: r.casa === LENTA ? 'leitura incompleta (demorou mais de 15 s)' : null, pausaAte: caiu ? inicio + VOLTA_MS : null
     };
   });
@@ -74,7 +74,7 @@ function fonteDeExemplo(agora = Date.now()) {
   return {
     semJogo: true, // os endereços dos jogos salvos já venceram: o link abre a página da casa
     casas: () => casas,
-    eventos: () => eventos.filter(e => e.casa !== PAUSADA).map(e => ({ ...e, lido: agora - idadeDe(e.casa) })),
+    eventos: () => eventos.map(e => ({ ...e, lido: agora - idadeDe(e.casa) })),
     relatorio: () => ({ atualizado: new Date(agora - 45e3).toISOString(), relatorio, desde }),
     superodds: () => ({
       agora, recusas: [], itens: itens.map(i => ({ ...i, visto: agora, novaEm: lancadas.get(i) || null })),

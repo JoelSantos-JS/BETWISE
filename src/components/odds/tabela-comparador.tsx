@@ -107,6 +107,7 @@ export function TabelaComparador({ dados }: { dados: RespostaJogo }) {
                               {linha?.lido && dados.agora && (
                                 <span className="block text-xs leading-4 tabular-nums text-muted-foreground">há {idade(dados.agora - linha.lido)}</span>
                               )}
+                              {linha?.emPausa && <span className="block text-xs leading-4 text-aviso">em pausa</span>}
                               {linha?.invertido && <span className="block text-xs leading-4 text-aviso">times trocados lá</span>}
                             </div>
                           </div>

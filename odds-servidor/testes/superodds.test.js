@@ -42,7 +42,7 @@ test('1X2 cobre os outros dois e as partes somam 100%', () => {
 function montar(vitrine) {
   let agora = t0; const pedidos = [];
   const mundo = { vitrine, porJogo: { 1: vitrine }, contagem: { 1: 1 } };
-  const v = criarVigia({ casas: TODAS, gravar: false, agora: () => agora, buscar: async u => {
+  const v = criarVigia({ casas: TODAS, avisar: false, agora: () => agora, buscar: async u => {
     pedidos.push(u); if (mundo.falha && mundo.falha(u)) throw new Error(mundo.erro || 'HTTP 500');
     if (u.includes('/promotions/boosts')) return { data: { ...mundo.contagem } };
     const e = u.match(/eventId=(\d+)/); if (e) return { data: mundo.porJogo[e[1]] || [] };
@@ -129,7 +129,7 @@ test('429 faz a casa esperar', async () => {
 });
 test('Golden retirada, com outro preço ou esgotada não vira surebet; confirmada vira', async () => {
   const roda = async sup => {
-    const v = criarVigia({ casas: TODAS, gravar: false, agora: () => t0, buscar: async u => u.includes('/events/')
+    const v = criarVigia({ casas: TODAS, avisar: false, agora: () => t0, buscar: async u => u.includes('/events/')
       ? { data: { event: { markets: [{ typeId: 18, name: 'Total de gols', odds: [o(11, 'Mais de 1,5', 12, 1.27), o(12, 'Menos de 1,5', 13, 3.4)] }] }, superOdds: sup } } : { data: [promo(1)] } });
     await v.lerVitrine(br); await v.atualizarDetalhes(); return v.listar()[0].surebet;
   };
@@ -148,7 +148,7 @@ test('recusa no pedido pesado não para a vitrine', async () => {
 test('jogo inteiro: relê em 2 min se dá surebet, em 5 min se não dá', async () => {
   const conta = async contra => {
     let agora = t0, n = 0;
-    const v = criarVigia({ casas: TODAS, gravar: false, agora: () => agora, buscar: async u => { if (!u.includes('/events/')) return { data: [promo(1)] }; n++; return { data: { event: { markets: [{ typeId: 18, name: 'Total de gols', odds: [o(11, 'Mais de 1,5', 12, 1.27), o(12, 'Menos de 1,5', 13, contra)] }] }, superOdds: [{ id: 1, price: 1.5, count: 5, exhausted: false }] } }; } });
+    const v = criarVigia({ casas: TODAS, avisar: false, agora: () => agora, buscar: async u => { if (!u.includes('/events/')) return { data: [promo(1)] }; n++; return { data: { event: { markets: [{ typeId: 18, name: 'Total de gols', odds: [o(11, 'Mais de 1,5', 12, 1.27), o(12, 'Menos de 1,5', 13, contra)] }] }, superOdds: [{ id: 1, price: 1.5, count: 5, exhausted: false }] } }; } });
     await v.lerVitrine(br);
     for (let i = 0; i < 40; i++) { await v.atualizarDetalhes(); agora += 15e3; }
     return n / 2; // casa da superodd + casa do lado contrário
@@ -158,7 +158,7 @@ test('jogo inteiro: relê em 2 min se dá surebet, em 5 min se não dá', async 
 
 test('novos jogadores: o que já estava não avisa, o próximo avisa, e a leitura do jogo não apaga', async () => {
   const bt = TODAS.find(c => c.id === 'bettou'); let lista = [promo(50, { badge: 'Novos jogadores', price: 10 })];
-  const v = criarVigia({ casas: TODAS, gravar: false, agora: () => t0, buscar: async u => (u.includes('variant=welcome') ? { data: lista } : { data: [] }) });
+  const v = criarVigia({ casas: TODAS, avisar: false, agora: () => t0, buscar: async u => (u.includes('variant=welcome') ? { data: lista } : { data: [] }) });
   await v.lerNovosJogadores(bt); assert.equal(v.listar()[0].novaEm, null);
   await v.lerEvento(bt, 1); assert.equal(v.listar().length, 1);
   lista = [promo(51, { badge: 'Novos jogadores', price: 8 })]; await v.lerNovosJogadores(bt);
@@ -176,7 +176,7 @@ test('desligar qualquer casa no casas.json não quebra as Super Odds', async () 
   for (const fora of [...TODAS.map(c => [c.id]), ['99play', 'br365'], ['99play', 'br365', 'bettou', 'velvet']]) {
     const casas = casasLigadas(config.map(c => (fora.includes(c.id) ? { ...c, coleta: null } : c)));
     assert.equal(casas.length, TODAS.length - fora.length);
-    const v = criarVigia({ casas, gravar: false, agora: () => t0, buscar: async u => (u.includes('/events/') ? { data: {} } : u.includes('/boosts') ? { data: { 1: 1 } } : { data: [promo(1)] }) });
+    const v = criarVigia({ casas, avisar: false, agora: () => t0, buscar: async u => (u.includes('/events/') ? { data: {} } : u.includes('/boosts') ? { data: { 1: 1 } } : { data: [promo(1)] }) });
     for (const c of casas) { await v.lerVitrine(c); if (!c.soVitrine) await v.lerContagem(c); }
     await v.atualizarDetalhes(); assert.equal(v.listar().length, casas.length);
     for (const c of casas) assert.equal(typeof v.estado[c.id].pronta, 'boolean');

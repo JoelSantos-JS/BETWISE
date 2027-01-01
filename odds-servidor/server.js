@@ -6,7 +6,7 @@ const path = require('node:path');
 const { URL } = require('node:url');
 
 const { ROOT } = require('./lib/util');
-const { eventosValidos, lerConfig, atualizarCacheDeOdds, lerRelatorio, faltaParaBuscar } = require('./lib/datasource');
+const { eventosValidos, lerConfig, atualizarCacheDeOdds, lerRelatorio, faltaParaBuscar, pausaDaCasa } = require('./lib/datasource');
 const render = require('./lib/render');
 const { chaveEvento } = require('./lib/util');
 
@@ -14,6 +14,7 @@ const { criarVigia } = require('./lib/superodds');
 const { responder, autorizado } = require('./lib/api');
 
 const vigia = criarVigia({
+  pausaDaCasa,
   oddsDasOutras: () => {
     const casas = Object.fromEntries(lerConfig().casas.map(c => [c.id, c]));
     return eventosValidos().map(e => ({ ...e, casaNome: (casas[e.casa] || {}).nome, casaSite: (casas[e.casa] || {}).site }));
@@ -221,7 +222,7 @@ async function buscarAgora(motivo) {
   if (buscando) return;
   buscando = true;
   try {
-    const r = await atualizarCacheDeOdds();
+    const r = await atualizarCacheDeOdds({ pausada: vigia.pausaAte });
     console.log(`[${new Date().toISOString()}] Busca (${motivo}): ${r.quantidade} eventos.`);
     for (const rel of r.relatorio) {
       if (rel.erro || rel.aviso) console.log(`  - ${rel.nome} (${rel.casa}): [${rel.erro || rel.aviso}]`);

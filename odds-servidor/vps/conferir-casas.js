@@ -15,7 +15,7 @@ const casas = require('../casas.json').casas.filter(c => c.coleta);
   }
   const lista = pedido[0] === 'todas' ? casas : casas.filter(c => pedido.includes(c.id));
   if (!lista.length) { console.log('Nenhuma casa ativa com esse nome.'); process.exitCode = 2; return; }
-  const vigia = criarVigia({ gravar: false });
+  const vigia = criarVigia({ avisar: false });
   let falhas = 0;
   for (const [n, c] of lista.entries()) {
     if (n) await new Promise(r => setTimeout(r, 5000));

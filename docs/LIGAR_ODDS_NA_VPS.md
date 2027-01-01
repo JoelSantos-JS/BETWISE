@@ -83,6 +83,11 @@ curl -s -H "Authorization: Bearer $ODDS_API_TOKEN" https://SEU-DOMINIO/api/v1/es
 unset ODDS_API_TOKEN
 ```
 
+### Pasta `data`
+
+Guarda só `odds.json`: a última leitura e as pausas das casas. Não há histórico. Ela pode ficar na memória, desde que sobreviva a um `systemctl restart`: sem ela, o servidor esquece a pausa e lê as casas de novo na hora.
+O `instalar.sh` troca o arquivo do serviço. Ajustes seus vão num complemento (`sudo systemctl edit betwise-odds`), que ele não apaga.
+
 ## 3. Vercel
 
 Em Settings > Environment Variables, para Production e Preview:
@@ -100,7 +105,7 @@ O deploy de Preview da branch usa o **Firebase real** do Joel. Para olhar, tudo 
 
 - [ ] Situação das casas: leitura recente, e nenhum aviso "Dados de exemplo".
 - [ ] Super Odds: compare três odds com o site da própria casa.
-- [ ] Situação das casas: "Incompleta", "Sem jogos" ou "Em pausa" dizem o que faltou em cada uma.
+- [ ] Situação das casas: "Incompleta", "Sem jogos" ou "Em pausa" dizem o que faltou em cada uma. Casa em pausa mantém as últimas odds por até 6 minutos; depois elas somem.
 - [ ] Surebets e duplo green: confira cada perna na casa. Lucro acima de 5% costuma ser erro de junção de jogos.
 - [ ] Comparador: abra uma liga e um jogo.
 - [ ] Deslogado, `/api/odds/estado` responde 401.

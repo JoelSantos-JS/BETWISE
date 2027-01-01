@@ -2,13 +2,15 @@
 export type CasaEstado = {
   id: string; nome: string; site: string; ativa: boolean; motivo: string | null; jogos: number; erro: string | null;
   /** Leitura das odds normais. Tempo em ms desde a última resposta boa; pausaAte = a casa recusou e o servidor espera até lá. */
-  leitura?: { idade: number | null; lidos: number | null; emComum: number | null; comPA: number | null; aviso: string | null; pausaAte: number | null } | null;
+  leitura?: { idade: number | null; lidos: number | null; emComum: number | null; comPA: number | null; aviso: string | null; pausaAte: number | null;
+    /** Jogos da leitura anterior que ainda valem (menos de 6 min), porque a casa não mandou agora; maisVelha = idade da odd mais antiga. */
+    guardados?: number; maisVelha?: number | null } | null;
   superodds: { idade: number | null; erro: string | null; pronta: boolean } | null;
 };
 export type Estado = { agora: number; atualizado: string | null; coletaParada?: boolean; casas: CasaEstado[]; exemplo?: boolean };
 
 export type Perna = { escolha: string; mercado: string };
-export type LadoContrario = { escolha: string; odd: number; casa: string; casaNome: string; parte: number; link?: string | null };
+export type LadoContrario = { escolha: string; odd: number; casa: string; casaNome: string; parte: number; link?: string | null; lido?: number | null; emPausa?: boolean };
 export type SuperOdd = {
   id: string; chave: string; ids: string[]; casa?: string; casas: string[]; casaNome: string; jogo: string; liga: string; esporteId: number;
   inicio: number; selo: string; golden: boolean; novosJogadores: boolean; limite: number | null; pernas: Perna[];
@@ -26,7 +28,7 @@ export type MelhorOdd = { odd: number; casa: string; casaNome: string } | null;
 export type JogoResumo = { id: string; nome: string; ligaId: string; liga: string; inicio: string; casas: number; melhores: Record<Resultado, MelhorOdd>; sure: number | null };
 export type RespostaJogos = { atualizado: string | null; parada?: boolean; ligas: { id: string; nome: string; total: number }[]; jogos: JogoResumo[]; exemplo?: boolean };
 
-export type LinhaComparador = { casa: string; tipo: 'pa' | 'sem_pa' | 'pp'; tag: string; odds: Record<Resultado, number | null>; sure: number | null; lido?: number | null; link?: string | null; noJogo?: boolean; invertido?: boolean };
+export type LinhaComparador = { casa: string; tipo: 'pa' | 'sem_pa' | 'pp'; tag: string; odds: Record<Resultado, number | null>; sure: number | null; lido?: number | null; link?: string | null; noJogo?: boolean; invertido?: boolean; emPausa?: boolean };
 export type PernaSurebet = {
   resultado: Resultado; casa: string; casaNome?: string; odd: number; tipo: string; fracao: number; valor: number;
   /** Hora (ms) em que a casa mandou esta odd. */
@@ -36,6 +38,8 @@ export type PernaSurebet = {
   iguais?: string[]; acima?: number | null; link?: string | null; noJogo?: boolean;
   /** Na casa, os times aparecem na ordem contrária. */
   invertido?: boolean;
+  /** A casa pediu calma: esta é a última odd que ela mandou, e some com 6 minutos. */
+  emPausa?: boolean;
 };
 export type Surebet = {
   id?: string; jogo: string; liga: string; inicio: string; casas: number; roi: number; suspeita?: boolean; desde?: number | null; pernas: PernaSurebet[];

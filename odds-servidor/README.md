@@ -53,12 +53,20 @@ O painel não sabe a regra da P.A. de cada casa: confira a vantagem exigida e se
 
 O servidor para na hora e deixa a casa em pausa: 30 min a 6 h se negou o acesso, 10 min a 1 h se pediu calma, ou o tempo que ela mandar.
 Reiniciar não apaga a pausa nem antecipa a próxima leitura. A tela Situação das casas mostra a pausa e a nova tentativa.
+As últimas odds dela continuam valendo até fazerem 6 minutos, contados da hora em que ela mandou, e as telas avisam que a casa está em pausa. Depois somem.
+Se a recusa vier no meio da leitura, só as ligas (ou os dias) que faltaram usam as odds anteriores, com o mesmo prazo. Liga lida por inteiro nunca usa odd antiga.
+A pausa vale para as odds normais e para as Super Odds da casa. Se ela continuar recusando, desligue em `casas.json`.
 Leitura que veio pela metade aparece como "Incompleta".
+
+## Quantos pedidos cada casa recebe
+
+Nas casas do formato `v2`, um pedido por vez, com 0,4 s entre eles. A lista de campeonatos vale por 10 minutos.
+Se a casa manda `ETag`, a leitura seguinte usa `If-None-Match`: sem mudança, ela responde 304 e a odd conta como lida agora.
 
 ## Super Odds
 
 A vitrine de cada casa é lida a cada 10 s e a contagem por jogo a cada 20 s. Deixe a aba aberta e clique em `Ligar aviso com som`.
-O que já estava no ar ao ligar não conta como lançamento. Os lançamentos ficam em `data/superodds-novas.jsonl`.
+O que já estava no ar ao ligar não conta como lançamento. O servidor não grava histórico: em `data/` fica só a última leitura das odds, com as pausas.
 A surebet só aparece se a Golden Boost estiver confirmada no jogo e o lado contrário cobrir todos os resultados.
 
 ## Ícones

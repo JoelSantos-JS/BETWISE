@@ -20,13 +20,21 @@ import type { CasaEstado, Estado } from "@/lib/odds/tipos";
 import { useOdds } from "@/lib/odds/usar-odds";
 import { cn } from "@/lib/utils";
 
+/** A casa não mandou agora, mas o que ela mandou antes ainda vale por alguns minutos. */
+function aindaValem(casa: CasaEstado) {
+  const { guardados, maisVelha } = casa.leitura ?? {};
+  if (!guardados) return "";
+  const jogos = guardados === 1 ? "1 jogo continua" : `${guardados} jogos continuam`;
+  return ` ${jogos} na tela${maisVelha != null ? `, com odds de até ${idade(maisVelha)} atrás` : ""}. Somem com 6 min.`;
+}
+
 /** O que está acontecendo com as odds normais da casa, em uma frase. */
 function situacao(casa: CasaEstado): { tom: "ok" | "aviso" | "erro" | "desligada"; nome: string; detalhe: string | null } {
   const { leitura } = casa;
 
   if (!casa.ativa) return { tom: "desligada", nome: "Desligada", detalhe: maiuscula(casa.motivo || "motivo não informado") };
   if (leitura?.pausaAte) {
-    return { tom: "erro", nome: "Em pausa", detalhe: `${maiuscula(casa.erro ?? "a casa recusou")}. Nova tentativa: ${horario(leitura.pausaAte)}.` };
+    return { tom: "erro", nome: "Em pausa", detalhe: `${maiuscula(casa.erro ?? "a casa recusou")}. Nova tentativa: ${horario(leitura.pausaAte)}.${aindaValem(casa)}` };
   }
   if (casa.erro) return { tom: "erro", nome: "Falhou", detalhe: maiuscula(casa.erro) };
   // Servidor antigo não manda a leitura: fica só o que ele diz

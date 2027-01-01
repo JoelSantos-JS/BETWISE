@@ -37,7 +37,8 @@ function baseLimpa(base) {
 const RECUSA = [401, 403, 429, 503];
 
 // sinal: o limite de tempo da casa inteira. Devolve quando leu, e se a casa recusou.
-async function fetchTexto(url, sinal) {
+// etag: a marca da última resposta. Se nada mudou, a casa responde 304, sem mandar tudo de novo.
+async function fetchTexto(url, sinal, etag) {
   if (sinal && sinal.aborted) return { texto: '', erro: 'demorou demais', recusa: null, lido: Date.now() };
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
@@ -45,18 +46,19 @@ async function fetchTexto(url, sinal) {
   if (sinal) sinal.addEventListener('abort', parar, { once: true });
   try {
     const r = await fetch(url, {
-      headers: { 'User-Agent': UA, Accept: 'application/json,text/html,*/*;q=0.8', 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8' },
+      headers: { 'User-Agent': UA, Accept: 'application/json,text/html,*/*;q=0.8', 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8', ...(etag && { 'If-None-Match': etag }) },
       signal: ctrl.signal,
       redirect: 'follow'
     });
-    const texto = await r.text();
+    const texto = r.status === 304 ? '' : await r.text();
     const lido = Date.now();
+    if (r.status === 304 && etag) return { texto, erro: null, recusa: null, lido, igual: true };
     if (!r.ok) {
       const espera = r.headers && r.headers.get('retry-after');
       const segundos = espera ? (/^\d+$/.test(espera.trim()) ? Number(espera) : (Date.parse(espera) - lido) / 1000) : 0;
       return { texto, erro: `HTTP ${r.status}`, recusa: RECUSA.includes(r.status) ? { status: r.status, esperar: Math.max(0, segundos || 0) * 1000 } : null, lido };
     }
-    return { texto, erro: null, recusa: null, lido };
+    return { texto, erro: null, recusa: null, lido, etag: (r.headers && r.headers.get('etag')) || null };
   } catch (err) {
     return { texto: '', erro: err && err.name === 'AbortError' ? (sinal && sinal.aborted ? 'demorou demais' : 'demorou mais de 15 s') : String(err.message || err), recusa: null, lido: Date.now() };
   } finally {
@@ -362,48 +364,75 @@ function extrairV2(json, casaId, agora = new Date()) {
   return indexarPorId(eventos);
 }
 
-async function buscarV2(casa, sinal) {
+const ESPERA_MS = 400;                 // entre um pedido e outro à mesma casa
+const LIGAS_VALEM_MS = 10 * 60e3;      // a lista de campeonatos quase não muda
+const LEMBRAR_MS = 30 * 60e3;          // resposta com ETag que ninguém usou há mais que isto sai da memória
+
+function esperar(ms, sinal) {
+  return new Promise(ok => {
+    const t = setTimeout(fim, ms);
+    function fim() { clearTimeout(t); if (sinal) sinal.removeEventListener('abort', fim); ok(); }
+    if (sinal) { if (sinal.aborted) fim(); else sinal.addEventListener('abort', fim, { once: true }); }
+  });
+}
+
+// O que cada casa já respondeu: só o resultado pronto, nunca a resposta inteira.
+function criarMemoria() { return { ligas: new Map(), respostas: new Map() }; }
+const memoriaPadrao = criarMemoria();
+
+// Lê e interpreta; se a casa disser que nada mudou, usa o que já foi interpretado. 304 conta como leitura de agora.
+async function lerComEtag(url, sinal, memoria, interpretar) {
+  const antes = memoria.respostas.get(url);
+  const r = await fetchTexto(url, sinal, antes && antes.etag);
+  if (r.erro) return r;
+  let valor;
+  if (r.igual) valor = antes.valor;
+  else try { valor = interpretar(JSON.parse(r.texto)); } catch { return { erro: 'JSON inválido', recusa: null }; }
+  const etag = r.igual ? antes.etag : r.etag;
+  if (etag) memoria.respostas.set(url, { etag, valor, usado: r.lido }); else memoria.respostas.delete(url);
+  return { erro: null, recusa: null, lido: r.lido, valor };
+}
+
+// Uma leitura por vez, com uma folga entre elas: quatro de uma vez faziam a casa pedir calma.
+async function buscarV2(casa, sinal, { memoria = memoriaPadrao, esperaMs = ESPERA_MS } = {}) {
   const base = baseLimpa(casa.base || casa.site);
-  const rMenu = await fetchTexto(`${base}/menu/championships?sportId=66`, sinal);
-  if (rMenu.erro) return { eventos: [], erro: `campeonatos: ${rMenu.erro}`, recusa: rMenu.recusa };
-  let menu;
-  try { menu = JSON.parse(rMenu.texto); } catch (e) { return { eventos: [], erro: 'campeonatos: JSON inválido' }; }
-  const camps = (menu && Array.isArray(menu.data)) ? menu.data : [];
-  const alvos = camps
-    .filter(c => c && c.id !== undefined && Number(c.count) > 0 && classificar(`${c.category || ''} ${c.name || ''}`))
-    .sort((a, b) => Number(b.count) - Number(a.count));
+  for (const [k, v] of memoria.respostas) if (Date.now() - v.usado > LEMBRAR_MS) memoria.respostas.delete(k);
 
-  if (!alvos.length) return { eventos: [], erro: null };
-
-  const todos = [];
-  let ultimoErro = null;
-  let recusa = null;
-  let indice = 0;
-  const falharam = new Set();
-
-  async function worker() {
-    // Se a casa recusar, para na hora: insistir liga por liga só piora
-    while (indice < alvos.length && !recusa && !(sinal && sinal.aborted)) {
-      const c = alvos[indice++];
-      for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
-        const r = await fetchTexto(`${base}/events?championshipId=${encodeURIComponent(c.id)}&pageSize=40&page=${pagina}`, sinal);
-        if (r.erro) { ultimoErro = ultimoErro || `eventos: ${r.erro}`; recusa = recusa || r.recusa; falharam.add(c.id); break; }
-        let json;
-        try { json = JSON.parse(r.texto); } catch (e) { ultimoErro = ultimoErro || 'eventos: JSON inválido'; falharam.add(c.id); break; }
-        todos.push(...comHora(extrairV2(json, casa.id), r.lido));
-        if (!(json && json.data && json.data.hasMore)) break;
-      }
-      if (todos.length >= MAX_POR_CASA) return;
-    }
+  let guardada = memoria.ligas.get(casa.id), pediu = false;
+  if (!guardada || Date.now() - guardada.em > LIGAS_VALEM_MS) {
+    const r = await lerComEtag(`${base}/menu/championships?sportId=66`, sinal, memoria, menu =>
+      (menu && Array.isArray(menu.data) ? menu.data : [])
+        .filter(c => c && c.id !== undefined && Number(c.count) > 0 && classificar(`${c.category || ''} ${c.name || ''}`))
+        .sort((a, b) => Number(b.count) - Number(a.count)).map(c => c.id));
+    if (r.erro) return { eventos: [], erro: `campeonatos: ${r.erro}`, recusa: r.recusa, faltou: true };
+    guardada = { em: Date.now(), ids: r.valor }; pediu = true;
+    if (r.valor.length) memoria.ligas.set(casa.id, guardada); else memoria.ligas.delete(casa.id);
   }
 
-  await Promise.all([worker(), worker(), worker(), worker()]);
+  const todos = [], vistos = new Set(), faltou = [];
+  let ultimoErro = null, recusa = null;
+  for (const id of guardada.ids) {
+    // Se a casa recusar, para na hora: insistir liga por liga só piora
+    if (recusa || (sinal && sinal.aborted)) { faltou.push(id); continue; }
+    for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
+      if (pediu) await esperar(esperaMs, sinal);
+      pediu = true;
+      const r = await lerComEtag(`${base}/events?championshipId=${encodeURIComponent(id)}&pageSize=40&page=${pagina}`, sinal, memoria, json => {
+        const brutos = []; acharObjetosEvento(json, brutos);
+        return { eventos: extrairV2(json, casa.id), vistos: brutos.map(e => `${casa.id}:${e.id}`), temMais: Boolean(json && json.data && json.data.hasMore) };
+      });
+      if (r.erro) { ultimoErro = ultimoErro || `eventos: ${r.erro}`; recusa = r.recusa; faltou.push(id); break; }
+      for (const v of r.valor.vistos) vistos.add(v);
+      todos.push(...comHora(r.valor.eventos, r.lido).map(e => ({ ...e, lote: id })));
+      if (!r.valor.temMais) break;
+    }
+    if (todos.length >= MAX_POR_CASA) break;
+  }
 
   if (sinal && sinal.aborted) ultimoErro = ultimoErro || 'demorou demais';
-  const faltaram = falharam.size + Math.max(0, alvos.length - indice);
   return {
-    eventos: indexarPorId(todos), erro: todos.length ? null : ultimoErro, recusa,
-    aviso: todos.length && ultimoErro ? `faltaram ${faltaram} de ${alvos.length} ligas (${ultimoErro})` : null
+    eventos: indexarPorId(todos), erro: todos.length ? null : ultimoErro, recusa, faltou, vistos,
+    aviso: todos.length && ultimoErro ? `faltaram ${faltou.length} de ${guardada.ids.length} ligas (${ultimoErro})` : null
   };
 }
 
@@ -557,6 +586,7 @@ async function buscarMatches(casa, sinal) {
   let ultimoErro = null;
   let recusa = null;
   let cortado = false;
+  const faltou = [...dias];
   const dm = dia => dia.slice(5).split('-').reverse().join('/');
 
   for (const dia of dias) {
@@ -566,12 +596,13 @@ async function buscarMatches(casa, sinal) {
     try { json = JSON.parse(r.texto); } catch (e) { ultimoErro = ultimoErro || `dia ${dm(dia)}: JSON inválido`; continue; }
     const brutos = Array.isArray(json) ? json : (json && Array.isArray(json.matches) ? json.matches : []);
     if (brutos.length >= LIMITE_MATCHES) cortado = true;
-    todos.push(...comHora(extrairMatches(json, casa.id), r.lido));
+    faltou.splice(faltou.indexOf(dia), 1);
+    todos.push(...comHora(extrairMatches(json, casa.id), r.lido).map(e => ({ ...e, lote: dia })));
     if (todos.length >= MAX_POR_CASA) break;
   }
 
   return {
-    eventos: todos.slice(0, MAX_POR_CASA), erro: todos.length ? null : ultimoErro, recusa,
+    eventos: todos.slice(0, MAX_POR_CASA), erro: todos.length ? null : ultimoErro, recusa, faltou: ultimoErro ? faltou : [],
     aviso: !todos.length ? null : ultimoErro ? `leitura incompleta (${ultimoErro})` : cortado ? `a casa manda no máximo ${LIMITE_MATCHES} jogos por dia: pode faltar jogo` : null
   };
 }
@@ -579,21 +610,22 @@ async function buscarMatches(casa, sinal) {
 async function buscarRecsports(casa, sinal) {
   const site = baseLimpa(casa.base || casa.site);
   const r = await fetchTexto(`${site}/api/esportes?sport_id=all&date=all&limit=1000`, sinal);
-  if (r.erro) return { eventos: [], erro: r.erro, recusa: r.recusa };
+  if (r.erro) return { eventos: [], erro: r.erro, recusa: r.recusa, faltou: true };
   let json;
-  try { json = JSON.parse(r.texto); } catch (e) { return { eventos: [], erro: 'JSON inválido' }; }
+  try { json = JSON.parse(r.texto); } catch (e) { return { eventos: [], erro: 'JSON inválido', faltou: true }; }
   return { eventos: comHora(extrairRecsports(json, casa.id), r.lido), erro: null };
 }
 
 async function buscarBota(casa, sinal) {
   const site = baseLimpa(casa.base || casa.site);
   const r = await fetchTexto(`${site}/esportes/odds?esporte=futebol`, sinal);
-  if (r.erro) return { eventos: [], erro: r.erro, recusa: r.recusa };
+  if (r.erro) return { eventos: [], erro: r.erro, recusa: r.recusa, faltou: true };
   return { eventos: comHora(extrairBota(r.texto, casa.id), r.lido), erro: null };
 }
 
 // recusa: a casa negou o acesso ou pediu calma. aviso: leu, mas faltou parte.
-async function buscarCasa(casa, sinal) {
+// faltou: o que não foi lido, true (tudo) ou a lista de lotes (liga ou dia). vistos: jogos que vieram, mesmo sem odd aberta.
+async function buscarCasa(casa, sinal, opcoes) {
   if (!casa) return { eventos: [], erro: 'casa ausente' };
   const coleta = casa.coleta || null;
   if (coleta === null || coleta === '') {
@@ -605,18 +637,19 @@ async function buscarCasa(casa, sinal) {
   try {
     if (coleta === 'matches') resultado = await buscarMatches(casa, sinal);
     else if (coleta === 'recsports') resultado = await buscarRecsports(casa, sinal);
-    else if (coleta === 'v2') resultado = await buscarV2(casa, sinal);
+    else if (coleta === 'v2') resultado = await buscarV2(casa, sinal, opcoes);
     else if (coleta === 'bota') resultado = await buscarBota(casa, sinal);
     else return { eventos: [], erro: `coleta desconhecida: ${coleta}` };
   } catch (err) {
-    return { eventos: [], erro: String(err && err.message ? err.message : err) };
+    return { eventos: [], erro: String(err && err.message ? err.message : err), faltou: true };
   }
 
-  return { eventos: indexarPorId(resultado.eventos || []), erro: resultado.erro || null, aviso: resultado.aviso || null, recusa: resultado.recusa || null };
+  return { eventos: indexarPorId(resultado.eventos || []), erro: resultado.erro || null, aviso: resultado.aviso || null, recusa: resultado.recusa || null, faltou: resultado.faltou || [], vistos: resultado.vistos || new Set() };
 }
 
 module.exports = {
   buscarCasa,
+  criarMemoria,
   extrairMatches,
   extrairRecsports,
   extrairV2,

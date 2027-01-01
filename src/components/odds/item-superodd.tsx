@@ -14,13 +14,13 @@ interface ItemProps {
 }
 
 /** Uma linha por casa: onde marcar, a odd e quanto colocar. */
-function Distribuicao({ item, valor }: { item: SuperOdd; valor: number | null }) {
+function Distribuicao({ item, valor, agora }: { item: SuperOdd; valor: number | null; agora: number }) {
   const surebet = item.surebet;
 
   if (!surebet || !temSurebet(item)) return null;
 
   const linhas = [
-    { casa: item.casa ?? item.ids[0], casaNome: item.casaNome, escolha: "Super Odd", odd: item.odd, parte: surebet.parte, link: item.link },
+    { casa: item.casa ?? item.ids[0], casaNome: item.casaNome, escolha: "Super Odd", odd: item.odd, parte: surebet.parte, link: item.link, lido: null, emPausa: false },
     ...surebet.lados,
   ];
   const valores = valor === null ? null : linhas.map((linha, i) => (i ? Math.round((valor * linha.parte * 100) / surebet.parte) / 100 : valor));
@@ -41,6 +41,8 @@ function Distribuicao({ item, valor }: { item: SuperOdd; valor: number | null })
             <IconeCasa id={linha.casa} nome={linha.casaNome} tamanho="p" />
             <span className="min-w-0 [overflow-wrap:anywhere]">
               {linha.escolha} <span className="text-muted-foreground">· {linha.casaNome}</span>
+              {linha.lido != null && <span className="block text-xs leading-4 tabular-nums text-muted-foreground">lida há {idade(agora - linha.lido)}</span>}
+              {linha.emPausa && <span className="block text-xs leading-4 text-aviso">casa em pausa</span>}
             </span>
             <span className="numero text-right">
               <span className="font-semibold text-odds">{odd(linha.odd)}</span>
@@ -238,7 +240,7 @@ export function ItemSuperOdd({ item, agora, valor }: ItemProps) {
           )}
         </div>
 
-        <Distribuicao item={item} valor={valor} />
+        <Distribuicao item={item} valor={valor} agora={agora} />
       </div>
     </article>
   );

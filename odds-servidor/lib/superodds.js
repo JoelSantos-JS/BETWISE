@@ -4,12 +4,10 @@
 //  - contagem: /promotions/boosts          a cada 20 s; se mudou num jogo, lê aquele jogo na hora
 //  - varredura:/promotions?eventId=        todos os jogos a cada 10 min (reserva; a contagem já aponta o jogo que mudou) (a vitrine corta a lista)
 //  - detalhe:  /events/ID                  a cada 2 min se está perto de dar surebet, senão a cada 5: apostas já feitas, esgotada e lado contrário
-const fs = require('node:fs');
 const path = require('node:path');
 const { ROOT, readJSON } = require('./util');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
-const HISTORICO = path.join(ROOT, 'data', 'superodds-novas.jsonl');
 
 const TODAS = [
   { id: 'betaro', nome: 'Betaro', base: 'https://sports.partnerzz.app/betaro', integracao: 'apuesterapido4', site: 'https://betarobet.com/sports' },
@@ -125,7 +123,7 @@ function calcularSurebet(oddTurbinada, lados) {
 
 // ---------- vigia ----------
 const casasPadrao = CASAS;
-function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date.now, oddsDasOutras = () => [], gravar = true } = {}) {
+function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date.now, oddsDasOutras = () => [], pausaDaCasa = () => 0, avisar = true } = {}) {
   const itens = new Map();      // casa|id -> item
   const detalhes = new Map();   // casa|evento -> { em, mercados, super }
   const contagens = new Map();  // casa -> { evento: quantidade }
@@ -154,7 +152,8 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
   async function pedir(c, endereco, tipo) {
     const u = uso[c.id], p = u.pausas[tipo] = u.pausas[tipo] || { ate: 0, dura: 0 };
     const urgente = tipo === 'vitrine' || tipo === 'contagem';
-    const parada = () => agora() < p.ate || agora() < ((u.pausas.vitrine || {}).ate || 0);
+    // Se a casa pediu calma na leitura das odds normais, aqui também se espera
+    const parada = () => agora() < p.ate || agora() < ((u.pausas.vitrine || {}).ate || 0) || agora() < pausaDaCasa(c.id);
     const aviso = () => new Error(p.negado || (u.pausas.vitrine || {}).negado ? 'a casa recusou o acesso' : 'a casa pediu para ir mais devagar');
     if (parada()) throw aviso();
     if (!urgente) { if (u.n >= 2) await new Promise(r => u.espera.push(r)); else u.n++; }
@@ -165,7 +164,7 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
       if (/HTTP (401|403|429|503)/.test(e.message)) {
         p.negado = /HTTP 40[13]/.test(e.message);
         p.dura = p.negado ? Math.min(3600e3, Math.max(150e3, p.dura) * 2) : Math.min(300e3, (p.dura || 10e3) * 2); p.ate = agora() + p.dura;
-        if (gravar) console.error(`[${new Date(agora()).toISOString()}] ${c.nome} recusou (${tipo}): ${e.message}. Pausa de ${Math.round(p.dura / 1000)} s.`);
+        if (avisar) console.error(`[${new Date(agora()).toISOString()}] ${c.nome} recusou (${tipo}): ${e.message}. Pausa de ${Math.round(p.dura / 1000)} s.`);
         recusas.push({ em: agora(), casa: c.id, tipo, motivo: e.message }); if (recusas.length > 200) recusas.shift();
       }
       throw e;
@@ -191,10 +190,6 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
       if (item.novaEm === t) novas.push(item);
     }
     if (novas.length) {
-      if (gravar) {
-        const linhas = novas.map(n => JSON.stringify({ em: new Date(t).toISOString(), casa: n.casa, selo: n.selo, jogo: n.jogo, inicio: new Date(n.inicio).toISOString(), pernas: n.pernas, de: n.base, por: n.odd }) + '\n').join('');
-        fs.promises.mkdir(path.dirname(HISTORICO), { recursive: true }).then(() => fs.promises.appendFile(HISTORICO, linhas)).catch(() => {});
-      }
       for (const n of novas) if (precisaDetalhe(n)) lerDetalhes(n).catch(() => {});
     }
     return novas;
@@ -331,7 +326,7 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
         const dc = detalhes.get(`${cob.id}|${i.eventoId}`);
         const lc = dc && t - dc.em < DETALHE_VALIDO_MS && ladoContrario(dc.mercados, i.oddId);
         if (lc) {
-          const lados = lc.lados.map(l => ({ ...l, casa: cob.id, casaNome: cob.nome, link: linkDoJogo(cob, i) }));
+          const lados = lc.lados.map(l => ({ ...l, casa: cob.id, casaNome: cob.nome, link: linkDoJogo(cob, i), lido: dc.em, emPausa: agora() < pausaDaCasa(cob.id) }));
           if (lc.mercadoTipo === 1 && i.esporteId === 66) { // resultado final: procura odd melhor em todas as casas
             const j = chaveDoEvento.get(i.eventoId) || {};
             // As odds já vêm na ordem do jogo unificado; se nesta casa os times estão trocados, o "1" dela é o "2" de lá
@@ -340,7 +335,7 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
               if (doFornecedor.has(e.casa)) continue; // destas a odd do detalhe é mais nova
               const r = e.odds && e.odds[resultado[l.tipo]];
               const m = r && Math.max(preco(r.sem_pa) || 0, preco(r.pa) || 0);
-              if (m > l.odd) Object.assign(l, { odd: m, casa: e.casa, casaNome: e.casaNome || e.casa, link: e.casaSite || null });
+              if (m > l.odd) Object.assign(l, { odd: m, casa: e.casa, casaNome: e.casaNome || e.casa, link: e.casaSite || null, lido: e.lido || null, emPausa: agora() < pausaDaCasa(e.casa) });
             }
           }
           o.surebet = calcularSurebet(i.odd, lados);
@@ -368,7 +363,9 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
     ciclo('detalhe', T.detalhe, async () => { if (!itens.size) await espera(4000); await atualizarDetalhes(); });
   }
   for (const c of CASAS) Object.defineProperty(estado[c.id], 'pronta', { get: () => pronta(c), enumerable: true });
-  return { ligar, desligar: () => { ligado = false; }, listar, registrar, lerVitrine, lerNovosJogadores, lerEvento, lerContagem, varrer, atualizarDetalhes, estado, recusas, casas: CASAS };
+  // Até quando a vitrine, o pedido mais importante, está em pausa
+  const pausaAte = id => (uso[id] && (uso[id].pausas.vitrine || {}).ate) || 0;
+  return { ligar, pausaAte, desligar: () => { ligado = false; }, listar, registrar, lerVitrine, lerNovosJogadores, lerEvento, lerContagem, varrer, atualizarDetalhes, estado, recusas, casas: CASAS };
 }
 
 module.exports = { criarVigia, normalizarItem, ladoContrario, calcularSurebet, casasLigadas, CASAS, TODAS };

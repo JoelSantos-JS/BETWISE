@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const { unificar, reencontrar, mesmoTime } = require('../lib/times');
 const { soPrincipais } = require('../lib/ligas');
 const { montarSurebets, montarDuplos, listaJogos } = require('../lib/odds');
-const { buscarCasa, extrairMatches } = require('../lib/adaptadores');
+const { buscarCasa, criarMemoria, extrairMatches } = require('../lib/adaptadores');
 const { buscarTodas } = require('../lib/datasource');
 const { responder } = require('../lib/api');
 const { criarVigia } = require('../lib/superodds');
@@ -151,8 +151,122 @@ test('Super Odds: com os times trocados na casa do fornecedor, a cobertura usa o
   const buscar = async u => (/events\/77/.test(u) ? { data: { event: { markets: [mercado] }, superOdds: [] } } : { data: [{ id: 'g', eventId: 77, sportId: 66, title: 'Barcelona vs. Real Madrid', startsAt: new Date(inicio).toISOString(), price: 5, basePrice: 4, badge: 'Turbinada', legs: [{ label: 'Barcelona', market: 'Vencedor' }], oddIds: [1] }] });
   // no jogo unificado o Real Madrid é o 1: na 99play ele é o visitante
   const outras = [{ ...ev('99play', 'Real Madrid', 'Barcelona'), chave: 'k', invertido: true, odds: o(1.85, 3.6, 4) }, { ...ev('chute', 'Real Madrid', 'Barcelona'), chave: 'k', odds: o(1.95, 3.5, 9) }];
-  const v = criarVigia({ casas: [casa('99play'), casa('br365')], buscar, gravar: false, oddsDasOutras: () => outras });
+  const v = criarVigia({ casas: [casa('99play'), casa('br365')], buscar, avisar: false, oddsDasOutras: () => outras });
   await v.lerVitrine(v.casas[1]); await v.atualizarDetalhes();
   const s = v.listar().find(i => i.casa === 'br365').surebet;
   assert.deepEqual(s.lados.map(l => [l.escolha, l.odd, l.casa]), [['Empate', 3.6, '99play'], ['Real Madrid', 1.95, 'chute']]);
+});
+
+// ---------- casa em pausa e leitura pela metade ----------
+const MIN = 60e3;
+const futuro = t => new Date(t + 864e5).toISOString();
+const doChute = (t, lido) => ({ ...ev('chute', 'Arsenal', 'Chelsea', { inicio: futuro(t) }), odds: o(2, 3.9, 4.6), lido });
+const da99 = (t, lido) => ({ ...ev('99play', 'Arsenal', 'Chelsea', { inicio: futuro(t) }), odds: o(2.1, 3.9, 3.6), lido });
+const recusou = { eventos: [], erro: 'HTTP 429', recusa: { status: 429, esperar: 0 }, faltou: true };
+
+test('casa em pausa mantém a odd, com a hora original, e ela some depois de 6 minutos', async () => {
+  const t0 = Date.now(); let t = t0, chute = { eventos: [doChute(t0, t0)], erro: null };
+  const rodar = antes => buscarTodas([casas[0], casas[1]], { antes, agora: () => t, buscar: async c => (c.id === 'chute' ? chute : { eventos: [da99(t0, t)], erro: null }) });
+  const a = await rodar(); assert.equal(montarSurebets(a.eventos).length, 1);
+  chute = recusou; t = t0 + 3 * MIN; const b = await rodar(a); // recusou: entra em pausa
+  t = t0 + 5.9 * MIN; const c = await rodar(b);                // em pausa: nem pede
+  for (const r of [b, c]) {
+    const e = r.eventos.find(x => x.casa === 'chute');
+    assert.equal(e.lido, t0, 'a idade não recomeça');
+    assert.equal(r.relatorio[1].guardados, 1); assert.equal(r.relatorio[1].ultimaBoa, t0); assert.ok(r.relatorio[1].pausaAte);
+    assert.equal(montarSurebets(r.eventos).length, 1);
+  }
+  t = t0 + 6 * MIN + 1; const d = await rodar(c);
+  assert.ok(!d.eventos.some(x => x.casa === 'chute')); assert.equal(d.relatorio[1].guardados, 0);
+  assert.equal(montarSurebets(d.eventos).length, 0, 'sem a casa, a surebet acaba'); assert.deepEqual(d.desde, {});
+});
+test('leitura pela metade: completa só a liga que faltou, e a liga lida vazia não traz odd antiga', async () => {
+  const t = Date.now(), j = (n, lote, lido) => ({ ...ev('99play', 'A' + n, 'B' + n, { inicio: futuro(t) }), id: `99play:${n}`, lote, lido });
+  const antes = { eventos: [j(1, 10, t - MIN), j(2, 20, t - MIN), j(3, 30, t - MIN), j(4, 30, t - 7 * MIN), j(5, 30, t - MIN)], pausas: {}, relatorio: [], desde: {} };
+  // liga 10 veio com outro jogo, a 20 veio vazia e a 30 parou no meio: o jogo 5 veio, mas com a odd fechada
+  const b = { eventos: [j(6, 10, t)], erro: null, recusa: { status: 429, esperar: 0 }, faltou: [30], vistos: new Set(['99play:6', '99play:5']) };
+  const r = await buscarTodas([casas[0]], { antes, agora: () => t, buscar: async () => b });
+  assert.deepEqual(r.eventos.map(e => [e.id, e.lido]).sort(), [['99play:3', t - MIN], ['99play:6', t]]);
+  const tudo = await buscarTodas([casas[0]], { antes, agora: () => t, buscar: async () => ({ eventos: [], erro: null, faltou: [] }) });
+  assert.equal(tudo.eventos.length, 0, 'leitura completa e vazia não deixa jogo antigo');
+});
+test('jogo guardado com os times trocados não troca de lado a cada leitura', async () => {
+  const t = Date.now(), jogo = (casa, m, v, odds) => ({ ...ev(casa, m, v, { inicio: futuro(t) }), odds, lido: t });
+  let velvet = { eventos: [jogo('velvet', 'Barcelona', 'Real Madrid', o(4, 3.6, 1.9))], erro: null }, r;
+  const buscar = async c => (c.id === 'velvet' ? velvet : { eventos: [jogo(c.id, 'Real Madrid', 'Barcelona', o(1.9, 3.5, 4.1))], erro: null });
+  for (let n = 0; n < 4; n++) {
+    r = await buscarTodas(casas.slice(0, 3), { antes: r, agora: () => t + n, buscar });
+    const e = r.eventos.find(x => x.casa === 'velvet');
+    assert.deepEqual([e.mandante, e.odds['1'].sem_pa, e.odds['2'].sem_pa, e.invertido], ['Real Madrid', 1.9, 4, true]);
+    velvet = recusou;
+  }
+});
+test('se a vigia das Super Odds está em pausa na casa, a leitura normal também espera', async () => {
+  let pedidos = 0; const t = Date.now();
+  const r = await buscarTodas([casas[1]], { antes: { eventos: [doChute(t, t - MIN)] }, agora: () => t, pausada: () => t + MIN, buscar: async () => { pedidos++; return recusou; } });
+  assert.equal(pedidos, 0); assert.equal(r.eventos.length, 1); assert.equal(r.relatorio[0].pausaAte, t + MIN);
+});
+test('e a vigia também espera quando a leitura normal levou a recusa', async () => {
+  let pedidos = 0, ate = Date.now() + MIN;
+  const v = criarVigia({ casas: [{ id: 'br365', nome: 'BR365', base: 'https://b.exemplo', site: 'https://b.exemplo' }], buscar: async () => { pedidos++; return { data: [] }; }, avisar: false, pausaDaCasa: () => ate });
+  await v.lerVitrine(v.casas[0]).catch(() => {}); assert.equal(pedidos, 0);
+  ate = 0; await v.lerVitrine(v.casas[0]); assert.equal(pedidos, 1);
+});
+test('API: diz quais odds são de casa em pausa, e quantas ainda valem', () => {
+  const t = Date.now(), l = [da99(t, t - 5e3), doChute(t, t - 5 * MIN)].map(e => ({ ...e, chave: 'k' }));
+  const rel = { relatorio: [{ casa: '99play', eventos: 1, ultimaBoa: t }, { casa: 'chute', eventos: 3, guardados: 3, pausaAte: t + MIN, erro: 'x', ultimaBoa: t - 5 * MIN }] };
+  const s = responder('/api/v1/surebets', q({}), fonte(l, rel)).corpo.surebets[0];
+  assert.deepEqual(s.pernas.map(p => p.emPausa), s.pernas.map(p => p.casa === 'chute'));
+  assert.ok(responder('/api/v1/jogo', q({ id: 'k' }), fonte(l, rel)).corpo.jogo.linhas.find(x => x.casa === 'chute').emPausa);
+  const c = responder('/api/v1/estado', q({}), fonte(l, rel)).corpo.casas.find(x => x.id === 'chute');
+  assert.equal(c.jogos, 1); assert.equal(c.leitura.guardados, 1); assert.ok(c.leitura.maisVelha >= 5 * MIN);
+});
+
+test('duplo green e cobertura da Super Odds também não usam odd vencida', async () => {
+  const pa = (casa, odds, lido, t) => ({ ...ev(casa, 'Arsenal', 'Chelsea', { inicio: futuro(t) }), odds, lido });
+  const t0 = Date.now(); let t = t0, r, chute = { eventos: [pa('chute', o(1.9, 3.5, 4.4, null, 4.4), t0, t0)], erro: null };
+  const buscar = async c => (c.id === 'chute' ? chute : { eventos: [pa('99play', o(2, 3.9, 3.6, 2, null), t, t0)], erro: null });
+  r = await buscarTodas(casas.slice(0, 2), { agora: () => t, buscar }); assert.equal(montarDuplos(r.eventos).length, 1);
+  chute = recusou; t = t0 + 5 * MIN; r = await buscarTodas(casas.slice(0, 2), { antes: r, agora: () => t, buscar }); assert.equal(montarDuplos(r.eventos).length, 1);
+  t = t0 + 7 * MIN; r = await buscarTodas(casas.slice(0, 2), { antes: r, agora: () => t, buscar });
+  assert.equal(montarDuplos(r.eventos).length, 0); assert.deepEqual(r.eventos.map(e => e.casa), ['99play'], 'a cobertura da Super Odds lê esta mesma lista');
+});
+
+// ---------- menos pedidos às casas v2 ----------
+const menuV2 = ids => ({ data: ids.map(id => ({ id, count: 5, category: 'Inglaterra', name: 'Premier League' })) });
+const ligaV2 = (id, lados = [2, 3, 4]) => ({ data: { hasMore: false, events: [{ id, sportId: 66, startDate: futuro(Date.now()), category: 'Inglaterra', championship: 'Premier League',
+  competitors: [{ name: `Casa${id}` }, { name: `Fora${id}` }], markets: [{ typeId: 1, odds: lados.map((price, i) => ({ typeId: i + 1, price, status: 0 })) }] }] } });
+const ehMenu = u => /championships\?/.test(u), ligaDe = u => Number(new URL(u).searchParams.get('championshipId'));
+
+test('v2: um pedido por vez, com folga, e a lista de campeonatos é reaproveitada', async () => {
+  const memoria = criarMemoria(), horas = []; let juntos = 0, pico = 0, menus = 0;
+  const f = async u => {
+    horas.push(Date.now()); pico = Math.max(pico, ++juntos); if (ehMenu(u)) menus++;
+    await new Promise(ok => setTimeout(ok, 5)); juntos--;
+    return resp(200, ehMenu(u) ? menuV2([1, 2, 3]) : ligaV2(ligaDe(u)));
+  };
+  const ler = () => comRede(f, () => buscarCasa(casas[2], undefined, { memoria, esperaMs: 40 }));
+  const a = await ler(); assert.deepEqual(a.faltou, []); assert.equal(a.eventos.length, 3);
+  await ler();
+  assert.equal(pico, 1); assert.equal(menus, 1); assert.equal(horas.length, 7);
+  assert.ok(horas.slice(1, 4).every((h, i) => h - horas[i] >= 38), 'tem folga entre os pedidos');
+});
+test('v2: recusa no meio para na hora e diz quais ligas faltaram', async () => {
+  const pedidos = [];
+  const f = async u => { if (ehMenu(u)) return resp(200, menuV2([1, 2, 3, 4])); pedidos.push(ligaDe(u)); return ligaDe(u) === 2 ? resp(429, {}) : resp(200, ligaV2(ligaDe(u))); };
+  const r = await comRede(f, () => buscarCasa(casas[2], undefined, { memoria: criarMemoria(), esperaMs: 0 }));
+  assert.deepEqual(pedidos, [1, 2]); assert.deepEqual(r.faltou, [2, 3, 4]); assert.equal(r.recusa.status, 429); assert.ok(r.vistos.has('velvet:1'));
+});
+test('v2: com ETag, pergunta se mudou; 304 reaproveita os jogos como lidos agora', async () => {
+  const memoria = criarMemoria(), marcas = [];
+  const f = async (u, { headers }) => {
+    marcas.push(headers['If-None-Match']);
+    if (headers['If-None-Match']) return new Response(null, { status: 304 });
+    return resp(200, ehMenu(u) ? menuV2([1]) : ligaV2(1), { etag: 'W/"abc"' });
+  };
+  const ler = () => comRede(f, () => buscarCasa(casas[2], undefined, { memoria, esperaMs: 0 }));
+  const a = await ler(); await new Promise(ok => setTimeout(ok, 15)); const b = await ler();
+  assert.deepEqual(marcas, [undefined, undefined, 'W/"abc"']);
+  assert.deepEqual([...b.vistos], [...a.vistos]); assert.equal(b.eventos.length, a.eventos.length); assert.equal(b.erro, null);
+  assert.equal(a.eventos.length, 1); assert.ok(b.eventos[0].lido > a.eventos[0].lido);
 });
