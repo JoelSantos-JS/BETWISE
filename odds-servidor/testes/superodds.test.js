@@ -183,3 +183,11 @@ test('desligar qualquer casa no casas.json não quebra as Super Odds', async () 
   }
   assert.equal(casasLigadas(config.map(c => (c.id === 'betaro' ? { ...c, coleta: null } : c))).find(c => c.id === 'velvet').soVitrine, false);
 });
+test('odd máxima: a Super Odd acima do teto não aparece nem gasta pedido de detalhe', async () => {
+  const pedidos = [], casa = { id: 'bettou', nome: 'Bettou', base: 'https://b.exemplo', site: 'https://b.exemplo' };
+  const v = criarVigia({ casas: [casa], avisar: false, agora: () => t0, oddMaxima: 2.5, buscar: async u => { pedidos.push(u); return { data: {} }; } });
+  v.registrar(casa, [promo(1, { price: 2.5, basePrice: 2, eventId: 1 }), promo(2, { price: 2.55, basePrice: 2, eventId: 2 })]);
+  await v.atualizarDetalhes();
+  assert.deepEqual(v.listar().map(i => i.id), ['1']);
+  assert.ok(pedidos.some(u => /events\/1\?/.test(u)) && !pedidos.some(u => /events\/2\?/.test(u)));
+});

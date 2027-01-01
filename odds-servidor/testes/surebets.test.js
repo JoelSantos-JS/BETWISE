@@ -206,9 +206,32 @@ test('se a vigia das Super Odds está em pausa na casa, a leitura normal também
   const r = await buscarTodas([casas[1]], { antes: { eventos: [doChute(t, t - MIN)] }, agora: () => t, pausada: () => t + MIN, buscar: async () => { pedidos++; return recusou; } });
   assert.equal(pedidos, 0); assert.equal(r.eventos.length, 1); assert.equal(r.relatorio[0].pausaAte, t + MIN);
 });
-test('e a vigia também espera quando a leitura normal levou a recusa', async () => {
+test('casa com intervaloMin é lida a cada 6 min; no meio valem as odds guardadas, sem parecer erro', async () => {
+  const t0 = Date.now(); let t = t0, pedidos = 0, r;
+  const casa = { ...casas[1], intervaloMin: 6 };
+  const buscar = async () => { pedidos++; return { eventos: [doChute(t0, t)], erro: null }; };
+  const ler = async min => { t = t0 + min * MIN; r = await buscarTodas([casa], { antes: r, agora: () => t, buscar }); return [pedidos, r.eventos.length, r.relatorio[0].erro]; };
+  assert.deepEqual(await ler(0), [1, 1, null]);
+  assert.deepEqual(await ler(3), [1, 1, null]);
+  assert.equal(r.eventos[0].lido, t0, 'a hora da leitura é a original');
+  assert.deepEqual(await ler(6), [2, 1, null]);
+});
+test('a leitura normal pediu calma: as Super Odds seguem, e só o pedido pesado espera', async () => {
+  const pedidos = [], ate = Date.now() + MIN;
+  const v = criarVigia({ casas: [{ id: 'bettou', nome: 'Bettou', base: 'https://b.exemplo', site: 'https://b.exemplo' }], buscar: async u => { pedidos.push(u); return { data: [] }; }, avisar: false, pausaDaCasa: () => ate });
+  const c = v.casas[0];
+  await v.lerVitrine(c); await v.lerContagem(c); await v.lerEvento(c, 1); assert.equal(pedidos.length, 3);
+  await v.lerNovosJogadores(c).catch(() => {}); await v.varrer(c); assert.equal(pedidos.length, 3);
+});
+test('e se a própria Super Odd for recusada, ela para, mesmo com a leitura normal livre', async () => {
+  let pedidos = 0;
+  const v = criarVigia({ casas: [{ id: 'bettou', nome: 'Bettou', base: 'https://b.exemplo', site: 'https://b.exemplo' }], buscar: async () => { pedidos++; throw new Error('HTTP 429'); }, avisar: false });
+  for (let n = 0; n < 3; n++) await v.lerVitrine(v.casas[0]).catch(() => {});
+  assert.equal(pedidos, 1);
+});
+test('a casa negou o acesso na leitura normal: a vigia também para', async () => {
   let pedidos = 0, ate = Date.now() + MIN;
-  const v = criarVigia({ casas: [{ id: 'br365', nome: 'BR365', base: 'https://b.exemplo', site: 'https://b.exemplo' }], buscar: async () => { pedidos++; return { data: [] }; }, avisar: false, pausaDaCasa: () => ate });
+  const v = criarVigia({ casas: [{ id: 'br365', nome: 'BR365', base: 'https://b.exemplo', site: 'https://b.exemplo' }], buscar: async () => { pedidos++; return { data: [] }; }, avisar: false, pausaDaCasa: () => ate, negouAcesso: () => true });
   await v.lerVitrine(v.casas[0]).catch(() => {}); assert.equal(pedidos, 0);
   ate = 0; await v.lerVitrine(v.casas[0]); assert.equal(pedidos, 1);
 });

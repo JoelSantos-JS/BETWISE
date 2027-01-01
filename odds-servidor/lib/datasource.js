@@ -58,8 +58,13 @@ async function buscarTodas(casas, { buscar = buscarCasa, agora = Date.now, antes
     const r = { casa: c.id, nome: c.nome, eventos: [], erro: null, aviso: null, pausaAte: null, faltou: null, vistos: null };
     const p = pausas[c.id];
     if (c.coleta && p && agora() < p.ate) return { ...r, erro: textoPausa(p), pausaAte: p.ate, faltou: true };
+    // intervaloMin: casa que pede calma é lida menos vezes; entre uma leitura e outra valem as odds guardadas
+    const tentou = (anterior[c.id] || {}).tentou || 0;
+    r.tentou = tentou || null;
+    if (c.coleta && c.intervaloMin && agora() - tentou < c.intervaloMin * 60e3 - 30e3) return { ...r, faltou: true };
     const daVigia = c.coleta ? pausada(c.id) : 0;
     if (daVigia > agora()) return { ...r, erro: textoPausa({}), pausaAte: daVigia, faltou: true };
+    r.tentou = agora();
     try {
       const b = await buscar(c, c.coleta ? AbortSignal.timeout(limiteMs) : undefined);
       Object.assign(r, { eventos: b.eventos || [], erro: b.erro || null, aviso: b.aviso || null, faltou: c.coleta ? b.faltou : null, vistos: b.vistos });
@@ -90,7 +95,8 @@ async function buscarTodas(casas, { buscar = buscarCasa, agora = Date.now, antes
       ultimaBoa: r.eventos.length ? Math.max(...r.eventos.map(e => e.lido || agora())) : (anterior[r.casa] || {}).ultimaBoa || null,
       erro: r.erro,
       aviso: r.aviso,
-      pausaAte: r.pausaAte
+      pausaAte: r.pausaAte,
+      tentou: r.tentou
     };
   });
 
@@ -118,12 +124,15 @@ function faltaParaBuscar(intervaloMs, agora = Date.now()) {
   return falta > 0 && falta <= intervaloMs ? falta : 0;
 }
 
-// Até quando a casa pediu para esperar (0 = não pediu). As Super Odds dela esperam junto.
+// Até quando a casa pediu para esperar na leitura das odds comuns (0 = não pediu).
 const pausaDaCasa = id => ((lerCache().pausas || {})[id] || {}).ate || 0;
+// A casa negou o acesso (401/403), em vez de só pedir calma
+const negouAcesso = id => Boolean(((lerCache().pausas || {})[id] || {}).negou);
 
 module.exports = {
   VALIDADE_MS,
   pausaDaCasa,
+  negouAcesso,
   eventosValidos,
   buscarTodas,
   faltaParaBuscar,

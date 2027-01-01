@@ -6,7 +6,7 @@ const path = require('node:path');
 const { URL } = require('node:url');
 
 const { ROOT } = require('./lib/util');
-const { eventosValidos, lerConfig, atualizarCacheDeOdds, lerRelatorio, faltaParaBuscar, pausaDaCasa } = require('./lib/datasource');
+const { eventosValidos, lerConfig, atualizarCacheDeOdds, lerRelatorio, faltaParaBuscar, pausaDaCasa, negouAcesso } = require('./lib/datasource');
 const render = require('./lib/render');
 const { chaveEvento } = require('./lib/util');
 
@@ -15,6 +15,8 @@ const { responder, autorizado } = require('./lib/api');
 
 const vigia = criarVigia({
   pausaDaCasa,
+  negouAcesso,
+  oddMaxima: lerConfig().superOddMaxima,
   oddsDasOutras: () => {
     const casas = Object.fromEntries(lerConfig().casas.map(c => [c.id, c]));
     return eventosValidos().map(e => ({ ...e, casaNome: (casas[e.casa] || {}).nome, casaSite: (casas[e.casa] || {}).site }));

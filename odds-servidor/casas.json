@@ -1,4 +1,5 @@
 {
+  "superOddMaxima": 2.5,
   "casas": [
     {
       "id": "superscore",
@@ -104,6 +105,7 @@
       "coleta": "v2",
       "formato": "v2",
       "base": "https://velvetspin.fun/sports-native-api-apuesterapido4/api/v2",
+      "intervaloMin": 6,
       "motivo": null
     },
     {
@@ -113,6 +115,7 @@
       "coleta": "v2",
       "formato": "v2",
       "base": "https://bettou.com/sports-native-api/api/v2",
+      "intervaloMin": 6,
       "motivo": null
     },
     {
