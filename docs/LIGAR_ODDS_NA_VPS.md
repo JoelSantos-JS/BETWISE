@@ -14,7 +14,7 @@ O navegador nunca recebe o endereço nem a senha da VPS. Apostas e login continu
 1. **Nunca ligue o servidor real no computador do Joel** (`node server.js`, `ABRIR.bat`, `conferir-casas.js`). Ele não quer que as casas bloqueiem o IP de casa. Lá, use só `odds-servidor/exemplo/servidor.js`, que não faz pedidos às casas.
 2. O repositório é **público**. Senha, token, IP da VPS e arquivo `.env` não entram em commit, issue nem PR.
 3. Push na `main` publica o site na Vercel. Só faça merge com o ok do Joel.
-4. Todas as casas estão com `"coleta": null`. Cinco recusam acesso automático: não tente contornar. Nas outras onze, que têm `"formato"`, os termos ou avisos proíbem robô ou cópia das odds: só ligue uma delas com autorização da casa por escrito. Se outra casa passar a recusar a VPS, desligue-a também e avise o Joel.
+4. As cinco casas com `"coleta": null` recusam acesso automático. Deixe desligadas; não tente contornar. Se outra casa passar a recusar a VPS, desligue-a também e avise o Joel.
 5. Não diminua os intervalos de leitura (`T` em `odds-servidor/lib/superodds.js`, `INTERVALO_MS` em `odds-servidor/server.js`).
 
 ## Peça ao Joel antes de começar
@@ -33,8 +33,6 @@ cd BETWISE/odds-servidor
 sudo bash vps/instalar.sh                 # copia para /opt/betwise-odds e cria a senha; não liga
 ```
 
-**Ligar uma casa autorizada:** em `casas.json`, copie o valor de `"formato"` para `"coleta"` e ponha `"motivo": null`. Vale para o comparador, as surebets e as Super Odds dela. Com todas desligadas, o servidor responde, não faz pedido a nenhuma casa e a área Odds diz que a coleta está parada.
-
 Confira se as casas ligadas respondem ao IP da VPS:
 
 ```bash
@@ -42,7 +40,7 @@ ODDS_CONFERIR=vps node vps/conferir-casas.js ID-DA-CASA
 ODDS_CONFERIR=vps node vps/conferir-casas.js todas
 ```
 
-`HTTP 403` ou `429` quer dizer que a casa recusou este IP. Ligado, o servidor já deixa essa casa em pausa sozinho, mas a decisão de desligar é sua. Para desligar uma casa, ponha `"coleta": null` e um `"motivo"` em `casas.json`: vale para o comparador, as surebets e as Super Odds. Faça isso na branch e rode o `instalar.sh` de novo.
+`HTTP 403` ou `429` quer dizer que a casa recusou este IP. Ligado, o servidor já deixa essa casa em pausa sozinho, mas a decisão de desligar é sua. Para desligar uma casa, ponha `"coleta": null` e um `"motivo"` em `casas.json`: vale para o comparador, as surebets e as Super Odds. Para religar, copie o valor de `"formato"` de volta para `"coleta"`. Faça isso na branch e rode o `instalar.sh` de novo.
 
 Depois ligue:
 

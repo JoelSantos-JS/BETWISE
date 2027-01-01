@@ -76,6 +76,7 @@ test('casas do repositório: a desligada não recebe pedido, nem das Super Odds,
   const pasta = copia(t), arquivo = path.join(pasta, 'casas.json'), { casas } = JSON.parse(fs.readFileSync(path.join(raiz, 'casas.json'), 'utf8'));
   fs.writeFileSync(path.join(pasta, 'sem-rede.js'), "globalThis.fetch = async u => { require('node:fs').appendFileSync(__dirname + '/pedidos', u + '\\n'); throw new Error('rede cortada no teste'); };");
   assert.ok(casas.every(c => c.coleta ? c.coleta === c.formato : c.motivo), 'desligada tem motivo; ligada usa o formato dela');
+  assert.deepEqual(casas.filter(c => !c.coleta).map(c => c.id).sort(), ['betako', 'betfury', 'bingocasa', 'fut365', 'futamina']);
   const pedidos = async ligada => {
     fs.rmSync(path.join(pasta, 'pedidos'), { force: true }); fs.rmSync(path.join(pasta, 'data'), { recursive: true, force: true });
     fs.writeFileSync(arquivo, JSON.stringify({ casas: casas.map(c => ({ ...c, coleta: c.id === ligada ? c.formato : null })) }));

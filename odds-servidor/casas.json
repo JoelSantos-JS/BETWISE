@@ -4,55 +4,55 @@
       "id": "superscore",
       "nome": "SuperScore",
       "site": "https://superscore4.com",
-      "coleta": null,
+      "coleta": "matches",
       "formato": "matches",
       "base": "https://superscore4.com",
-      "motivo": "os termos da casa proíbem robô ou cópia das odds"
+      "motivo": null
     },
     {
       "id": "chute",
       "nome": "Chute da Sorte",
       "site": "https://br-chutedasorte.com",
-      "coleta": null,
+      "coleta": "matches",
       "formato": "matches",
       "base": "https://br-chutedasorte.com",
-      "motivo": "os termos da casa proíbem robô ou cópia das odds"
+      "motivo": null
     },
     {
       "id": "amazonia",
       "nome": "AmazoniaSports",
       "site": "https://www.amazoniasports.net",
-      "coleta": null,
+      "coleta": "matches",
       "formato": "matches",
       "base": "https://www.amazoniasports.net",
-      "motivo": "os termos da casa proíbem robô ou cópia das odds"
+      "motivo": null
     },
     {
       "id": "jogada7",
       "nome": "Jogada7",
       "site": "https://jogada7.fun",
-      "coleta": null,
+      "coleta": "matches",
       "formato": "matches",
       "base": "https://jogada7.fun",
-      "motivo": "os termos da casa proíbem robô ou cópia das odds"
+      "motivo": null
     },
     {
       "id": "recsports",
       "nome": "RecSports",
       "site": "https://recsports.io",
-      "coleta": null,
+      "coleta": "recsports",
       "formato": "recsports",
       "base": "https://recsports.io",
-      "motivo": "os termos da casa proíbem robô ou cópia das odds"
+      "motivo": null
     },
     {
       "id": "bota",
       "nome": "BotaFicha",
       "site": "https://botaficha.bet",
-      "coleta": null,
+      "coleta": "bota",
       "formato": "bota",
       "base": "https://botaficha.bet",
-      "motivo": "os termos da casa proíbem robô ou cópia das odds"
+      "motivo": null
     },
     {
       "id": "bingocasa",
@@ -74,46 +74,46 @@
       "id": "99play",
       "nome": "99play",
       "site": "https://99play.io",
-      "coleta": null,
+      "coleta": "v2",
       "formato": "v2",
       "base": "https://sports.ctech.site/api/v2",
-      "motivo": "os termos da casa proíbem robô ou cópia das odds"
+      "motivo": null
     },
     {
       "id": "betaro",
       "nome": "Betaro",
       "site": "https://betarobet.com",
-      "coleta": null,
+      "coleta": "v2",
       "formato": "v2",
       "base": "https://sports.partnerzz.app/betaro/api/v2",
-      "motivo": "os termos da casa proíbem robô ou cópia das odds"
+      "motivo": null
     },
     {
       "id": "br365",
       "nome": "BR365",
       "site": "https://br365.xyz",
-      "coleta": null,
+      "coleta": "v2",
       "formato": "v2",
       "base": "https://br365.xyz/sports-native-api/api/v2",
-      "motivo": "os termos da casa proíbem robô ou cópia das odds"
+      "motivo": null
     },
     {
       "id": "velvet",
       "nome": "VelvetSpin",
       "site": "https://velvetspin.fun",
-      "coleta": null,
+      "coleta": "v2",
       "formato": "v2",
       "base": "https://velvetspin.fun/sports-native-api-apuesterapido4/api/v2",
-      "motivo": "os termos da casa proíbem robô ou cópia das odds"
+      "motivo": null
     },
     {
       "id": "bettou",
       "nome": "Bettou",
       "site": "https://bettou.com",
-      "coleta": null,
+      "coleta": "v2",
       "formato": "v2",
       "base": "https://bettou.com/sports-native-api/api/v2",
-      "motivo": "os termos da casa proíbem robô ou cópia das odds"
+      "motivo": null
     },
     {
       "id": "betako",
