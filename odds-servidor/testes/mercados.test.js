@@ -301,3 +301,10 @@ test('leitor: casas do mesmo fornecedor se revezam, e o jogo que está nos dois 
   await l.volta(); assert.deepEqual(pedidos, ['https://a/events/1', 'https://b/events/2']);
   agora += 61e3; await l.volta(); assert.deepEqual(pedidos.slice(2), ['https://a/events/2', 'https://b/events/1'].sort((x, y) => x.localeCompare(y)));
 });
+
+test('a casa paga dois preços pela mesma aposta: vai para conferir, com o aviso', () => {
+  const t = ['Como', 'Lecce'], cartoes = (h, v) => [...fut('Handicap cartões', [s('Como (+0,5)', h), s('Lecce (-0,5)', v)], t), ...fut('Cartões 1x2', [s('Como', 3.6667), s('Empate', 2.8), s('Lecce', 1.96)], t)];
+  const jogo = (h, v) => montarPares([{ esporte: 'futebol', eventos: ['99play', 'br365'].map(c => ev(c, cartoes(h, v), { mandante: 'Como', visitante: 'Lecce' })) }], casas);
+  const r = jogo(2.2, 1.5); assert.equal(r.surebets.length, 0); assert.equal(r.conferir.length, 1); assert.match(r.conferir[0].conferir, /1,96 e 1,50 pela mesma aposta/);
+  assert.equal(jogo(2.1, 1.8).surebets.length, 1, 'diferença pequena é normal');
+});

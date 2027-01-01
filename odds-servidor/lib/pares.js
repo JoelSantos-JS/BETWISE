@@ -17,6 +17,7 @@ const VARIA = { gols: 1.6, escanteios: 3.4, faltas: 4.5, amarelos: 2, cartoes: 2
 
 const UM = { gols: 'gol', escanteios: 'escanteio', faltas: 'falta', amarelos: 'cartão amarelo', pontos_cartao: 'ponto de cartão', cartoes: 'cartão', chutes_gol: 'chute ao gol', chutes: 'chute', impedimentos: 'impedimento', pontos: 'ponto' };
 const nLinha = l => String(Math.abs(l)).replace('.', ',');
+const nOdd = o => o.toFixed(2).replace('.', ',');
 const sinal = l => (l > 0 ? '+' : l < 0 ? '-' : '') + nLinha(l);
 
 /** Quanto volta por real apostado se a conta der n: a odd (ganhou), 1 (devolveu), 0 (perdeu), ou metade de cada nas linhas de ,25 e ,75. */
@@ -58,6 +59,16 @@ function compararRegras(m, a, b, casas) {
     if ((!ra || !rb) && !mesmoFornecedor) faltam.push(`se as duas casas contam ${NOMES[m.conta]} do mesmo jeito`);
   }
   return faltam.length ? `Confira ${faltam.join(' e ')}.` : null;
+}
+
+// A mesma aposta, na mesma casa, com outro nome e pagando bem menos ("Lecce vence" a 1,96 e "Lecce (-0,5)" a 1,50): uma das duas está errada
+const DESENCONTRO = 1.12;
+function desencontro(m, legs) {
+  for (const l of legs) {
+    const outra = m.escolhas.find(x => x.casa === l.casa && x.lado === l.lado && x.linha === l.linha && x.forma !== l.forma && !x.pa && !l.pa && l.odd / x.odd > DESENCONTRO);
+    if (outra) return `A própria casa paga ${nOdd(l.odd)} e ${nOdd(outra.odd)} pela mesma aposta: pode ser odd errada, que a casa anula.`;
+  }
+  return null;
 }
 
 function textoDaEscolha(m, e, jogo) {
@@ -247,9 +258,10 @@ function paresDoJogo(eventos, casas, esporte = 'futebol') {
       if ((1 / (1 / a.odd + 1 / b.odd) - 1) * 100 < CUSTO_MAXIMO) continue;
       const regra = compararRegras(m, a, b, casas);
       if (regra === false) continue;
-      const par = fecharPar(m, [a, b], jogo, casas, regra);
+      const aviso = [desencontro(m, [a, b]), regra].filter(Boolean).join(' ') || null;
+      const par = fecharPar(m, [a, b], jogo, casas, aviso);
       if (!par) continue;
-      const k = `${par.tipo}|${regra ? 1 : 0}`, j = melhor.get(k);
+      const k = `${par.tipo}|${aviso ? 1 : 0}`, j = melhor.get(k);
       if (!j || j.suspeita - par.suspeita > 0 || (j.suspeita === par.suspeita && par.ordem > j.ordem)) melhor.set(k, par);
     }
     out.push(...melhor.values());
