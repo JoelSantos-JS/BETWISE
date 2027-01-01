@@ -204,6 +204,7 @@ export async function gameForm(sport: FormSport, event: string, days: string[], 
   const notes: string[] = [];
   const ids = swapped ? [f.teamIds.away, f.teamIds.home] : [f.teamIds.home, f.teamIds.away];
   const names = swapped ? [f.away, f.home] : [f.home, f.away];
+  const logos = swapped ? [f.logos?.away, f.logos?.home] : [f.logos?.home, f.logos?.away];
   const kickoff = new Date(f.kickoff);
   const eventId = f.id.split(':').at(-1)!;
   const [lists, injuryBody, game] = await Promise.all([
@@ -240,7 +241,7 @@ export async function gameForm(sport: FormSport, event: string, days: string[], 
     .filter(g => g.date < kickoff.toISOString()).sort((a, b) => b.date.localeCompare(a.date));
   const headToHead = direct.filter((g, i) => direct.findIndex(x => day(x.date) === day(g.date)) === i).slice(0, 5);
   return {
-    team1: { name: names[0], games: built[0].games }, team2: { name: names[1], games: built[1].games },
+    team1: { name: names[0], games: built[0].games, logo: logos[0] ?? null }, team2: { name: names[1], games: built[1].games, logo: logos[1] ?? null },
     competition: f.competition || null, kickoff: f.kickoff, notes, team1Home: neutral ? null : !swapped,
     squads: { team1: built[0].squad, team2: built[1].squad }, headToHead,
   };

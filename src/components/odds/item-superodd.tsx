@@ -1,3 +1,5 @@
+import { useRef } from "react";
+
 import { Progress } from "@/components/ui/progress";
 import { Dinheiro, Numero } from "@/components/base";
 import type { SuperOdd } from "@/lib/odds/tipos";
@@ -6,6 +8,7 @@ import { horario, idade, odd, porcentagem } from "./formatacao";
 import { recente, temSurebet } from "./filtros-superodds";
 import { IconeCasa } from "./icone-casa";
 import { LinkCasa } from "./leitura-odds";
+import { RostosSuperOdd, useConferencia, ValeSuperOdd } from "./vale-superodd";
 
 interface ItemProps {
   item: SuperOdd;
@@ -120,9 +123,12 @@ function Limite({ item }: { item: SuperOdd }) {
 export function ItemSuperOdd({ item, agora, valor }: ItemProps) {
   const nova = recente(item, agora);
   const destaque = nova && !item.esgotada;
+  const cartao = useRef<HTMLElement>(null);
+  const conferencia = useConferencia(item, cartao, destaque);
 
   return (
     <article
+      ref={cartao}
       className={cn(
         "superficie grid min-w-0 grid-rows-[auto_auto_1fr_auto] gap-y-2 px-4 py-3.5 [overflow-wrap:anywhere] md:row-span-4 md:grid-rows-subgrid",
         destaque && "bg-popover",
@@ -145,7 +151,9 @@ export function ItemSuperOdd({ item, agora, valor }: ItemProps) {
         )}
       </div>
 
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3">
+      <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3">
+        <RostosSuperOdd rostos={conferencia.rostos} />
+
         <div className="min-w-0">
           <h3 className="text-[15px] font-semibold leading-5 tracking-[-0.02em]">
             {item.jogo}
@@ -221,6 +229,8 @@ export function ItemSuperOdd({ item, agora, valor }: ItemProps) {
             Subiu de {odd(item.subiuDe)} para {odd(item.odd)}
           </p>
         )}
+
+        {!item.esgotada && <ValeSuperOdd item={item} conferencia={conferencia} />}
       </div>
 
       <div className="min-w-0 self-start">

@@ -17,6 +17,8 @@ export type SuperOdd = {
   base: number; odd: number; aumento: number; novaEm: number | null; subiuDe?: number; link: string;
   apostas?: number; esgotada?: boolean;
   surebet?: { lucro: number; parte: number; lados: LadoContrario[] };
+  /** A odd sem a margem da casa, pela mesma linha com os dois lados abertos; valor = quanto (%) a oferta paga acima dela. */
+  justo?: { odd: number; valor: number; fonte: string; fontes: number; lido: number } | null;
 };
 export type RespostaSuperOdds = {
   agora: number; itens: SuperOdd[]; exemplo?: boolean;

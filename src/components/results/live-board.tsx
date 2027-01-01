@@ -1,9 +1,9 @@
 'use client';
 
-import { useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, Radio } from 'lucide-react';
 
+import { Badge } from './badge';
 import { cn } from '@/lib/utils';
 import { useLiveScores, type LiveEntry } from '@/lib/results/live-store';
 import { liveProgress } from '@/lib/results/live-progress';
@@ -14,20 +14,6 @@ import type { Fixture } from '@/lib/results/fixtures';
 
 const time = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 const dayTime = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
-const short = (name: string) => name.replace(/[^\p{L}\p{N} ]/gu, '').split(' ').filter(Boolean).map(w => w[0]).join('').slice(0, 3).toUpperCase() || name.slice(0, 3).toUpperCase();
-
-/** Imagem redonda (escudo ou foto) que cai para as iniciais quando falta ou não carrega. */
-function Badge({ src, name, className, photo = false }: { src: string | null | undefined; name: string; className?: string; photo?: boolean }) {
-  const [failed, setFailed] = useState<string | null>(null);
-  const ok = src && failed !== src;
-  return (
-    <span className={cn('flex items-center justify-center overflow-hidden rounded-full bg-muted font-semibold text-muted-foreground', className)}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      {ok ? <img src={src} alt="" loading="lazy" onError={() => setFailed(src)} className={photo ? 'h-full w-full object-cover object-top' : 'h-[72%] w-[72%] object-contain'} />
-        : short(name)}
-    </span>
-  );
-}
 
 /** Jogador da aposta, quando é aposta de jogador e a escalação já chegou. */
 function betPlayer(bet: Bet, f: Fixture | null) {

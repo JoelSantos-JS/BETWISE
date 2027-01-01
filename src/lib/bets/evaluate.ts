@@ -6,7 +6,7 @@
 import { parseMarket, STAT_LABEL, type Market, type StatKey } from '../results/market';
 import { marketOutcome, type BetScore, type Outcome, type TeamStats } from '../results/settle';
 import { findPlayer, playerStat, SOCCER_STAT_LABEL, type PlayerLine, type PlayerMarket } from '../results/player-market';
-import { projectProp, propText, type GameLine, type InjuryStatus, type PlayerProp } from '../props/model';
+import { projectProp, propText, statValue, type GameLine, type InjuryStatus, type PlayerProp } from '../props/model';
 import { fickleMarks, pickOf } from './fickle';
 import { nbaExpected, nbaMarket } from './nba-game';
 import type { Squad } from './squad';
@@ -21,7 +21,7 @@ export type TeamGame = {
   players?: PlayerLine[] | null;
 };
 /** Jogos mais novos primeiro. */
-export type TeamForm = { name: string; games: TeamGame[] };
+export type TeamForm = { name: string; games: TeamGame[]; /** Escudo na ESPN. */ logo?: string | null };
 export type SoccerForm = { team1: TeamForm; team2: TeamForm; competition?: string | null; kickoff?: string | null; notes?: string[];
   /** O time 1 da aposta joga em casa (true), fora (false) ou não se sabe (null/ausente). */
   team1Home?: boolean | null;
@@ -272,16 +272,21 @@ function soccerCore(m: Market, form: SoccerForm): Core | { error: string } {
 
 const mix = (a: Outcome, b: Outcome): Outcome => ({ win: (a.win + b.win) / 2, push: (a.push + b.push) / 2, lose: (a.lose + b.lose) / 2 });
 
-function playerCore(m: PlayerMarket, form: SoccerForm, g1: TeamGame[], g2: TeamGame[], thin: string[]): Core | { error: string } {
-  // O time do jogador: o lado em que ele aparece mais nas escalações.
+/** Os jogos recentes em que o jogador entrou. O time dele é o lado em que aparece mais nas escalações. */
+export function playedGames(m: PlayerMarket, g1: TeamGame[], g2: TeamGame[]): { side: 'team1' | 'team2'; played: PlayerLine[]; /** Tem jogador com esse nome nos dois times. */ both: boolean } {
   const lines = (games: TeamGame[]) => games.map(g => {
     if (!g.players?.length) return null;
     const found = findPlayer(m, { home: g.players, away: [] });
     return 'player' in found ? found.player : null;
   });
   const l1 = lines(g1), l2 = lines(g2);
-  const mine = count(l1.map(x => x ? 1 : null)) >= count(l2.map(x => x ? 1 : null)) ? l1 : l2;
-  const played = mine.filter((p): p is PlayerLine => !!p && p.played);
+  const n1 = l1.filter(Boolean).length, n2 = l2.filter(Boolean).length;
+  const first = n1 >= n2;
+  return { side: first ? 'team1' : 'team2', played: (first ? l1 : l2).filter((p): p is PlayerLine => !!p && p.played), both: n1 > 0 && n2 > 0 };
+}
+
+function playerCore(m: PlayerMarket, form: SoccerForm, g1: TeamGame[], g2: TeamGame[], thin: string[]): Core | { error: string } {
+  const { played } = playedGames(m, g1, g2);
   const values = played.map(p => playerStat(p, m.stat));
   const vals = values.filter((v): v is number => v !== null);
   const label = SOCCER_STAT_LABEL[m.stat].many;
@@ -368,6 +373,48 @@ function evaluateNba(form: NbaForm, odds: number | null, history: string[]): Eva
     ...base, verdict: p.verdict === 'valor' ? 'valor' : p.verdict === 'cara' ? 'cara' : 'equilibrado', chance: p.chance, implied: p.implied, ev: p.ev,
     reasons: [head, `${propText(prop)}: ${p.summary.replace(/^Projeção/, 'projeção')}`, ...(tiles ? [`Bateu nos jogos: ${tiles}.`] : [])],
   };
+}
+
+// ---- Quantas vezes bateu ----
+
+/** [vezes que bateu, jogos]. Jogo em que a aposta seria devolvida não conta. */
+export type Hits = [number, number];
+export type RecentHits = { name: string; last5: Hits; last10: Hits };
+
+/** Quantas vezes a aposta teria batido nos últimos 5 e 10 jogos do jogador ou de cada time. Vazio quando não dá para conferir. */
+export function recentHits(input: Pick<EvalInput, 'event' | 'betType'>, data: EvalData): RecentHits[] {
+  const row = (name: string, games: (Outcome | null)[]): RecentHits | null => {
+    const hits = (n: number): Hits => {
+      const valid = games.slice(0, n).filter((o): o is Outcome => !!o && o.win + o.lose > 0);
+      return [valid.filter(o => o.win > 0.5).length, valid.length];
+    };
+    return hits(10)[1] ? { name, last5: hits(5), last10: hits(10) } : null;
+  };
+  const side = (v: number, line: number, dir: 'over' | 'under'): Outcome =>
+    v === line ? { win: 0, push: 1, lose: 0 } : (v > line) === (dir === 'over') ? { win: 1, push: 0, lose: 0 } : { win: 0, push: 0, lose: 1 };
+  const some = (rows: (RecentHits | null)[]) => rows.filter((r): r is RecentHits => r !== null);
+
+  if (data.kind === 'error') return [];
+  if (data.kind === 'nba') {
+    const { prop, games } = data.form;
+    const played = games.filter(g => (g.min ?? 1) > 0).map(g => statValue(g, prop.market)).filter((v): v is number => v !== null);
+    return some([row(prop.athleteName, played.map(v => side(v, prop.line, prop.dir)))]);
+  }
+  const parsed = parseMarket(input.betType, input.event);
+  if (!parsed || parsed.lay || (data.kind === 'nbaGame' ? parsed.market.period !== 'ft' : unsupported(parsed.market))) return [];
+  const m = parsed.market, { team1, team2 } = data.form;
+  const g1 = team1.games.slice(0, FORM_GAMES), g2 = team2.games.slice(0, FORM_GAMES);
+  if (m.kind === 'player') {
+    const { played, both } = playedGames(m, g1, g2);
+    if (both) return []; // não dá para saber de quem é a aposta
+    return some([row(played[0]?.name ?? m.player, played.map(p => { const v = playerStat(p, m.stat); return v === null ? null : side(v, m.line, m.dir); }))]);
+  }
+  // Total de um time: dele contam os gols (ou pontos) feitos; do adversário, os que ele cedeu.
+  const only = (m.kind === 'total' || m.kind === 'stat') ? m.team : null;
+  const team = (f: TeamForm, games: TeamGame[], who: 'team1' | 'team2') =>
+    row(only && only !== who ? `${f.name} cedeu` : f.name, games.map(g => { const s = pastScore(m, g, who); return s ? marketOutcome(m, s) : null; }));
+  const rows = [team(team1, g1, 'team1'), team(team2, g2, 'team2')];
+  return some(only === 'team2' ? rows.reverse() : rows);
 }
 
 // ---- Histórico do Joel ----
