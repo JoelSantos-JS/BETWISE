@@ -4,6 +4,7 @@
 // REGRA DE OURO: só junta quando tem certeza. Na dúvida, não junta.
 
 const { classificar } = require('./ligas');
+const { virar } = require('./mercados');
 
 const JANELA_MS = 5 * 60 * 1000;
 
@@ -237,6 +238,8 @@ function ligasCombinam(a, b, nota) {
 }
 
 const trocar = odds => ({ ...odds, 1: odds['2'], 2: odds['1'] });
+// Total de um time, handicap e resultado dos outros mercados trocam de lado junto com o 1/X/2
+const trocarJogo = e => ({ odds: trocar(e.odds || {}), ...(e.mercados && { mercados: virar(e.mercados) }) });
 
 function unificar(eventos) {
   const lista = Array.isArray(eventos) ? eventos.filter(Boolean) : [];
@@ -308,7 +311,7 @@ function unificar(eventos) {
     const r = find(i);
     if (!grupos.has(r)) grupos.set(r, []);
     const e = lista[i];
-    grupos.get(r).push(virado.has(i) ? { ...e, mandante: e.visitante, visitante: e.mandante, odds: trocar(e.odds || {}), invertido: true } : e);
+    grupos.get(r).push(virado.has(i) ? { ...e, mandante: e.visitante, visitante: e.mandante, ...trocarJogo(e), invertido: true } : e);
   }
 
   const out = [], usadas = new Map();
@@ -329,7 +332,7 @@ function unificar(eventos) {
 // Desfaz a junção: devolve o jogo como a casa manda, para juntar de novo com uma leitura nova.
 function comoNaCasa({ chave, ligaId, invertido, ...e }) {
   if (!invertido) return e;
-  return { ...e, mandante: e.visitante, visitante: e.mandante, nome: `${e.visitante} x ${e.mandante}`, odds: trocar(e.odds || {}) };
+  return { ...e, mandante: e.visitante, visitante: e.mandante, nome: `${e.visitante} x ${e.mandante}`, ...trocarJogo(e) };
 }
 
 // O nome de um jogo pode mudar de uma leitura para a outra: acha de novo pelo horário e pelos times.

@@ -2,6 +2,7 @@
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
 const { classificar } = require('./ligas');
+const { lerMercados, brutosV2, brutosMatches } = require('./mercados');
 const TIMEOUT_MS = 15000;
 const MAX_POR_CASA = 1000;
 const MAX_PAGINAS = 10;
@@ -124,9 +125,11 @@ function mercadoValido(odds) {
   return true;
 }
 
-function montarEvento(base, odds) {
+// brutos: todos os mercados que a casa mandou na MESMA resposta, sem pedido a mais
+function montarEvento(base, odds, brutos) {
   const o = limpar(odds);
   if (!mercadoValido(o)) return null;
+  const mercados = brutos && brutos.length ? lerMercados(brutos, { esporte: 'futebol', mandante: base.mandante, visitante: base.visitante }).filter(m => !resultadoFinal(m)) : [];
   return {
     id: String(base.id),
     casa: base.casa,
@@ -136,9 +139,12 @@ function montarEvento(base, odds) {
     liga: base.liga,
     inicio: base.inicio,
     aqua: false,
-    odds: o
+    odds: o,
+    ...(mercados.length && { mercados })
   };
 }
+// O 1/X/2 do jogo já está em odds, com a P.A. separada
+const resultadoFinal = m => m.forma === 'vencedor' && m.conta === 'gols' && m.periodo === 'jogo';
 
 function indexarPorId(eventos) {
   const vistos = new Set();
@@ -215,7 +221,7 @@ function extrairMatches(json, casaId, agora = new Date()) {
       visitante,
       liga,
       inicio
-    }, odds);
+    }, odds, brutosMatches(m.odds));
     if (ev) eventos.push(ev);
   }
 
@@ -357,7 +363,7 @@ function extrairV2(json, casaId, agora = new Date()) {
       visitante,
       liga: [e.category, e.championship].filter(Boolean).join(' ').trim(),
       inicio
-    }, odds);
+    }, odds, brutosV2(e.markets));
     if (ev) eventos.push(ev);
   }
 
@@ -526,6 +532,7 @@ function extrairBota(html, casaId, agora = new Date()) {
     let visitante = '';
     let nomeEvento = '';
     let invalido = false;
+    const outros = new Map();
 
     const reBtn = /<button\b[^>]*>([\s\S]*?)<\/button>/gi;
     let mb;
@@ -534,6 +541,10 @@ function extrairBota(html, casaId, agora = new Date()) {
       const attrs = lerAtributos(abertura);
       const suspenso = /\sdisabled(?=[\s=>\/])/i.test(abertura.replace(/"[^"]*"/g, '""')) || attrs['aria-disabled'] === 'true';
       const mercado = attrs['data-mercado'];
+      if (mercado && normalizar(mercado) !== 'resultado final') {
+        if (!outros.has(mercado)) outros.set(mercado, []);
+        outros.get(mercado).push({ rotulo: String(attrs['data-rotulo'] || '').trim(), linha: attrs['data-linha'], odd: attrs['data-odd'], aberta: !suspenso });
+      }
       if (!mercado || normalizar(mercado) !== 'resultado final') continue;
       const lado = normalizar(attrs['data-lado']);
       let k = null;
@@ -566,7 +577,7 @@ function extrairBota(html, casaId, agora = new Date()) {
       visitante,
       liga,
       inicio
-    }, odds);
+    }, odds, [...outros].map(([nome, selecoes]) => ({ nome, selecoes })));
     if (ev) eventos.push(ev);
   }
 

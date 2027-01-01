@@ -125,7 +125,7 @@ function calcularSurebet(oddTurbinada, lados) {
 
 // ---------- vigia ----------
 const casasPadrao = CASAS;
-function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date.now, oddsDasOutras = () => [], pausaDaCasa = () => 0, negouAcesso = () => false, oddMaxima = null, avisar = true, aoLancar = () => {} } = {}) {
+function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date.now, oddsDasOutras = () => [], pausaDaCasa = () => 0, negouAcesso = () => false, oddMaxima = null, avisar = true, aoLancar = () => {}, aoLerJogo = () => {} } = {}) {
   // oddMaxima: Super Odd que paga mais que isto não é mostrada nem gasta pedido de detalhe
   const cabe = i => !oddMaxima || i.odd <= oddMaxima;
   const calma = id => agora() < pausaDaCasa(id) && !negouAcesso(id);
@@ -295,6 +295,8 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
       const j = await pedir(c, url(c, `events/${eventoId}`), tipo);
       const d = j.data || {};
       detalhes.set(`${c.id}|${eventoId}`, { em: agora(), mercados: (d.event && !d.event.live && d.event.markets) || [], super: d.superOdds || [] });
+      // A mesma página serve às surebets de todos os mercados, sem pedir de novo
+      if (d.event) try { aoLerJogo(c.id, eventoId, d.event, [...itens.values()].find(i => i.eventoId === Number(eventoId))); } catch { /* as Super Odds não dependem disto */ }
     } finally { lendo.delete(k); }
   }
   // Para o valor justo: a mesma aposta sem turbo e o lado contrário, lidos juntos na outra casa do fornecedor.
@@ -442,4 +444,4 @@ function juntarOfertas(vigia) {
   return [...juntas.values()];
 }
 
-module.exports = { criarVigia, juntarOfertas, normalizarItem, ladoContrario, calcularSurebet, casasLigadas, CASAS, TODAS };
+module.exports = { lerJSON, criarVigia, juntarOfertas, normalizarItem, ladoContrario, calcularSurebet, casasLigadas, CASAS, TODAS };

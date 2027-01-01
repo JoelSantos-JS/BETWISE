@@ -16,6 +16,7 @@ import {
   calcularEntrada,
   horario,
   idade,
+  lucrosPorCenario,
   nomesResultados,
   odd,
   porcentagem,
@@ -32,6 +33,8 @@ interface ListaSurebetsProps {
   agora?: number;
   mostrarJogo?: boolean;
   duplo?: boolean;
+  /** Texto quando não há nada na lista. */
+  vazio?: { titulo: string; descricao: string };
 }
 
 /** A coleta é de 3 em 3 minutos: acima de 4, a casa falhou na última volta. */
@@ -47,9 +50,9 @@ function Perna({ perna, valor, agora }: { perna: PernaSurebet; valor: number | n
         <div className="min-w-0 space-y-0.5">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm leading-5">
             <span className="font-medium">
-              {perna.resultado} · {nomesResultados[perna.resultado]}
+              {perna.escolha ?? `${perna.resultado} · ${nomesResultados[perna.resultado]}`}
             </span>
-            <span className="text-muted-foreground">{tipoOdd(perna.tipo)}</span>
+            {(!perna.escolha || perna.pa) && <span className="text-muted-foreground">{perna.pa ? "P.A." : tipoOdd(perna.tipo)}</span>}
           </div>
           <div className="flex min-w-0 items-center gap-2">
             <IconeCasa id={perna.casa} nome={nome} tamanho="p" />
@@ -84,10 +87,12 @@ function Perna({ perna, valor, agora }: { perna: PernaSurebet; valor: number | n
         )}
       </div>
 
+      {perna.naCasa && <p className="text-sm leading-5 text-muted-foreground [overflow-wrap:anywhere]">Na casa: {perna.naCasa}</p>}
+
       {perna.invertido && (
         <p className="mt-1 text-sm font-medium leading-5 text-aviso">
           Nesta casa os times estão na ordem contrária
-          {perna.resultado === "X" ? "." : `: marque o ${perna.resultado === "1" ? "2" : "1"}.`}
+          {perna.escolha || perna.resultado === "X" ? "." : `: marque o ${perna.resultado === "1" ? "2" : "1"}.`}
         </p>
       )}
       {perna.acima != null && perna.acima >= 15 && (
@@ -105,14 +110,15 @@ export function ListaSurebets({
   agora,
   mostrarJogo = true,
   duplo = false,
+  vazio,
 }: ListaSurebetsProps) {
   const base = baseDoCaminho(usePathname());
   if (!itens.length) {
     return (
       <EstadoVazio
         className="superficie py-8"
-        titulo={duplo ? "Nenhum duplo com custo de até 6%" : "Nenhuma surebet agora"}
-        descricao={duplo ? "Precisa de P.A. no 1 e no 2 em casas diferentes." : "A lista atualiza sozinha."}
+        titulo={vazio ? vazio.titulo : duplo ? "Nenhum duplo com custo de até 6%" : "Nenhuma surebet agora"}
+        descricao={vazio ? vazio.descricao : duplo ? "Precisa de P.A. no 1 e no 2 em casas diferentes." : "A lista atualiza sozinha."}
       />
     );
   }
@@ -120,7 +126,14 @@ export function ListaSurebets({
   return (
     <div className="grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-2 min-[1800px]:grid-cols-3">
       {itens.map((item, indice) => {
-        const conta = entrada.valor !== null ? calcularEntrada(item.pernas, entrada.valor, entrada.alvo, entrada.passo) : null;
+        // "Valor no X" não existe numa entrada de dois lados
+        const serve = entrada.alvo === "total" || item.pernas.some((perna) => perna.resultado === entrada.alvo);
+        const conta = entrada.valor !== null && serve ? calcularEntrada(item.pernas, entrada.valor, entrada.alvo, entrada.passo) : null;
+        const intervalo = item.tipo === "intervalo";
+        const faixas = item.cenarios && item.cenarios.length > 1 && (intervalo || item.devolve) ? item.cenarios : null;
+        const lucros = conta && item.cenarios ? lucrosPorCenario(item.cenarios, conta.valores) : null;
+        const lucroMinimo = lucros ? Math.min(...lucros) : conta?.lucroMinimo ?? 0;
+        const idDoJogo = item.esporte === "basquete" ? null : item.jogoId ?? item.id;
         const visivel = item.desde && agora ? agora - item.desde : null;
 
         return (
@@ -132,13 +145,14 @@ export function ListaSurebets({
               <div className="min-w-0 flex-1 basis-36">
                 {mostrarJogo && (
                   <h3 className="text-base font-semibold leading-5 tracking-tight [overflow-wrap:anywhere]">
-                    {item.id ? (
-                      <Link href={urlComparador(base, "", item.id)} prefetch={false} className="underline-offset-4 hover:text-primary hover:underline">
+                    {idDoJogo ? (
+                      <Link href={urlComparador(base, "", idDoJogo)} prefetch={false} className="underline-offset-4 hover:text-primary hover:underline">
                         {item.jogo}
                       </Link>
                     ) : item.jogo}
                   </h3>
                 )}
+                {item.mercado && <p className="mt-0.5 text-sm font-medium leading-5 text-primary [overflow-wrap:anywhere]">{item.mercado}</p>}
                 <div className="mt-1 flex min-w-0 flex-wrap gap-x-2.5 text-sm leading-5 text-muted-foreground">
                   {mostrarJogo && (
                     <>
@@ -154,7 +168,7 @@ export function ListaSurebets({
 
               <div className="ml-auto min-w-0 text-right">
                 <div className="mb-0.5 text-sm font-medium text-muted-foreground">
-                  {duplo ? (item.roi < 0 ? "Custo" : "Lucro já na entrada") : "ROI"}
+                  {duplo ? (item.roi < 0 ? "Custo" : "Lucro já na entrada") : intervalo ? "Fora do meio" : "ROI"}
                 </div>
                 <Numero
                   valor={item.roi}
@@ -168,9 +182,10 @@ export function ListaSurebets({
 
             {(item.suspeita || (item.suspeita === undefined && item.roi > 5)) && (
               <p className="mt-2 text-sm font-medium leading-5 text-aviso">
-                Alta demais: quase sempre é jogo trocado ou odd velha. Confira cada perna.
+                {intervalo ? "Bom demais: confira a linha, o mercado e a odd em cada casa." : "Alta demais: quase sempre é jogo trocado ou odd velha. Confira cada perna."}
               </p>
             )}
+            {item.conferir && <p className="mt-2 text-sm font-medium leading-5 text-aviso">{item.conferir}</p>}
 
             <ul className="mt-3 min-w-0 flex-1 divide-y divide-border/70 border-t border-border/70">
               {item.pernas.map((perna, posicao) => (
@@ -183,14 +198,36 @@ export function ListaSurebets({
               ))}
             </ul>
 
+            {faixas && (
+              <dl className="mt-3 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 border-t border-border/70 pt-3 text-sm leading-6">
+                {faixas.map((faixa, n) => (
+                  <div key={faixa.quando} className="contents">
+                    <dt className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{faixa.quando}</dt>
+                    <dd className="text-right">
+                      {lucros ? (
+                        <Dinheiro valor={lucros[n]} cor="sinal" className="font-semibold" />
+                      ) : (
+                        <Numero valor={faixa.lucro} formato="porcentagem" casas={1} cor="sinal" className="font-semibold" />
+                      )}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {intervalo && item.empata != null && (
+              <p className="mt-2 text-sm leading-5 text-muted-foreground">
+                Empata se cair no meio em {porcentagem(item.empata, false)} das vezes.
+              </p>
+            )}
+
             {(conta || item.duplo != null) && (
               <dl className="mt-3 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1 border-t border-border/70 pt-3 text-sm leading-6 text-muted-foreground">
                 {conta && (
                   <>
                     <dt>Total apostado</dt>
                     <dd className="text-right font-medium text-foreground"><Dinheiro valor={conta.apostado} /></dd>
-                    <dt>{duplo && conta.lucroMinimo < 0 ? "Sem duplo, no pior caso" : "Lucro mínimo"}</dt>
-                    <dd className="text-right"><Dinheiro valor={conta.lucroMinimo} cor="sinal" className="text-lg font-semibold" /></dd>
+                    <dt>{duplo && conta.lucroMinimo < 0 ? "Sem duplo, no pior caso" : intervalo ? "No pior caso" : "Lucro mínimo"}</dt>
+                    <dd className="text-right"><Dinheiro valor={lucroMinimo} cor="sinal" className="text-lg font-semibold" /></dd>
                   </>
                 )}
                 {item.duplo != null && (

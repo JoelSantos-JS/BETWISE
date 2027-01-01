@@ -7,6 +7,8 @@ const { reencontrar } = require('./times');
 const { linkDaCasa } = require('./links');
 const { LIGAS, nomeDaLiga } = require('./ligas');
 const { VALIDADE_MS } = require('./datasource');
+const { montarPares } = require('./pares');
+const { NOMES } = require('./mercados');
 
 const hash = s => createHash('sha256').update(String(s)).digest();
 function autorizado(cabecalho, token) {
@@ -35,6 +37,17 @@ function responder(rota, q, fonte) {
     ...s, desde: desde[s.id] || null,
     pernas: s.pernas.map(p => ({ ...p, casaNome: nome(p.casa), iguais: p.iguais.map(nome), emPausa: emPausa(p.casa), ...linkDaCasa(casaPor[p.casa], fonte.semJogo ? null : p.eventoId) }))
   });
+
+  // O que cada casa mandou além do resultado: quantos jogos e quais contas
+  const mercadosLidos = grupos => {
+    const por = new Map();
+    for (const g of grupos) for (const e of g.eventos) if ((e.mercados || []).length) {
+      const k = `${e.casa}|${g.esporte}`, x = por.get(k) || { casa: e.casa, nome: nome(e.casa), esporte: g.esporte, jogos: 0, tipos: new Set() };
+      x.jogos++; for (const m of e.mercados) x.tipos.add(m.alvo === 'saldo' ? 'handicap' : m.alvo === 'ambas' ? 'ambas marcam' : m.alvo === 'empate' ? 'dupla chance' : NOMES[m.conta]);
+      por.set(k, x);
+    }
+    return [...por.values()].map(x => ({ ...x, tipos: [...x.tipos].sort() })).sort((a, b) => a.esporte.localeCompare(b.esporte) * -1 || b.jogos - a.jogos);
+  };
 
   if (rota === '/api/v1/estado') {
     const rel = Object.fromEntries(relatorio().map(r => [r.casa, r]));
@@ -66,7 +79,11 @@ function responder(rota, q, fonte) {
     const jogos = {};
     for (const e of todos) jogos[e.casa] = (jogos[e.casa] || 0) + 1;
     const completa = completar(fonte.relatorio().desde || {});
+    const grupos = fonte.grupos ? fonte.grupos(usados, { fora }) : [];
+    const pares = montarPares(grupos.map(g => ({ ...g, eventos: g.eventos.map(e => ({ ...e, ligaNome: nomeDaLiga(e.ligaId) })) })), casaPor);
+    const par = p => ({ ...completa(p), pernas: completa(p).pernas.map(l => ({ ...l, ...linkDaCasa(casaPor[l.casa], fonte.semJogo ? null : l.eventoId, p.esporte) })) });
     return ok({
+      mercados: { surebets: pares.surebets.map(par), intervalos: pares.intervalos.map(par), conferir: pares.conferir.map(par), lidos: mercadosLidos(grupos) },
       atualizado: atualizado(), parada: parada(),
       casas: fonte.casas().filter(c => c.coleta).map(c => ({ id: c.id, nome: c.nome, jogos: jogos[c.id] || 0 })),
       surebets: montarSurebets(usados).map(completa),

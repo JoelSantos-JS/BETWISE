@@ -156,6 +156,12 @@ export function calcularEntrada(pernas: PernaCalculo[], valor: number, alvo: Alv
   };
 }
 
+/** Lucro em cada faixa de resultado, com os valores que a pessoa vai apostar de verdade (já arredondados). */
+export function lucrosPorCenario(cenarios: { retornos: number[] }[], valores: number[]) {
+  const apostado = valores.reduce((soma, valor) => soma + valor, 0);
+  return cenarios.map(({ retornos }) => Math.round((retornos.reduce((soma, r, i) => soma + r * (valores[i] ?? 0), 0) - apostado) * 100) / 100);
+}
+
 export function tipoOdd(tipo: string | null | undefined) {
   switch (tipo?.toLowerCase()) {
     case "pa":

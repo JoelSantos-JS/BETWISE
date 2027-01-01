@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { calcularEntrada } from "../src/components/odds/formatacao";
+import { calcularEntrada, lucrosPorCenario } from "../src/components/odds/formatacao";
 
 const odds = [2.1, 3.9, 4.6];
 const S = odds.reduce((s, o) => s + 1 / o, 0);
@@ -34,4 +34,13 @@ test("duplo green soma as duas pernas que pagam menos", () => {
   const c = calcularEntrada(pernas, 100, "total", 0.01);
   const r = odds.map((o, i) => o * c.valores[i]).sort((a, b) => a - b);
   assert.ok(Math.abs(c.lucroDuplo - (r[0] + r[1] - 100)) < 1e-9);
+});
+
+test("intervalo: o lucro de cada faixa usa os valores arredondados, e a linha exata devolve", () => {
+  const dois = [{ resultado: "1" as const, odd: 1.9, fracao: 0.5 }, { resultado: "2" as const, odd: 1.9, fracao: 0.5 }];
+  const c = calcularEntrada(dois, 1010, "total", 10);
+  const faixas = [[0, 1.9], [1, 1.9], [1.9, 1.9], [1.9, 0]].map((retornos) => ({ retornos }));
+  const [a, b] = c.valores;
+  assert.deepEqual(lucrosPorCenario(faixas, c.valores), [b * 1.9 - a - b, b * 0.9, (a + b) * 0.9, a * 0.9 - b].map((v) => Math.round(v * 100) / 100));
+  assert.equal(calcularEntrada(dois, 300, "1", 0.01).valores[1], 300);
 });

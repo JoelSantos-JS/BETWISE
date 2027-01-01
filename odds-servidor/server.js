@@ -10,13 +10,17 @@ const { eventosValidos, lerConfig, atualizarCacheDeOdds, lerRelatorio, faltaPara
 const render = require('./lib/render');
 const { chaveEvento } = require('./lib/util');
 
-const { criarVigia, juntarOfertas } = require('./lib/superodds');
+const { criarVigia, juntarOfertas, lerJSON } = require('./lib/superodds');
 const { criarJusto } = require('./lib/justo');
 const { responder, autorizado } = require('./lib/api');
+const { criarEstante, criarLeitor } = require('./lib/estante');
 
+// Todos os mercados dos jogos cujas páginas as Super Odds e o valor justo já leem
+const estante = criarEstante();
 let respostaSuper = null;
 const vigia = criarVigia({
   aoLancar: () => { respostaSuper = null; logoDepois(); }, // lançamento não espera a resposta guardada vencer
+  aoLerJogo: (casa, id, evento, oferta) => estante.doV2(casa, id, evento, oferta),
   pausaDaCasa,
   negouAcesso,
   oddMaxima: lerConfig().superOddMaxima,
@@ -31,7 +35,14 @@ const justo = criarJusto({
   eventos: eventosValidos,
   contrario: i => vigia.precoDosDoisLados(i),
   ligada: id => lerConfig().casas.some(c => c.id === id && c.coleta),
-  emPausa: id => Date.now() < pausaDaCasa(id)
+  emPausa: id => Date.now() < pausaDaCasa(id),
+  aoLerJogo: (casa, id, d, item) => estante.doMatches(casa, id, d, { esporte: { 66: 'futebol', 67: 'basquete' }[item.esporteId], inicio: item.inicio, liga: item.liga })
+});
+// Desligado até casas.json ter "mercados" na casa: sem isso, nenhum pedido a mais
+const leitor = criarLeitor({
+  casas: () => lerConfig().casas, estante, eventos: eventosValidos, buscar: lerJSON,
+  parada: id => Date.now() < pausaDaCasa(id) || Date.now() < vigia.pausaAte(id),
+  integracao: Object.fromEntries(vigia.casas.map(c => [c.id, c.integracao]))
 });
 const JUSTO_MS = 15e3;
 let ultimoJusto = 0, marcado = null;
@@ -49,7 +60,9 @@ const fonte = {
   eventos: () => eventosValidos(),
   relatorio: () => lerRelatorio(),
   casas: () => lerConfig().casas,
-  superodds: () => superoddsAgora()
+  superodds: () => superoddsAgora(),
+  grupos: (eventos, opcoes) => estante.grupos(eventos, opcoes),
+  leitor: () => leitor.situacao()
 };
 function superoddsAgora() {
   const agora = Date.now();
@@ -274,6 +287,7 @@ function iniciarServidor() {
     // Só lê as casas depois de conseguir atender
     vigia.ligar();
     setInterval(valorJusto, JUSTO_MS).unref();
+    setInterval(() => { leitor.volta().catch(e => console.error('Falha no leitor de mercados:', e.message)); }, 3000).unref();
     agendarBuscaPeriodica();
   });
   server.on('error', (e) => {

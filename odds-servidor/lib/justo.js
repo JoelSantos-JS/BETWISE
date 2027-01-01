@@ -107,7 +107,7 @@ const lerPagina = async url => {
  * contrario: item -> { odd, lados, casaNome }: a mesma aposta sem turbo e o lado contrário na casa parceira, ou null
  * emPausa: a casa pediu calma na leitura comum
  */
-function criarJusto({ buscar = lerPagina, agora = Date.now, eventos = () => [], contrario = async () => null, ligada = () => true, emPausa = () => false } = {}) {
+function criarJusto({ buscar = lerPagina, agora = Date.now, eventos = () => [], contrario = async () => null, ligada = () => true, emPausa = () => false, aoLerJogo = () => {} } = {}) {
   const contas = new Map(); // id da oferta -> { em, justas: [{ odd, fonte }] }
   let lista = { em: 0, jogos: [] }, pausa = 0, lendo = false;
   // A odd sem turbo entra na chave: se o preço do jogo mudou, a conta velha não serve
@@ -144,7 +144,8 @@ function criarJusto({ buscar = lerPagina, agora = Date.now, eventos = () => [], 
         const jogo = await acharJogo(item);
         if (jogo && /^\d+$/.test(jogo.id) && jogada7Livre()) { // a pausa pode ter chegado durante a lista
           if (!paginas.has(jogo.id)) paginas.set(jogo.id, pagina(`${SITE}/api/matches/${jogo.id}`));
-          const d = await paginas.get(jogo.id);
+          const nova = !paginas.get(jogo.id).lida, d = await paginas.get(jogo.id);
+          if (nova) { paginas.get(jogo.id).lida = true; try { aoLerJogo('jogada7', jogo.id, d, item); } catch { /* o valor justo não depende disto */ } }
           const nomes = {};
           if (d && d.teams) for (const t of item.jogo.split(' x ')) {
             const bate = [d.teams.home.name, d.teams.away.name].filter(n => plano(n) === plano(t) || (item.esporteId === 66 && mesmoTime(n, t)));

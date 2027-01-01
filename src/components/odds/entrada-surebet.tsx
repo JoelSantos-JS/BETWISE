@@ -18,9 +18,9 @@ import { IconeCasa } from "./icone-casa";
 
 const alvos: { id: AlvoValor; nome: string }[] = [
   { id: "total", nome: "Total a distribuir" },
-  { id: "1", nome: "Valor no 1" },
+  { id: "1", nome: "Valor no 1 ou Mais" },
   { id: "X", nome: "Valor no X" },
-  { id: "2", nome: "Valor no 2" },
+  { id: "2", nome: "Valor no 2 ou Menos" },
 ];
 
 const passos = [
@@ -162,7 +162,9 @@ export function CampoEntrada({ entrada }: { entrada: Entrada }) {
           ? "Informe um valor maior que zero, com até duas casas decimais."
           : preferencias.alvo === "total"
             ? "Digite o total para ver quanto colocar em cada perna."
-            : `Digite quanto já está (ou cabe) no ${preferencias.alvo}. As outras pernas saem desse valor.`}
+            : preferencias.alvo === "X"
+              ? "Digite quanto já está (ou cabe) no X. Só vale para entradas com empate."
+              : `Digite quanto já está (ou cabe) na ${preferencias.alvo === "1" ? "primeira" : "última"} perna. As outras saem desse valor.`}
       </p>
     </div>
   );
