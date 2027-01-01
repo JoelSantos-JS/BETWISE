@@ -123,6 +123,8 @@ const MENU_MS = 30 * 60e3;       // campeonatos de basquete
  */
 function criarLeitor({ casas, estante, eventos = () => [], buscar, parada = () => false, agora = Date.now, integracao = {} }) {
   const estado = new Map(), lidas = new Map();
+  // Casas do mesmo fornecedor mandam o mesmo jogo, com o mesmo número e quase sempre a mesma odd: elas se revezam, e cada jogo se renova antes
+  const lidasNoGrupo = new Map(), noGrupo = (c, id) => `${c.coleta}|${id.split(':').pop()}`;
   const de = id => { if (!estado.has(id)) estado.set(id, { pausa: 0, dura: 0, proximo: 0, lendo: false, pedidos: [], listaEm: 0, menuEm: 0, ligas: [], jogos: [] }); return estado.get(id); };
   const ligadas = () => casas().filter(c => c.coleta && /^(v2|matches)$/.test(c.coleta) && c.mercados && Number(c.mercados.porMinuto) > 0);
   const limpa = c => String(c.base || c.site).replace(/\/+$/, '');
@@ -134,13 +136,15 @@ function criarLeitor({ casas, estante, eventos = () => [], buscar, parada = () =
       if (c.coleta === 'v2' && t - e.menuEm >= MENU_MS) return { tipo: 'menu', url: `${limpa(c)}/menu/championships?sportId=67` };
       if (t - e.listaEm >= LISTA_MS && (c.coleta !== 'v2' || e.ligas.length)) return { tipo: 'lista', url: c.coleta === 'v2' ? `${limpa(c)}/events?championshipId=${encodeURIComponent(e.ligas[0])}&pageSize=40&page=1` : `${limpa(c)}/api/matches?status=prematch&esporte=basketball` };
     }
-    const todos = eventos(), grupos = new Map();
+    const todos = eventos(), grupos = new Map(), coleta = Object.fromEntries(casas().map(x => [x.id, x.coleta])), fornecedores = new Map();
+    for (const x of todos) fornecedores.set(x.chave, (fornecedores.get(x.chave) || new Set()).add(coleta[x.casa]));
     for (const x of todos) grupos.set(x.chave, (grupos.get(x.chave) || new Set()).add(x.casa));
     const jogos = [...todos.filter(x => x.casa === c.id && grupos.get(x.chave).size > 1), ...e.jogos].filter(x => {
       const falta = Date.parse(x.inicio) - t; return falta > 0 && falta <= ADIANTE_MS && /:\d+$/.test(x.id) && t - (lidas.get(x.id) || 0) >= RELER_MS;
     });
-    // Primeiro o que nunca foi lido ou foi lido há mais tempo; no empate, o que começa antes
-    jogos.sort((a, b) => (lidas.get(a.id) || 0) - (lidas.get(b.id) || 0) || Date.parse(a.inicio) - Date.parse(b.inicio));
+    // Primeiro o jogo que está nos dois fornecedores com página (é deles que sai surebet de escanteio e cartão). Depois, o que o grupo leu há mais tempo
+    const soUm = x => (x.chave && !(fornecedores.get(x.chave).has('v2') && fornecedores.get(x.chave).has('matches')) ? 1 : 0), vez = x => lidasNoGrupo.get(noGrupo(c, x.id)) || 0;
+    jogos.sort((a, b) => soUm(a) - soUm(b) || vez(a) - vez(b) || (lidas.get(a.id) || 0) - (lidas.get(b.id) || 0) || Date.parse(a.inicio) - Date.parse(b.inicio));
     return jogos.length ? { tipo: 'jogo', jogo: jogos[0], url: pagina(c, jogos[0].id.split(':').pop()) } : null;
   }
 
@@ -160,14 +164,14 @@ function criarLeitor({ casas, estante, eventos = () => [], buscar, parada = () =
 
   /** Uma volta: no máximo um pedido por casa. Chame a cada poucos segundos. */
   async function volta() {
-    for (const [k, t] of lidas) if (agora() - t > 3600e3) lidas.delete(k);
+    for (const m of [lidas, lidasNoGrupo]) for (const [k, t] of m) if (agora() - t > 3600e3) m.delete(k);
     await Promise.all(ligadas().map(async c => {
       const e = de(c.id), t = agora();
       if (e.lendo || t < e.pausa || t < e.proximo || parada(c.id)) return;
       const p = escolher(c, e, t); if (!p) return;
       e.lendo = true; e.proximo = t + 60e3 / Math.min(20, Number(c.mercados.porMinuto));
       e.pedidos = [...e.pedidos.filter(x => t - x < 60e3), t];
-      if (p.jogo) lidas.set(p.jogo.id, t); // mesmo se falhar: não insiste no mesmo jogo
+      if (p.jogo) { lidas.set(p.jogo.id, t); lidasNoGrupo.set(noGrupo(c, p.jogo.id), t); } // mesmo se falhar: não insiste no mesmo jogo
       try { interpretar(c, e, p, await buscar(p.url), agora()); e.dura = 0; } catch (erro) {
         if (p.tipo === 'menu') e.menuEm = t; if (p.tipo === 'lista') e.listaEm = t;
         const r = /HTTP (401|403|429|503)/.exec(erro.message);

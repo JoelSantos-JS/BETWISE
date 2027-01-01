@@ -63,7 +63,7 @@ Confira sempre a odd no site da casa antes de apostar. PA (pagamento antecipado)
 - Os dois lados de uma linha na mesma casa precisam somar entre 99% e 135%. Fora disso a linha cai, porque o mercado foi entendido errado.
 
 Os mercados vêm da lista de jogos de cada casa, das páginas que as Super Odds e o valor justo abrem e, desde 01/01/2027 (ok do Joel), da página dos jogos em sete casas. VelvetSpin e Bettou ficam sem essa leitura: já pedem para ir mais devagar.
-Para ler a página dos outros jogos, ponha na casa `"mercados": { "porMinuto": 4, "basquete": true }`. É o teto de pedidos desse leitor por minuto, um por vez, só para jogos das próximas 24 horas. **Aumenta os pedidos à casa: só com o ok do Joel.** Sem esse campo, o leitor não faz nada.
+Para ler a página dos outros jogos, ponha na casa `"mercados": { "porMinuto": 4, "basquete": true }`. É o teto de pedidos desse leitor por minuto, um por vez, só para jogos das próximas 24 horas. **Aumenta os pedidos à casa: só com o ok do Joel.** Sem esse campo, o leitor não faz nada. Casas do mesmo fornecedor mandam a mesma odd: elas se revezam nos jogos, e os que estão nos dois fornecedores vêm antes.
 
 Para ver como cada casa escreve os mercados, na VPS: `ODDS_CONFERIR=vps node vps/amostras.js todas`. Grava `amostras/resumo.txt`.
 
