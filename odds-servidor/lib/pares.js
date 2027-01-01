@@ -219,7 +219,7 @@ function trio(grupos, jogo, casas) {
       if (!(roi > 1e-9) || new Set(legs.map(l => l.casa)).size < 2) continue;
       const regras = [[0, 1], [0, 2], [1, 2]].filter(([i, j]) => legs[i].casa !== legs[j].casa).map(([i, j]) => compararRegras(m, legs[i], legs[j], casas));
       if (regras.includes(false)) continue;
-      const falta = regras.find(Boolean) || null;
+      const falta = [desencontro(m, [a, c]), desencontro(x, [b]), regras.find(Boolean)].filter(Boolean).join(' ') || null;
       // Sem nada a conferir vem antes; depois, o maior lucro
       if (!achado || (!falta && achado.falta) || (Boolean(falta) === Boolean(achado.falta) && roi > achado.roi)) achado = { legs, S, roi, falta };
     }

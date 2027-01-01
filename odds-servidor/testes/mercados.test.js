@@ -308,3 +308,10 @@ test('a casa paga dois preços pela mesma aposta: vai para conferir, com o aviso
   const r = jogo(2.2, 1.5); assert.equal(r.surebets.length, 0); assert.equal(r.conferir.length, 1); assert.match(r.conferir[0].conferir, /1,96 e 1,50 pela mesma aposta/);
   assert.equal(jogo(2.1, 1.8).surebets.length, 1, 'diferença pequena é normal');
 });
+
+test('dois preços para a mesma aposta também avisa na entrada de três resultados', () => {
+  const t = ['Como', 'Lecce'], casa = (c, [a, x, b], lecce) => ev(c, [...fut('Cartões 1x2', [s('Como', a), s('Empate', x), s('Lecce', b)], t), ...fut('Handicap cartões', [s('Como (+0,5)', 2.2), s('Lecce (-0,5)', lecce)], t)], { mandante: 'Como', visitante: 'Lecce' });
+  const tres = lecce => { const r = montarPares([{ esporte: 'futebol', eventos: [casa('99play', [3.2, 4.4, 1.96], lecce), casa('br365', [3.9, 4.4, 1.7], 1.6)] }], casas), so = l => l.filter(p => p.pernas.length === 3); return [so(r.surebets).length, so(r.conferir)]; };
+  const [certas, conferir] = tres(1.5); assert.equal(certas, 0); assert.match(conferir[0].conferir, /1,96 e 1,50 pela mesma aposta/);
+  assert.equal(tres(1.8)[0], 1, 'preços parecidos seguem como surebet');
+});
