@@ -261,3 +261,14 @@ test('página dos jogos: ligada com teto baixo, e nunca em casa que recusa acess
   assert.deepEqual(ligadas.map(c => c.id).sort(), ['99play', 'amazonia', 'betaro', 'br365', 'chute', 'jogada7', 'superscore']);
   for (const c of ligadas) { assert.ok(/^(v2|matches)$/.test(c.coleta), c.id); assert.ok(c.mercados.porMinuto <= 4, c.id); assert.ok(!c.intervaloMin, c.id); }
 });
+
+test('intervalo só aparece quando o meio paga a perda: -4,5 com +5 fica de fora, -3,5 com +6,5 entra', () => {
+  const nba = (casa, m) => ev(casa, m, { mandante: N[0], visitante: N[1] });
+  const h = (a, b, oa = 1.9, ob = 1.9) => bas('Handicap (incluindo prorrogação)', [s(`${N[0]} (${a})`, oa), s(`${N[1]} (${b})`, ob)]);
+  const par = (x, y, o = 1.87) => paresDoJogo([nba('99play', h(`-${x}`, `+${x}`, o, 1.8)), nba('br365', h(`-${y}`, `+${y}`, 1.8, o))], casas, 'basquete').filter(p => p.tipo === 'intervalo');
+  assert.deepEqual(par('4,5', '5'), []); assert.deepEqual(par('4,5', '5,5'), []); assert.deepEqual(par('13,5', '14'), []);
+  assert.equal(par('3,5', '6,5', 1.9).length, 1);
+  assert.deepEqual(paresDoJogo([ev('99play', fut('Total de gols', mais(2.5, 1.95, 1.85))), ev('jogada7', fut('Total de gols', mais(3, 2.1, 1.95)))], casas), [], 'com 3 gols, uma só devolve');
+  // Um gol de meio vale: 2,5 com 3,5 só precisa de 3 gols exatos
+  assert.equal(paresDoJogo([ev('99play', fut('Total de gols', mais(2.5, 1.9, 1.85))), ev('jogada7', fut('Total de gols', mais(3.5, 2.1, 1.9)))], casas).filter(p => p.tipo === 'intervalo').length, 1);
+});

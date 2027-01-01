@@ -58,7 +58,7 @@ Confira sempre a odd no site da casa antes de apostar. PA (pagamento antecipado)
 - **Fora:** mercado de jogador, placar exato, combinados e qualquer nome que o código não conheça inteiro.
 - Só cruza o mesmo jogo, mercado, time, período e regra, em casas diferentes. Cartão amarelo, cartão e ponto de cartão nunca se misturam.
 - A conta é feita resultado por resultado. Linha inteira pode devolver a aposta, e as de ,25 e ,75 devolvem metade: o lucro mostrado é o do pior caso, e a tela avisa quando um número exato devolve tudo.
-- **Intervalo:** mais de 220 numa casa e menos de 227 na outra. Perde um pouco fora do meio (até 8%) e ganha as duas dentro dele. Não é lucro garantido.
+- **Intervalo:** mais de 220 numa casa e menos de 227 na outra. Perde um pouco fora do meio (até 8%) e ganha as duas dentro dele. Não é lucro garantido. Só aparece se algum resultado pagar as duas apostas inteiras e se, na média, o meio compensar a perda: -4,5 com +5 fica de fora.
 - **Conferir:** quando não dá para saber se as duas casas seguem a mesma regra (prorrogação no basquete; cartões, faltas, chutes e impedimentos entre fornecedores diferentes). Depois de conferir na casa, anote em `casas.json`, por exemplo `"regras": { "prorrogacao": "com", "cartoes": "vermelho vale 1" }`. Textos iguais cruzam como surebet; diferentes nunca cruzam.
 - Os dois lados de uma linha na mesma casa precisam somar entre 99% e 135%. Fora disso a linha cai, porque o mercado foi entendido errado.
 
