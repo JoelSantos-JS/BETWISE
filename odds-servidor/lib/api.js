@@ -58,7 +58,7 @@ function responder(rota, q, fonte) {
       })
     });
   }
-  if (rota === '/api/v1/superodds') return { status: 200, corpo: fonte.superodds() };
+  if (rota === '/api/v1/superodds') return { status: 200, corpo: { ...fonte.superodds(), enviado: Date.now() } };
   if (rota === '/api/v1/surebets') {
     // fora=id,id: casas em que a pessoa não aposta. A conta é refeita com as que sobram.
     const fora = new Set((q.get('fora') || '').split(',').filter(Boolean));

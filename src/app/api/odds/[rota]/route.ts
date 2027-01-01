@@ -19,14 +19,14 @@ function passou(uid: string) {
   }
   return ++u.n > 240;
 }
-type Leitura = { status: number; corpo: unknown };
+type Leitura = { status: number; corpo: unknown; chegou: number };
 const recentes = new Map<string, { ate: number; leitura: Promise<Leitura> }>();
 function lerVps(alvo: string, senha: string): Promise<Leitura> {
   const agora = Date.now(), r = recentes.get(alvo);
   if (r && r.ate > agora) return r.leitura;
   for (const [k, v] of recentes) if (v.ate <= agora) recentes.delete(k);
   const leitura = fetch(alvo, { headers: { Authorization: `Bearer ${senha}` }, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(8000) })
-    .then(async (x) => ({ status: x.status, corpo: x.ok ? await x.json() : null }));
+    .then(async (x) => ({ status: x.status, corpo: x.ok ? await x.json() : null, chegou: Date.now() }));
   leitura.catch(() => recentes.delete(alvo));
   recentes.set(alvo, { ate: agora + 1500, leitura });
   return leitura;
@@ -52,7 +52,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ rota
     const r = await lerVps(alvo.href, ODDS_API_TOKEN);
     if (r.status === 404) return falha('nao_encontrado', 404);
     if (r.status !== 200) return falha('fora_do_ar', 502);
-    return Response.json(r.corpo, { headers: { 'Cache-Control': 'no-store' } });
+    // Quanto a resposta ficou guardada aqui: entra na conta do atraso do aviso
+    const corpo = rota === 'superodds' ? { ...(r.corpo as object), guardada: Date.now() - r.chegou } : r.corpo;
+    return Response.json(corpo, { headers: { 'Cache-Control': 'no-store' } });
   } catch {
     return falha('fora_do_ar', 502);
   }

@@ -27,6 +27,7 @@ import {
   ConteudoOdds,
 } from "@/components/odds/leitura-odds";
 import { SituacaoSuperOdds } from "@/components/odds/situacao-superodds";
+import { naCasa } from "@/lib/odds/superodds";
 import type { RespostaSuperOdds, SuperOdd } from "@/lib/odds/tipos";
 import { useOdds } from "@/lib/odds/usar-odds";
 
@@ -83,6 +84,7 @@ export default function SuperOddsPage() {
           <AvisoSuperOdds
             dados={leitura.dados}
             minimo={minimo}
+            casa={preferencias.casa}
             prontas={prontas}
             semLeitura={leitura.falha !== null}
           />
@@ -93,10 +95,9 @@ export default function SuperOddsPage() {
         {(dados) => {
           if (!prontas) return <Carregando linhas={2} />;
 
-          const daCasa = dados.itens.filter(
-            (item) =>
-              !preferencias.casa || item.ids.includes(preferencias.casa)
-          );
+          const daCasa = dados.itens
+            .filter((item) => !preferencias.casa || item.ids.includes(preferencias.casa))
+            .map((item) => naCasa(item, preferencias.casa));
           const todas = daCasa.filter((item) => confirmada(item, dados.casas));
           const ocultas = daCasa.length - todas.length;
 

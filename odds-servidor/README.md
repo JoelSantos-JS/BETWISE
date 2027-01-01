@@ -65,7 +65,9 @@ Se a casa manda `ETag`, a leitura seguinte usa `If-None-Match`: sem mudança, el
 
 ## Super Odds
 
-A vitrine de cada casa é lida a cada 10 s e a contagem por jogo a cada 20 s. Deixe a aba aberta e clique em `Ligar aviso com som`.
+A vitrine de cada casa é lida a cada 10 s e a contagem por jogo a cada 20 s. Casas com a mesma lista (Betaro e VelvetSpin) leem a vitrine intercaladas, uma no segundo 0 e a outra no 5: o lançamento é visto a cada 5 s sem nenhum pedido a mais. Se uma pausa, a outra não acelera.
+O lançamento é avisado antes do detalhe do jogo e da conta da surebet, que entram depois no mesmo aviso. Com o aviso ligado, a tela mostra quanto passou entre o servidor ver a oferta e o aviso sair; a medida fica só na memória.
+ Deixe a aba aberta e clique em `Ligar aviso com som`.
 O que já estava no ar ao ligar não conta como lançamento. O servidor não grava histórico: em `data/` fica só a última leitura das odds, com as pausas.
 A surebet só aparece se a Golden Boost estiver confirmada no jogo e o lado contrário cobrir todos os resultados.
 

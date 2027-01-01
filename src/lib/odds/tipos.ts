@@ -16,10 +16,14 @@ export type SuperOdd = {
   inicio: number; selo: string; golden: boolean; novosJogadores: boolean; limite: number | null; pernas: Perna[];
   base: number; odd: number; aumento: number; novaEm: number | null; subiuDe?: number; link: string;
   apostas?: number; esgotada?: boolean;
+  /** O jogo em cada casa da oferta: endereço, apostas feitas e se esgotou nela. */
+  porCasa?: Record<string, { link?: string | null; apostas?: number; esgotada?: boolean }>;
   surebet?: { lucro: number; parte: number; lados: LadoContrario[] };
 };
 export type RespostaSuperOdds = {
   agora: number; itens: SuperOdd[]; exemplo?: boolean;
+  /** Para medir o atraso do aviso: hora do envio pelo servidor, tempo guardada na ponte e duração do pedido (ms). */
+  enviado?: number; guardada?: number; trajeto?: number;
   casas: { id: string; nome: string; erro: string | null; pronta: boolean; atrasados: number; idade: number | null }[];
 };
 

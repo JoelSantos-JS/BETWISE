@@ -10,10 +10,12 @@ const { eventosValidos, lerConfig, atualizarCacheDeOdds, lerRelatorio, faltaPara
 const render = require('./lib/render');
 const { chaveEvento } = require('./lib/util');
 
-const { criarVigia } = require('./lib/superodds');
+const { criarVigia, juntarOfertas } = require('./lib/superodds');
 const { responder, autorizado } = require('./lib/api');
 
+let respostaSuper = null;
 const vigia = criarVigia({
+  aoLancar: () => { respostaSuper = null; }, // lançamento não espera a resposta guardada vencer
   pausaDaCasa,
   negouAcesso,
   oddMaxima: lerConfig().superOddMaxima,
@@ -23,8 +25,6 @@ const vigia = criarVigia({
   }
 });
 
-// Junta a mesma superodd que aparece em mais de uma casa (Betaro e VelvetSpin usam a mesma lista).
-let respostaSuper = null;
 const fonte = {
   eventos: () => eventosValidos(),
   relatorio: () => lerRelatorio(),
@@ -34,20 +34,9 @@ const fonte = {
 function superoddsAgora() {
   const agora = Date.now();
   if (respostaSuper && agora - respostaSuper.agora < 2000) return respostaSuper;
-  const juntas = new Map();
-  for (const i of vigia.listar()) {
-    const chave = `${i.id}|${i.odd}`;
-    const j = juntas.get(chave);
-    if (!j) { juntas.set(chave, { ...i, chave, ids: [i.casa], casas: [i.casaNome] }); continue; }
-    const ids = [...j.ids, i.casa], casas = [...j.casas, i.casaNome];
-    const novaEm = j.novaEm && i.novaEm ? Math.min(j.novaEm, i.novaEm) : j.novaEm || i.novaEm;
-    // Link, disponibilidade e cálculo vêm sempre da mesma casa: a que ainda dá para apostar
-    const nota = x => (x.esgotada ? 0 : 2) + (x.surebet ? 1 : 0);
-    juntas.set(chave, { ...(nota(i) > nota(j) ? i : j), chave, ids, casas, novaEm });
-  }
-  for (const j of juntas.values()) for (const c of vigia.espelhos(j.ids)) { j.ids.push(c.id); j.casas.push(c.nome); }
+  const itens = juntarOfertas(vigia);
   respostaSuper = {
-    agora, itens: [...juntas.values()], recusas: vigia.recusas.filter(r => agora - r.em < 600e3),
+    agora, itens, recusas: vigia.recusas.filter(r => agora - r.em < 600e3),
     casas: vigia.casas.map(c => ({ id: c.id, nome: c.nome, erro: vigia.estado[c.id].erro, pronta: vigia.estado[c.id].pronta, atrasados: vigia.estado[c.id].atrasados, idade: vigia.estado[c.id].ok ? agora - vigia.estado[c.id].ok : null }))
   };
   return respostaSuper;

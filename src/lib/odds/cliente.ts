@@ -16,6 +16,7 @@ export async function lerOdds<T>(rota: RotaOdds, parametros: Record<string, stri
     if (!token) throw new ErroOdds('sem_login');
   }
   const busca = new URLSearchParams(parametros).toString();
+  const saida = performance.now();
   let r: Response;
   try {
     r = await fetch(`/api/${exemplo ? 'odds-exemplo' : 'odds'}/${rota}${busca ? `?${busca}` : ''}`, { headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store', signal: sinal });
@@ -23,7 +24,10 @@ export async function lerOdds<T>(rota: RotaOdds, parametros: Record<string, stri
     if (sinal?.aborted) throw e;
     throw new ErroOdds('fora_do_ar');
   }
-  if (r.ok) return r.json();
+  if (r.ok) {
+    const corpo = await r.json();
+    return rota === 'superodds' ? { ...corpo, trajeto: performance.now() - saida } : corpo;
+  }
   const corpo = await r.json().catch(() => null);
   const motivos: FalhaOdds[] = ['nao_configurado', 'sem_login', 'nao_encontrado'];
   throw new ErroOdds(motivos.includes(corpo?.erro) ? corpo.erro : 'fora_do_ar');

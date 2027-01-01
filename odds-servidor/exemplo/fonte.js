@@ -42,7 +42,7 @@ function montar(inicio) {
   for (const e of eventos) casasDoJogo.set(e.chave, (casasDoJogo.get(e.chave) || new Set()).add(e.casa));
   const site = Object.fromEntries(casas.map(c => [c.id, c.site]));
   const itens = dados.superodds.map(i => ({
-    ...i, inicio: i.inicio + passo, fim: i.fim + passo, primeira: i.primeira + passo, novaEm: null, link: site[i.casa],
+    ...i, inicio: i.inicio + passo, fim: i.fim + passo, primeira: i.primeira + passo, novaEm: null, link: site[i.casa], porCasa: Object.fromEntries(i.ids.map(id => [id, { link: site[id] || null }])),
     surebet: i.surebet && { ...i.surebet, lados: i.surebet.lados.map(l => ({ ...l, link: site[l.casa] || null })) }
   }));
   return { inicio, eventos, casasDoJogo, itens, desde: Object.fromEntries(montarSurebets(eventos).map((s, n) => [s.id, inicio - n * 200e3])) };

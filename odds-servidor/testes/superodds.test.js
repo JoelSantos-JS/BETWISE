@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { criarVigia, ladoContrario, calcularSurebet, casasLigadas, TODAS } = require('../lib/superodds');
+const { criarVigia, juntarOfertas, ladoContrario, calcularSurebet, casasLigadas, TODAS } = require('../lib/superodds');
 const { classificar, soPrincipais } = require('../lib/ligas');
 
 const o = (id, label, typeId, price, status = 0) => ({ id, label, typeId, price, status });
@@ -208,4 +208,90 @@ test('link abre direto no jogo em todas as casas ligadas', () => {
   assert.equal(link('velvet', 17666502), 'https://velvetspin.fun/sports#/sport/66/event/17666502');
   assert.ok(casas.filter(c => c.coleta).every(c => linkDaCasa(c, `${c.id}:1`).noJogo));
   assert.deepEqual(linkDaCasa(casas.find(c => c.id === 'chute'), null), { link: 'https://br-chutedasorte.com', noJogo: false });
+});
+
+// ---------- ritmo das leituras ----------
+// Roda a vigia de verdade com o relógio de mentira e anota a hora de cada pedido.
+async function rodarVigia(t, { min = 10, ids = ['betaro', 'velvet'], responde = () => null, ...opcoes }) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: t0 });
+  const pedidos = [];
+  const buscar = async u => {
+    const casa = TODAS.find(c => u.startsWith(c.base)).id, tipo = u.includes('/events/') ? 'detalhe' : u.includes('boosts') ? 'contagem' : u.includes('eventId=') ? 'jogo' : 'vitrine';
+    pedidos.push({ casa, tipo, s: (Date.now() - t0) / 1000 });
+    const r = responde(casa, tipo, Date.now() - t0); if (r) return r;
+    return { data: tipo === 'contagem' ? {} : tipo === 'detalhe' ? {} : [] };
+  };
+  const v = criarVigia({ casas: TODAS.filter(c => ids.includes(c.id)), buscar, avisar: false, ...opcoes });
+  v.ligar();
+  for (let n = 0; n < min * 240; n++) { t.mock.timers.tick(250); for (let k = 0; k < 6; k++) await new Promise(setImmediate); }
+  v.desligar(); t.mock.timers.reset();
+  return { v, pedidos, de: (casa, tipo) => pedidos.filter(p => p.casa === casa && p.tipo === tipo && p.s < min * 60).map(p => p.s) };
+}
+const passos = l => l.slice(1).map((s, i) => s - l[i]);
+
+test('Betaro e VelvetSpin se intercalam: a lista é vista a cada 5 s, com 6 leituras por minuto em cada uma', async t => {
+  const { de } = await rodarVigia(t, {});
+  const b = de('betaro', 'vitrine'), v = de('velvet', 'vitrine');
+  assert.deepEqual([b.length, v.length], [60, 60], '10 minutos: 6 por minuto em cada casa');
+  assert.ok(passos([...b, ...v].sort((x, y) => x - y)).every(p => p === 5), 'sempre 5 s entre uma e outra');
+  assert.equal(de('betaro', 'contagem').length, 30); assert.equal(de('velvet', 'contagem').length, 0);
+});
+test('se uma das duas está em calma ou recusa, a outra não acelera', async t => {
+  const calma = await rodarVigia(t, { min: 5, pausaDaCasa: id => (id === 'velvet' ? Infinity : 0) });
+  assert.ok(passos(calma.de('betaro', 'vitrine')).every(p => p === 10)); assert.ok(passos(calma.de('velvet', 'vitrine')).every(p => p === 30));
+});
+test('recusada a vitrine da Betaro, a VelvetSpin segue a cada 10 s e a Betaro para', async t => {
+  const r = await rodarVigia(t, { min: 5, responde: (casa, tipo) => { if (casa === 'betaro' && tipo === 'vitrine') throw new Error('HTTP 403'); } });
+  assert.ok(passos(r.de('velvet', 'vitrine')).every(p => p === 10));
+  assert.equal(r.de('betaro', 'vitrine').length, 1, 'negou: 5 minutos sem pedir');
+});
+test('resposta lenta pula a hora perdida, nunca faz duas leituras seguidas', async t => {
+  const r = await rodarVigia(t, { min: 5, responde: (casa, tipo) => (casa === 'betaro' && tipo === 'vitrine' ? new Promise(ok => setTimeout(() => ok({ data: [] }), 12e3)) : null) });
+  assert.ok(passos(r.de('betaro', 'vitrine')).every(p => p === 20));
+});
+
+test('o jogo que mudou passa na frente do detalhe e da varredura, sem passar de 2 pedidos por vez', async () => {
+  const soltar = []; let juntos = 0, pico = 0; const ordem = [];
+  const v = criarVigia({ casas: [br], avisar: false, agora: () => t0, buscar: u => {
+    if (u.includes('boosts')) return Promise.resolve({ data: { ...mundo } });
+    ordem.push(u.match(/eventId=(\d+)/)?.[1] ?? 'd' + u.match(/events\/(\d+)/)[1]); pico = Math.max(pico, ++juntos);
+    return new Promise(ok => soltar.push(() => { juntos--; ok({ data: [] }); }));
+  } });
+  const mundo = { 1: 1, 2: 1, 3: 1, 4: 1 }, respira = async () => { for (let k = 0; k < 8; k++) await new Promise(setImmediate); };
+  const esvazia = async () => { await respira(); while (soltar.length) { soltar.shift()(); await respira(); } };
+  const a = v.lerContagem(br); await esvazia(); await a; ordem.length = 0;
+  const varre = v.varrer(br); await respira(); assert.deepEqual(ordem, ['1', '2']);
+  mundo[9] = 1; const c = v.lerContagem(br); await respira(); // surgiu oferta no jogo 9 com a varredura no meio
+  await esvazia(); await Promise.all([varre, c]);
+  assert.equal(ordem[2], '9'); assert.equal(pico, 2);
+  assert.deepEqual([...ordem].sort(), ['1', '2', '3', '4', '9'], 'nenhum jogo é lido em dobro');
+});
+test('o detalhe ocupa só uma vaga: a oferta é registrada sem esperar por ele', async () => {
+  let t = t0, presos = 0, avisos = 0; const lista = [];
+  const v = criarVigia({ casas: [br, TODAS[1]], avisar: false, agora: () => t, aoLancar: n => { avisos += n.length; }, buscar: async u => {
+    if (u.includes('/events/')) { presos++; return new Promise(() => {}); } // o detalhe nunca responde
+    if (u.includes('boosts')) return { data: { 1: lista.length } };
+    return { data: [...lista] };
+  } });
+  await v.lerContagem(br); await v.lerVitrine(br);
+  t += 10e3; lista.push(promo(1), promo(2, { eventId: 2, price: 1.7 })); await v.lerVitrine(br);
+  assert.equal(avisos, 2); assert.equal(v.listar().filter(i => i.novaEm === t).length, 2);
+  lista.push(promo(3, { price: 1.9 })); await v.lerContagem(br); // lê o jogo mesmo com detalhe preso
+  assert.ok(v.listar().some(i => i.id === '3')); assert.ok(presos <= 2, 'um por casa');
+});
+test('oferta nas duas casas traz o jogo e a disponibilidade de cada uma', async () => {
+  const casas = TODAS.filter(c => ['betaro', 'velvet'].includes(c.id)), [b, vel] = casas;
+  const v = criarVigia({ casas, avisar: false, agora: () => t0, buscar: async u => {
+    if (u.includes('/events/')) return { data: { event: { markets: [] }, superOdds: [{ id: 1, price: 1.5, count: u.startsWith(b.base) ? 2000 : 10, exhausted: u.startsWith(b.base) }] } };
+    return { data: u.includes('boosts') ? { 1: 1 } : [promo(1)] };
+  } });
+  await v.lerVitrine(b);
+  assert.deepEqual(juntarOfertas(v)[0].porCasa.velvet, undefined, 'sem resposta da VelvetSpin, ela não entra');
+  await v.lerVitrine(vel); await v.atualizarDetalhes();
+  const [o] = juntarOfertas(v);
+  assert.deepEqual(o.ids, ['betaro', 'velvet']);
+  assert.deepEqual(o.porCasa, {
+    betaro: { link: 'https://betarobet.com/sports#/sport/66/event/1', apostas: 2000, esgotada: true },
+    velvet: { link: 'https://velvetspin.fun/sports#/sport/66/event/1', apostas: 10, esgotada: false }
+  });
 });
