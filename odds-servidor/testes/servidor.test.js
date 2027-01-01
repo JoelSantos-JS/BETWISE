@@ -71,3 +71,19 @@ test('respostas grandes saem comprimidas para quem aceita, e iguais às normais'
   assert.ok(menor.corpo.length < normal.corpo.length / 3);
   assert.deepEqual(JSON.parse(require('node:zlib').gunzipSync(menor.corpo)).casas.map(c => c.id), JSON.parse(normal.corpo).casas.map(c => c.id));
 });
+
+test('casas do repositório: a desligada não recebe pedido, nem das Super Odds, e cada uma religa sozinha', async t => {
+  const pasta = copia(t), arquivo = path.join(pasta, 'casas.json'), { casas } = JSON.parse(fs.readFileSync(path.join(raiz, 'casas.json'), 'utf8'));
+  fs.writeFileSync(path.join(pasta, 'sem-rede.js'), "globalThis.fetch = async u => { require('node:fs').appendFileSync(__dirname + '/pedidos', u + '\\n'); throw new Error('rede cortada no teste'); };");
+  assert.ok(casas.every(c => c.coleta ? c.coleta === c.formato : c.motivo), 'desligada tem motivo; ligada usa o formato dela');
+  const pedidos = async ligada => {
+    fs.rmSync(path.join(pasta, 'pedidos'), { force: true }); fs.rmSync(path.join(pasta, 'data'), { recursive: true, force: true });
+    fs.writeFileSync(arquivo, JSON.stringify({ casas: casas.map(c => ({ ...c, coleta: c.id === ligada ? c.formato : null })) }));
+    const p = spawn(process.execPath, ['--require', './sem-rede.js', 'server.js'], { cwd: pasta, env: ambiente({ PORT: String(await portaLivre()), ODDS_API_TOKEN: senha }), stdio: 'ignore' });
+    await new Promise(r => setTimeout(r, 1500)); const fim = new Promise(ok => p.once('exit', ok)); p.kill(); await fim;
+    return fs.existsSync(path.join(pasta, 'pedidos')) ? fs.readFileSync(path.join(pasta, 'pedidos'), 'utf8').trim().split('\n') : [];
+  };
+  assert.deepEqual(await pedidos(null), []);
+  const soBettou = await pedidos('bettou');
+  assert.ok(soBettou.length > 1 && soBettou.every(u => new URL(u).hostname === 'bettou.com'), soBettou.join(' '));
+});

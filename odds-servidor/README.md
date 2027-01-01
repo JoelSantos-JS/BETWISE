@@ -28,7 +28,8 @@ Depois abra http://localhost:3000. As odds são buscadas ao iniciar e a cada 3 m
 ## Casas
 
 Ficam em `casas.json`. Se uma casa trocar de endereço, mude `site` e `base`.
-`coleta` diz o formato: `matches`, `recsports`, `v2` ou `bota`. Com `null`, a casa fica sem coleta e `motivo` aparece na tela.
+`coleta` liga a casa e diz o formato: `matches`, `recsports`, `v2` ou `bota`. Com `null`, nada é pedido a ela (nem as Super Odds) e `motivo` aparece na tela.
+`formato` guarda o valor que volta para `coleta` se a casa autorizar. **Hoje todas estão desligadas:** os termos ou avisos das que têm leitor proíbem robô ou cópia das odds.
 
 ## Proteções contra lucro falso
 

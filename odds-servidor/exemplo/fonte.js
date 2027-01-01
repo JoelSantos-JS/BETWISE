@@ -7,7 +7,8 @@ const { melhoresPorResultado, montarSurebets } = require('../lib/odds');
 const { unificar } = require('../lib/times');
 const { soPrincipais } = require('../lib/ligas');
 const { TODAS } = require('../lib/superodds');
-const casas = require('../casas.json').casas;
+// No exemplo, toda casa que tem leitor aparece ligada: nada aqui faz pedido a elas
+const casas = require('../casas.json').casas.map(c => (c.formato ? { ...c, coleta: c.formato, motivo: null } : c));
 const dados = require('./dados.json');
 
 const VOLTA_MS = 30 * 60e3;    // de meia em meia hora os jogos salvos andam no tempo e continuam "no futuro"

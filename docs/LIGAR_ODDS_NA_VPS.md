@@ -14,7 +14,7 @@ O navegador nunca recebe o endereço nem a senha da VPS. Apostas e login continu
 1. **Nunca ligue o servidor real no computador do Joel** (`node server.js`, `ABRIR.bat`, `conferir-casas.js`). Ele não quer que as casas bloqueiem o IP de casa. Lá, use só `odds-servidor/exemplo/servidor.js`, que não faz pedidos às casas.
 2. O repositório é **público**. Senha, token, IP da VPS e arquivo `.env` não entram em commit, issue nem PR.
 3. Push na `main` publica o site na Vercel. Só faça merge com o ok do Joel.
-4. As cinco casas com `"coleta": null` recusam acesso automático. Deixe desligadas; não tente contornar. Se outra casa passar a recusar a VPS, desligue-a também e avise o Joel.
+4. Todas as casas estão com `"coleta": null`. Cinco recusam acesso automático: não tente contornar. Nas outras onze, que têm `"formato"`, os termos ou avisos proíbem robô ou cópia das odds: só ligue uma delas com autorização da casa por escrito. Se outra casa passar a recusar a VPS, desligue-a também e avise o Joel.
 5. Não diminua os intervalos de leitura (`T` em `odds-servidor/lib/superodds.js`, `INTERVALO_MS` em `odds-servidor/server.js`).
 
 ## Peça ao Joel antes de começar
@@ -33,10 +33,12 @@ cd BETWISE/odds-servidor
 sudo bash vps/instalar.sh                 # copia para /opt/betwise-odds e cria a senha; não liga
 ```
 
-Confira se as casas respondem ao IP da VPS, começando pela Bettou, que nunca foi lida ao vivo por este código:
+**Ligar uma casa autorizada:** em `casas.json`, copie o valor de `"formato"` para `"coleta"` e ponha `"motivo": null`. Vale para o comparador, as surebets e as Super Odds dela. Com todas desligadas, o servidor responde, não faz pedido a nenhuma casa e a área Odds diz que a coleta está parada.
+
+Confira se as casas ligadas respondem ao IP da VPS:
 
 ```bash
-ODDS_CONFERIR=vps node vps/conferir-casas.js bettou
+ODDS_CONFERIR=vps node vps/conferir-casas.js ID-DA-CASA
 ODDS_CONFERIR=vps node vps/conferir-casas.js todas
 ```
 
@@ -50,6 +52,25 @@ sudo journalctl -u betwise-odds -f        # a primeira busca aparece em segundos
 ```
 
 Rodar `instalar.sh --ligar` de novo atualiza o código e mantém a senha. Ele também sobrescreve `casas.json` e `lib/`, então faça mudanças na branch, não direto em `/opt`.
+
+### Dividir a VPS com outro programa
+
+Antes de instalar, veja quem usa as portas. Nenhuma linha quer dizer que estão livres:
+
+```bash
+sudo ss -ltnp | grep -E ':(3000|80|443)\b'
+```
+
+- **Porta 3000 ocupada:** depois do `instalar.sh` sem `--ligar`, troque `PORT=3000` em `/etc/betwise-odds.env` por uma livre, como `3010`, e use a mesma no Caddy ou no Nginx.
+- **Portas 80 e 443 ocupadas:** já existe um servidor web. Não instale outro: acrescente nele um site para o subdomínio das odds.
+
+O serviço já vem com limites: 512 MB de memória, meio núcleo e a menor prioridade. Se passar da memória, só ele reinicia, a pasta `data` fica como estava e a próxima leitura das casas espera a vez dela. Depois de 5 quedas em meia hora ele para; para voltar, `sudo systemctl reset-failed betwise-odds && sudo systemctl start betwise-odds`.
+
+```bash
+systemctl status betwise-odds             # memória e processador usados
+systemd-cgtop                             # uso ao vivo de todos os serviços; q sai
+sudo systemctl disable --now betwise-odds # desliga e não volta ao reiniciar a VPS
+```
 
 ## 2. HTTPS
 
@@ -100,7 +121,7 @@ Testado no computador do Joel, com Firebase de mentira e odds de exemplo:
 
 Não testado:
 
-- `instalar.sh`, o serviço do systemd e o proxy, porque não havia Linux disponível. Leia o script antes de rodar.
+- O serviço e os limites num systemd ligado, e o proxy. O `instalar.sh` rodou num Linux com o `systemctl` de mentira. Leia o script antes de rodar.
 - O servidor atual lendo as casas ao vivo. Os coletores são os do painel original, que leu as casas ao vivo em dezembro de 2026; a Bettou ficou de fora dessa leitura.
 - A conta real do Joel, a Vercel, a voz e a leitura de prints por IA no desenho novo.
 
