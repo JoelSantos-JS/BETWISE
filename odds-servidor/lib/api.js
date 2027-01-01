@@ -16,6 +16,15 @@ function autorizado(cabecalho, token) {
   return Boolean(m) && timingSafeEqual(hash(m[1]), hash(token));
 }
 
+const contas = new WeakMap(); // fonte -> { casas de fora -> { em, valor } }
+function lembrar(fonte, chave, fazer) {
+  const dela = contas.get(fonte) || new Map(), agora = Date.now(), j = dela.get(chave);
+  if (j && agora - j.em < 5000) return j.valor;
+  for (const [k, v] of dela) if (agora - v.em >= 5000) dela.delete(k);
+  const valor = fazer(); dela.set(chave, { em: Date.now(), valor }); contas.set(fonte, dela);
+  return valor;
+}
+
 function responder(rota, q, fonte) {
   const ok = corpo => ({ status: 200, corpo: { agora: Date.now(), ...corpo } });
   const eventos = () => fonte.eventos();
@@ -80,7 +89,8 @@ function responder(rota, q, fonte) {
     for (const e of todos) jogos[e.casa] = (jogos[e.casa] || 0) + 1;
     const completa = completar(fonte.relatorio().desde || {});
     const grupos = fonte.grupos ? fonte.grupos(usados, { fora }) : [];
-    const pares = montarPares(grupos.map(g => ({ ...g, eventos: g.eventos.map(e => ({ ...e, ligaNome: nomeDaLiga(e.ligaId) })) })), casaPor);
+    // A conta pesa quando há muitas páginas lidas: pedidos iguais em 5 s usam a mesma
+    const pares = lembrar(fonte, [...fora].sort().join(), () => montarPares(grupos.map(g => ({ ...g, eventos: g.eventos.map(e => ({ ...e, ligaNome: nomeDaLiga(e.ligaId) })) })), casaPor));
     const par = p => ({ ...completa(p), pernas: completa(p).pernas.map(l => ({ ...l, ...linkDaCasa(casaPor[l.casa], fonte.semJogo ? null : l.eventoId, p.esporte) })) });
     return ok({
       mercados: { surebets: pares.surebets.map(par), intervalos: pares.intervalos.map(par), conferir: pares.conferir.map(par), lidos: mercadosLidos(grupos) },

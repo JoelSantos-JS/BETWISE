@@ -120,8 +120,8 @@ function agrupar(eventos, esporte) {
   return [...porChave.values()];
 }
 
-/** As melhores de cada linha. Guarda uma por casa e por regra: a melhor odd pode estar na mesma casa do outro lado. */
-function melhores(escolhas, lado) {
+/** As melhores de cada linha: duas casas por regra, porque a melhor pode estar na mesma casa do outro lado. */
+function melhores(escolhas, lado, casas = {}) {
   const por = new Map();
   for (const e of escolhas) {
     if (e.lado !== lado) continue;
@@ -129,7 +129,12 @@ function melhores(escolhas, lado) {
     // Com o mesmo preço fica a P.A., que paga em mais casos
     if (!j || e.odd > j.odd || (e.odd === j.odd && e.pa && !j.pa)) por.set(k, e);
   }
-  return [...por.values()].sort((a, b) => b.odd - a.odd);
+  const quantas = new Map();
+  return [...por.values()].sort((a, b) => b.odd - a.odd).filter(e => {
+    // Da terceira casa em diante, com a mesma regra e a mesma linha, a entrada seria sempre pior
+    const c = casas[e.casa] || {}, k = `${e.linha}|${e.prorrogacao}|${c.formato || e.casa}|${c.regras ? JSON.stringify(c.regras) : ''}`, n = (quantas.get(k) || 0) + 1;
+    quantas.set(k, n); return n <= 2;
+  });
 }
 
 function fecharPar(m, legs, jogo, casas, conferir) {
@@ -216,7 +221,7 @@ function paresDoJogo(eventos, casas, esporte = 'futebol') {
   const jogo = { id: e0.chave || e0.nome, nome: e0.nome, mandante: e0.mandante, visitante: e0.visitante, liga: e0.ligaNome || e0.liga || '', inicio: e0.inicio, casas: new Set(eventos.map(e => e.casa)).size };
   const out = trio(grupos, jogo, casas);
   for (const m of grupos) {
-    const acima = melhores(m.escolhas, 'acima'), abaixo = melhores(m.escolhas, 'abaixo'), melhor = new Map();
+    const acima = melhores(m.escolhas, 'acima', casas), abaixo = melhores(m.escolhas, 'abaixo', casas), melhor = new Map();
     for (const a of acima) for (const b of abaixo) {
       // Linha de cima menor ou igual à de baixo. Ao contrário existe um buraco em que as duas perdem.
       if (a.casa === b.casa || a.linha > b.linha) continue;
