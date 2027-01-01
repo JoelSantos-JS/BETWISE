@@ -191,3 +191,21 @@ test('odd máxima: a Super Odd acima do teto não aparece nem gasta pedido de de
   assert.deepEqual(v.listar().map(i => i.id), ['1']);
   assert.ok(pedidos.some(u => /events\/1\?/.test(u)) && !pedidos.some(u => /events\/2\?/.test(u)));
 });
+test('a VelvetSpin mostra as ofertas da Betaro, só enquanto ela mesma responde', async () => {
+  let agora = t0; const v = criarVigia({ casas: TODAS, avisar: false, agora: () => agora, buscar: async () => ({ data: [] }) });
+  assert.deepEqual(v.espelhos(['betaro']).map(c => c.id), []);
+  await v.lerVitrine(v.casas.find(c => c.id === 'velvet'));
+  assert.deepEqual(v.espelhos(['betaro']).map(c => c.id), ['velvet']);
+  assert.deepEqual(v.espelhos(['bettou']), []); assert.deepEqual(v.espelhos(['betaro', 'velvet']), []);
+  agora += 61e3; assert.deepEqual(v.espelhos(['betaro']), []);
+});
+test('link abre direto no jogo em todas as casas ligadas', () => {
+  const { linkDaCasa } = require('../lib/links'), casas = require('../casas.json').casas;
+  const link = (id, n) => linkDaCasa(casas.find(c => c.id === id), `${id}:${n}`).link;
+  assert.equal(link('superscore', 103806), 'https://superscore4.com/matches/103806');
+  assert.equal(link('recsports', 21408347), 'https://recsports.io/partida/21408347');
+  assert.equal(link('bota', 80356), 'https://botaficha.bet/esportes/odds/jogo/80356');
+  assert.equal(link('velvet', 17666502), 'https://velvetspin.fun/sports#/sport/66/event/17666502');
+  assert.ok(casas.filter(c => c.coleta).every(c => linkDaCasa(c, `${c.id}:1`).noJogo));
+  assert.deepEqual(linkDaCasa(casas.find(c => c.id === 'chute'), null), { link: 'https://br-chutedasorte.com', noJogo: false });
+});

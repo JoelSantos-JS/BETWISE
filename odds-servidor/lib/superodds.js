@@ -322,7 +322,7 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
     }
     const nomes = Object.fromEntries(CASAS.map(c => [c.id, c.nome]));
     const lucros = new Map();
-    const linkDoJogo = (c, i) => c.site + (c.id === 'velvet' ? '' : `#/sport/${i.esporteId}/event/${i.eventoId}`);
+    const linkDoJogo = (c, i) => `${c.site}#/sport/${i.esporteId}/event/${i.eventoId}`;
     const lista = ativos().filter(cabe).map(i => {
       const o = { ...i, casaNome: nomes[i.casa], link: linkDoJogo(casaPor(i.casa), i) };
       const d = detalhes.get(`${i.casa}|${i.eventoId}`);
@@ -374,7 +374,9 @@ function criarVigia({ casas: CASAS = casasPadrao, buscar = lerJSON, agora = Date
   for (const c of CASAS) Object.defineProperty(estado[c.id], 'pronta', { get: () => pronta(c), enumerable: true });
   // Até quando a vitrine, o pedido mais importante, está em pausa
   const pausaAte = id => (uso[id] && (uso[id].pausas.vitrine || {}).ate) || 0;
-  return { ligar, pausaAte, desligar: () => { ligado = false; }, listar, registrar, lerVitrine, lerNovosJogadores, lerEvento, lerContagem, varrer, atualizarDetalhes, estado, recusas, casas: CASAS };
+  // Casa "só vitrine" tem a mesma lista da completa: a oferta vale nela também, se ela respondeu no último minuto
+  const espelhos = ids => CASAS.filter(c => c.soVitrine && !ids.includes(c.id) && ids.includes((referencia(c) || {}).id) && estado[c.id].ok && agora() - estado[c.id].ok <= 60e3);
+  return { ligar, espelhos, pausaAte, desligar: () => { ligado = false; }, listar, registrar, lerVitrine, lerNovosJogadores, lerEvento, lerContagem, varrer, atualizarDetalhes, estado, recusas, casas: CASAS };
 }
 
 module.exports = { criarVigia, normalizarItem, ladoContrario, calcularSurebet, casasLigadas, CASAS, TODAS };

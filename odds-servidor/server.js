@@ -45,6 +45,7 @@ function superoddsAgora() {
     const nota = x => (x.esgotada ? 0 : 2) + (x.surebet ? 1 : 0);
     juntas.set(chave, { ...(nota(i) > nota(j) ? i : j), chave, ids, casas, novaEm });
   }
+  for (const j of juntas.values()) for (const c of vigia.espelhos(j.ids)) { j.ids.push(c.id); j.casas.push(c.nome); }
   respostaSuper = {
     agora, itens: [...juntas.values()], recusas: vigia.recusas.filter(r => agora - r.em < 600e3),
     casas: vigia.casas.map(c => ({ id: c.id, nome: c.nome, erro: vigia.estado[c.id].erro, pronta: vigia.estado[c.id].pronta, atrasados: vigia.estado[c.id].atrasados, idade: vigia.estado[c.id].ok ? agora - vigia.estado[c.id].ok : null }))

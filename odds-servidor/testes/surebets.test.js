@@ -89,7 +89,7 @@ test('API: a surebet traz link do jogo, idade da odd e refaz a conta sem as casa
   const ler = p => responder('/api/v1/surebets', q(p), fonte(l, { desde: { k: 123 } })).corpo;
   const s = ler({}).surebets[0];
   assert.equal(s.desde, 123); assert.ok(ler({}).agora - s.pernas[0].lido >= 5e3);
-  assert.deepEqual([s.pernas[0].link, s.pernas[0].noJogo, s.pernas[2].link, s.pernas[2].noJogo], ['https://99play.io/sports#/sport/66/event/77', true, 'https://chute.exemplo', false]);
+  assert.deepEqual([s.pernas[0].link, s.pernas[0].noJogo, s.pernas[2].link, s.pernas[2].noJogo], ['https://99play.io/sports#/sport/66/event/77', true, 'https://chute.exemplo/matches/77', true]);
   assert.equal(ler({ fora: 'chute' }).surebets[0].pernas[2].casa, 'velvet');
   assert.equal(ler({ fora: 'chute,velvet' }).surebets.length, 0);
   assert.deepEqual(ler({ fora: 'chute' }).casas.map(c => [c.id, c.jogos]), [['99play', 1], ['chute', 1], ['velvet', 1]], 'a casa tirada continua na lista para voltar');
