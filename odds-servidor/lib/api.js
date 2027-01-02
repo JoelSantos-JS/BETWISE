@@ -105,7 +105,7 @@ function responder(rota, q, fonte) {
     const jogos = lembrar(fonte, 'sugestoes', () => montarSugestoes(fonte.grupos ? fonte.grupos(eventos(), {}) : [], { jogadores: fonte.jogadores, ligaDe: e => nomeDaLiga(e.ligaId) || e.liga || '' }));
     return ok({
       atualizado: atualizado(), parada: parada(),
-      jogos: jogos.map(j => ({ ...j, entradas: j.entradas.map(({ eventoId, ...x }) => ({ ...x, casaNome: nome(x.casa), iguais: x.iguais.map(nome), emPausa: emPausa(x.casa), justa: x.justa && { odd: x.justa.odd, fonte: nome(x.justa.casa) }, ...linkDaCasa(casaPor[x.casa], fonte.semJogo ? null : eventoId, j.esporte) })) }))
+      jogos: jogos.map(j => ({ ...j, entradas: j.entradas.map(({ eventoId, ...x }) => ({ ...x, casaNome: nome(x.casa), iguais: x.iguais.map(nome), porCasa: x.porCasa.filter(([c]) => !emPausa(c)).map(([c, ...resto]) => [nome(c), ...resto]), emPausa: emPausa(x.casa), justa: x.justa && { odd: x.justa.odd, fonte: nome(x.justa.casa) }, ...linkDaCasa(casaPor[x.casa], fonte.semJogo ? null : eventoId, j.esporte) })) }))
     });
   }
   if (rota === '/api/v1/jogos') {

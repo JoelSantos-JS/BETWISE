@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 import { Cabecalho, EstadoVazio, Secao } from "@/components/base";
 import { porcentagem } from "@/components/odds/formatacao";
+import { ItemMultipla } from "@/components/odds/item-multipla";
 import { acertos, ItemSugestao } from "@/components/odds/item-sugestao";
 import { Atualizacao, ConteudoOdds } from "@/components/odds/leitura-odds";
 import { useAuth } from "@/context/auth-context";
@@ -13,6 +14,7 @@ import {
   APOSTAS_PARA_PESAR, ehEsporte, montarLista, NOME_ESPORTE,
   type EsporteSugestao, type Historico, type JogoSugestao, type RespostaSugestoes, type Sugestao,
 } from "@/lib/odds/sugestoes";
+import { montarMultiplas } from "@/lib/odds/multiplas";
 import { useOdds } from "@/lib/odds/usar-odds";
 import { useHistoricoDoMes, useUltimosJogos } from "@/lib/odds/usar-sugestoes";
 import { cn } from "@/lib/utils";
@@ -82,7 +84,8 @@ function Sugestoes({ dados }: { dados: RespostaSugestoes }) {
   const jogos = conhecidos.filter((j) => filtro === "todos" || j.esporte === filtro);
   const vistos = useMemo<JogoSugestao[]>(() => jogos.slice(0, limite), [conhecidos, filtro, limite]); // eslint-disable-line react-hooks/exhaustive-deps
   const dadosDe = useUltimosJogos(vistos, dados.inventado);
-  const { boas, caras } = useMemo(() => montarLista(vistos, dadosDe, historico ?? null), [vistos, dadosDe, historico]);
+  const { boas, caras, conferidas } = useMemo(() => montarLista(vistos, dadosDe, historico ?? null), [vistos, dadosDe, historico]);
+  const multiplas = useMemo(() => ([["Duplas", 2], ["Triplas", 3]] as const).map(([titulo, n]) => ({ titulo, n, itens: montarMultiplas(conferidas, n) })), [conferidas]);
   const buscando = vistos.filter((j) => dadosDe(j) === undefined).length;
   const semDados = vistos.filter((j) => { const d = dadosDe(j); return d === null || (d?.kind === "error" && !d.compare); }).length;
 
@@ -134,6 +137,22 @@ function Sugestoes({ dados }: { dados: RespostaSugestoes }) {
           </div>
         )}
       </Secao>
+
+      {multiplas.map(({ titulo, n, itens }) => (
+        <Secao
+          key={titulo}
+          titulo={<span className="flex items-baseline gap-2.5">{titulo} <span className="numero text-sm font-medium text-muted-foreground">{itens.length}</span></span>}
+          descricao={n === 2 ? "Duas odds baixas que bateram em pelo menos 7 de cada 10, em jogos diferentes e na mesma casa." : "A mesma regra com três jogos: paga mais e bate menos."}
+        >
+          {itens.length > 0 ? (
+            <ul className="grid min-w-0 gap-3 sm:grid-cols-2">
+              {itens.map((m) => <li key={m.id} className="grid min-w-0"><ItemMultipla item={m} /></li>)}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">{buscando > 0 ? "Conferindo os jogos…" : `Nos jogos conferidos, nenhuma casa tem ${n === 2 ? "duas" : "três"} odds assim agora.`}</p>
+          )}
+        </Secao>
+      ))}
 
       {caras.length > 0 && (
         <Secao

@@ -22,6 +22,7 @@ export type EntradaOdd = {
   /** Resultado com pagamento antecipado. */ pa?: boolean;
   /** A odd sem a margem, pela mais exigente das outras casas que têm os dois lados. */ justa: { odd: number; fonte: string } | null;
   semProrrogacaoDita?: boolean;
+  /** [casa, odd, se ela não diz da prorrogação]: todas as casas com odd de perna de dupla ou tripla, sem as em pausa. */ porCasa?: [string, number, boolean][];
 };
 export type JogoSugestao = { id: string; esporte: string; jogo: string; mandante: string; visitante: string; liga: string; inicio: string; casas: number; entradas: EntradaOdd[] };
 type ApostaLida = Partial<Pick<Bet, 'type' | 'sport' | 'event' | 'betType' | 'prop' | 'propMarket' | 'status' | 'odds'>> & { date?: Date | string | null };
@@ -142,9 +143,11 @@ const PESO_JOGOS = 0.2;
 /** Margem média da casa, quando nenhuma tem os dois lados para calcular. */
 const MARGEM = 1.06;
 /** Odd mais de 2% abaixo da justa não vale, por melhor que sejam os jogos: o mercado erra menos que eles. */
-const FOLGA_JUSTA = 0.98;
+export const FOLGA_JUSTA = 0.98;
 /** Odd muito acima da justa quase sempre é notícia que eu não vi ou linha trocada. */
 const ALTA_DEMAIS = 1.12;
+
+export const AVISO_PRORROGACAO = 'Confira se a prorrogação conta nesta casa.';
 
 export const JANELAS = [5, 10, 15, 20] as const;
 /** [vezes que bateu, jogos] em cada uma das JANELAS. */
@@ -204,7 +207,7 @@ export function conferir(j: JogoSugestao, e: EntradaOdd, dados: EvalData | null 
   const chance = PESO_JOGOS * chanceJogos + (1 - PESO_JOGOS) * mercado, valor = chance * e.odd - 1;
   if (e.justa && e.odd / e.justa.odd > ALTA_DEMAIS) avisos.push('Odd alta demais perto das outras: confira a linha e as notícias.');
   if (!e.justa) avisos.push('Não achei outra casa para comparar a odd.');
-  if (e.semProrrogacaoDita) avisos.push('Confira se a prorrogação conta nesta casa.');
+  if (e.semProrrogacaoDita) avisos.push(AVISO_PRORROGACAO);
   return { entrada: e, familia, jogos: nomes.map((name, i) => ({ name, janelas: contar(linhas[i]) })), ...avaliada, chanceJogos, chance, pede: 1 / e.odd, valor, vale: valor >= VALOR_MINIMO && (!e.justa || e.odd >= e.justa.odd * FOLGA_JUSTA), avisos };
 }
 
@@ -270,16 +273,18 @@ const POR_JOGO = 3;
  * boas: bateram bastante e a odd paga. caras: bateram bastante, mas a odd é baixa para a chance (a que mais bateu primeiro).
  * Linhas vizinhas da mesma aposta são quase a mesma aposta: fica só a melhor, e no máximo 3 por jogo.
  */
-export function montarLista(jogos: JogoSugestao[], dadosDe: (j: JogoSugestao, jogador?: string) => EvalData | null | undefined, historico: Historico | null): { boas: Sugestao[]; caras: Sugestao[] } {
+export function montarLista(jogos: JogoSugestao[], dadosDe: (j: JogoSugestao, jogador?: string) => EvalData | null | undefined, historico: Historico | null): { boas: Sugestao[]; caras: Sugestao[]; /** Todas as conferidas, para as duplas e triplas. */ conferidas: Sugestao[] } {
   const ordem = (s: Sugestao) => s.valor + pesoDoHistorico(s.historico ?? undefined);
   // Sem valor na odd, interessa o que mais bate: 20 de 20 antes de 15 de 20
   const bateMais = (a: Sugestao, b: Sugestao) => taxa(b.total[3]) - taxa(a.total[3]) || ordem(b) - ordem(a);
+  const conferidas: Sugestao[] = [];
   const todas = jogos.flatMap(jogo => {
     const melhor = new Map<string, Sugestao>();
     for (const e of jogo.entradas) {
       const c = conferir(jogo, e, dadosDe(jogo, e.jogador));
       if (!c) continue;
       const s: Sugestao = { ...c, jogo, historico: historico?.tipos.get(c.familia.chave) ?? null };
+      conferidas.push(s);
       const k = [e.conta, e.alvo, e.periodo, e.jogador ?? '', e.lado].join('|'), ja = melhor.get(k);
       if (!ja || s.valor > ja.valor) melhor.set(k, s);
     }
@@ -288,5 +293,5 @@ export function montarLista(jogos: JogoSugestao[], dadosDe: (j: JogoSugestao, jo
   });
   const suspeita = (s: Sugestao) => Number(s.avisos.some(a => a.startsWith('Odd alta')));
   todas.sort((a, b) => suspeita(a) - suspeita(b) || ordem(b) - ordem(a));
-  return { boas: todas.filter(s => s.vale), caras: todas.filter(s => !s.vale).sort(bateMais) };
+  return { boas: todas.filter(s => s.vale), caras: todas.filter(s => !s.vale).sort(bateMais), conferidas };
 }

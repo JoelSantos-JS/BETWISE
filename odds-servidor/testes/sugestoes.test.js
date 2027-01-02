@@ -84,3 +84,10 @@ test('a rota responde com casa, link e sem quebrar quando a fonte não tem jogad
   const ex = responderExemplo('/api/v1/sugestoes').corpo;
   assert.equal(ex.exemplo, true); assert.ok(ex.inventado.apostas.length); assert.ok(ex.jogos.every(j => ex.inventado.dados[j.id]));
 });
+
+test('a odd de cada casa vai junto quando serve para dupla ou tripla', () => {
+  const casas = [['99play', 1.45, 2.8], ['jogada7', 1.4, 3.0], ['br365', 1.3, 3.0]].map(([c, a, b]) => ev(c, fut([mm('Total de gols', '1,5', a, b)])));
+  const mais = um(casas)[0].entradas.find(x => x.id === 'gols|jogo|jogo||acima|1.5');
+  assert.deepEqual(mais.porCasa, [['99play', 1.45, false], ['jogada7', 1.4, false]], 'a 1,30 está longe demais da justa');
+  assert.ok(um([ev('99play', fut([mm('Total de gols', '2,5', 2.1, 1.75)]))])[0].entradas.find(x => x.odd === 2.1).porCasa.length === 0);
+});

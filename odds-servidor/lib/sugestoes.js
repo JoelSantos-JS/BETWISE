@@ -16,6 +16,8 @@ const ESPORTES = {
 };
 
 const ODD_MINIMA = 1.3, ODD_MAXIMA = 3.5;
+// Perna de dupla ou tripla: a múltipla é feita numa casa só, então a odd de cada casa importa (src/lib/odds/multiplas.ts)
+const PERNA = { de: 1.3, ate: 1.65, piorOdd: 0.95 };
 const HORAS = 36;
 const MAXIMO_POR_JOGO = 60;
 const meia = l => Math.abs(l % 1) === 0.5;
@@ -74,7 +76,9 @@ function montarSugestoes(grupos, { agora = Date.now(), jogadores = null, ligaDe 
       const outras = todas.filter(x => !x.propria), justas = outras.length ? outras : todas;
       const justa = justas.length ? justas.reduce((a, b) => (b.odd > a.odd ? b : a)) : null;
       const { lados, ...x } = melhor;
-      entradas.push({ ...x, id: chave, justa, iguais: [...new Set(lista.filter(y => y.odd === melhor.odd && y.casa !== melhor.casa).map(y => y.casa))] });
+      const porCasa = new Map();
+      if (justa) for (const y of lista) if (y.odd >= PERNA.de && y.odd <= PERNA.ate && y.odd / justa.odd >= PERNA.piorOdd && y.odd > (porCasa.get(y.casa)?.[1] || 0)) porCasa.set(y.casa, [y.casa, y.odd, Boolean(y.semProrrogacaoDita)]);
+      entradas.push({ ...x, id: chave, justa, porCasa: [...porCasa.values()], iguais: [...new Set(lista.filter(y => y.odd === melhor.odd && y.casa !== melhor.casa).map(y => y.casa))] });
     }
     if (!entradas.length) continue;
     const valor = x => (x.justa ? x.odd / x.justa.odd : 0.9);

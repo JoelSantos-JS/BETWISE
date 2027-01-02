@@ -53,6 +53,9 @@ function inventarMercados(eventos, inicio) {
   const porJogo = new Map(), grupos = [];
   for (const e of eventos) porJogo.set(chaveEvento(e), [...(porJogo.get(chaveEvento(e)) || []), e]);
   const jogos = [...porJogo.values()].filter(l => ['99play', 'betaro', 'jogada7'].every(c => l.some(e => e.casa === c)));
+  // Os outros jogos ganham odds baixas, para a aba Sugestões montar duplas e triplas
+  const BAIXAS = { '99play': [mm('Total de gols', [1.5, 1.42, 2.85], [3.5, 3, 1.4])], jogada7: [mm('Total de gols no jogo', [1.5, 1.38, 3.05], [3.5, 2.85, 1.44])] };
+  jogos.forEach((l, n) => { if (n % 2 || n >= FUTEBOL.length * 2) for (const e of l) if (BAIXAS[e.casa]) e.mercados = lerMercados(BAIXAS[e.casa], { esporte: 'futebol', mandante: e.mandante, visitante: e.visitante }); });
   FUTEBOL.forEach((f, n) => { for (const e of jogos[n * 2] || []) { const m = f(e.mandante, e.visitante)[e.casa]; if (m) e.mercados = lerMercados(m, { esporte: 'futebol', mandante: e.mandante, visitante: e.visitante }); } });
   NBA.forEach(([mandante, visitante, f], n) => grupos.push({ esporte: 'basquete', eventos: Object.entries(f(mandante, visitante)).map(([casa, m]) => ({
     id: `${casa}:${900 + n}`, casa, chave: `nba ${n}`, nome: `${mandante} x ${visitante}`, mandante, visitante, liga: ligaBasquete('EUA NBA').nome, inicio: new Date(inicio + (9 + n) * 3600e3).toISOString(), odds: {},
