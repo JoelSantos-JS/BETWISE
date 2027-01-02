@@ -10,11 +10,14 @@ const CUSTO_MAXIMO = -8;     // duas odds de 1,85 já custam 7,5%: mais caro que
 const ROI_SUSPEITO = 5;
 const VALOR_SUSPEITO = 15;   // intervalo bom demais: quase sempre é linha de outro mercado ou odd velha
 
-// Quanto cada conta costuma variar em volta da linha. Só ordena os intervalos; a tela não mostra esta estimativa.
+const VALOR_MINIMO = 1;      // intervalo só aparece se, na média de muitos jogos, o meio pagar a perda de fora com esta folga (%)
+
+// Quanto cada conta costuma variar em volta da linha. Escolhe e ordena os intervalos; a tela não mostra esta estimativa.
 const VARIA = { gols: 1.6, escanteios: 3.4, faltas: 4.5, amarelos: 2, cartoes: 2.1, pontos_cartao: 20, chutes: 5, chutes_gol: 2.8, impedimentos: 1.8, pontos: 17 };
 
 const UM = { gols: 'gol', escanteios: 'escanteio', faltas: 'falta', amarelos: 'cartão amarelo', pontos_cartao: 'ponto de cartão', cartoes: 'cartão', chutes_gol: 'chute ao gol', chutes: 'chute', impedimentos: 'impedimento', pontos: 'ponto' };
 const nLinha = l => String(Math.abs(l)).replace('.', ',');
+const nOdd = o => o.toFixed(2).replace('.', ',');
 const sinal = l => (l > 0 ? '+' : l < 0 ? '-' : '') + nLinha(l);
 
 /** Quanto volta por real apostado se a conta der n: a odd (ganhou), 1 (devolveu), 0 (perdeu), ou metade de cada nas linhas de ,25 e ,75. */
@@ -56,6 +59,16 @@ function compararRegras(m, a, b, casas) {
     if ((!ra || !rb) && !mesmoFornecedor) faltam.push(`se as duas casas contam ${NOMES[m.conta]} do mesmo jeito`);
   }
   return faltam.length ? `Confira ${faltam.join(' e ')}.` : null;
+}
+
+// A mesma aposta, na mesma casa, com outro nome e pagando bem menos ("Lecce vence" a 1,96 e "Lecce (-0,5)" a 1,50): uma das duas está errada
+const DESENCONTRO = 1.12;
+function desencontro(m, legs) {
+  for (const l of legs) {
+    const outra = m.escolhas.find(x => x.casa === l.casa && x.lado === l.lado && x.linha === l.linha && x.forma !== l.forma && !x.pa && !l.pa && l.odd / x.odd > DESENCONTRO);
+    if (outra) return `A própria casa paga ${nOdd(l.odd)} e ${nOdd(outra.odd)} pela mesma aposta: pode ser odd errada, que a casa anula.`;
+  }
+  return null;
 }
 
 function textoDaEscolha(m, e, jogo) {
@@ -156,14 +169,17 @@ function fecharPar(m, legs, jogo, casas, conferir) {
   else if (!igual && pior >= CUSTO_MAXIMO && melhor > 1e-9) tipo = 'intervalo';
   if (!tipo) return null;
   const roi = tipo === 'surebet' ? fora : pior;
-  const meio = cen.filter(c => c.lucro === melhor);
   // Em quantos de 100 jogos parecidos o resultado precisa cair no meio para empatar: conta exata, sem estimativa
   const empata = tipo === 'intervalo' && pior < 0 ? (-pior / (melhor - pior)) * 100 : null;
   const p = Math.min(0.9, Math.max(0.1, (partes[0] + 1 - partes[1]) / 2));
-  const largura = meio.reduce((x, c) => x + ((c.ate ?? c.de) - (c.de ?? c.ate) + 1), 0);
   const periodo = m.periodo === 'jogo' ? 1 : /q$/.test(m.periodo) ? 0.5 : 0.7, time = m.alvo === 'casa' || m.alvo === 'fora' || m.alvo === 'saldo' ? 0.75 : 1;
-  const chance = igual ? 0 : Math.min(0.9, (largura * 0.4 * 4 * p * (1 - p)) / (VARIA[m.conta] * periodo * time));
-  const valor = chance * melhor + (1 - chance) * pior;
+  // Chance de sair um número exato do meio (219, 220...); cada um entra com o que ele paga de verdade, inteiro ou só metade
+  const cada = (0.4 * 4 * p * (1 - p)) / (VARIA[m.conta] * periodo * time);
+  const dentro = igual ? [] : cen.slice(1, -1).map(c => ({ n: c.ate - c.de + 1, lucro: c.lucro })), total = dentro.reduce((x, c) => x + c.n * cada, 0), ajuste = total > 0.9 ? 0.9 / total : 1;
+  const valor = pior + dentro.reduce((x, c) => x + c.n * cada * ajuste * (c.lucro - pior), 0);
+  // Espaço aberto de verdade: algum resultado paga as duas apostas inteiras (-4,5 com +5 só devolve uma delas)
+  const aberto = cen.some(c => c.retornos.every((r, i) => r === legs[i].odd));
+  if (tipo === 'intervalo' && (!aberto || valor < VALOR_MINIMO)) return null;
   return {
     id: `${jogo.id}|${m.chave}|${legs.map(l => `${l.casa}:${l.lado}${l.linha}${l.forma}`).join('|')}`,
     jogoId: jogo.id, esporte: m.esporte, mercado: tituloDoMercado(m, jogo), filtro: filtroDe(m), tipo,
@@ -203,7 +219,7 @@ function trio(grupos, jogo, casas) {
       if (!(roi > 1e-9) || new Set(legs.map(l => l.casa)).size < 2) continue;
       const regras = [[0, 1], [0, 2], [1, 2]].filter(([i, j]) => legs[i].casa !== legs[j].casa).map(([i, j]) => compararRegras(m, legs[i], legs[j], casas));
       if (regras.includes(false)) continue;
-      const falta = regras.find(Boolean) || null;
+      const falta = [desencontro(m, [a, c]), desencontro(x, [b]), regras.find(Boolean)].filter(Boolean).join(' ') || null;
       // Sem nada a conferir vem antes; depois, o maior lucro
       if (!achado || (!falta && achado.falta) || (Boolean(falta) === Boolean(achado.falta) && roi > achado.roi)) achado = { legs, S, roi, falta };
     }
@@ -242,9 +258,10 @@ function paresDoJogo(eventos, casas, esporte = 'futebol') {
       if ((1 / (1 / a.odd + 1 / b.odd) - 1) * 100 < CUSTO_MAXIMO) continue;
       const regra = compararRegras(m, a, b, casas);
       if (regra === false) continue;
-      const par = fecharPar(m, [a, b], jogo, casas, regra);
+      const aviso = [desencontro(m, [a, b]), regra].filter(Boolean).join(' ') || null;
+      const par = fecharPar(m, [a, b], jogo, casas, aviso);
       if (!par) continue;
-      const k = `${par.tipo}|${regra ? 1 : 0}`, j = melhor.get(k);
+      const k = `${par.tipo}|${aviso ? 1 : 0}`, j = melhor.get(k);
       if (!j || j.suspeita - par.suspeita > 0 || (j.suspeita === par.suspeita && par.ordem > j.ordem)) melhor.set(k, par);
     }
     out.push(...melhor.values());

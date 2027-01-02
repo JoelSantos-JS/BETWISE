@@ -255,3 +255,63 @@ test('três resultados: se a maior odd é de uma casa com regra diferente, usa a
   assert.deepEqual([p.pernas[0].casa, p.pernas[2].casa], ['99play', 'br365']); assert.equal(p.pernas[1].odd, 2.9); assert.equal(p.conferir, null);
   perto(p.roi, (1 / (2 / 3.6 + 1 / 2.9) - 1) * 100);
 });
+
+test('página dos jogos: ligada com teto baixo, e nunca em casa que recusa acesso ou pede calma', () => {
+  const { casas: lista } = require('../casas.json'), ligadas = lista.filter(c => c.mercados);
+  assert.deepEqual(ligadas.map(c => c.id).sort(), ['99play', 'amazonia', 'betaro', 'br365', 'chute', 'jogada7', 'superscore']);
+  for (const c of ligadas) { assert.ok(/^(v2|matches)$/.test(c.coleta), c.id); assert.ok(c.mercados.porMinuto <= 4, c.id); assert.ok(!c.intervaloMin, c.id); }
+});
+
+test('intervalo só aparece quando o meio paga a perda: -4,5 com +5 fica de fora, -3,5 com +6,5 entra', () => {
+  const nba = (casa, m) => ev(casa, m, { mandante: N[0], visitante: N[1] });
+  const h = (a, b, oa = 1.9, ob = 1.9) => bas('Handicap (incluindo prorrogação)', [s(`${N[0]} (${a})`, oa), s(`${N[1]} (${b})`, ob)]);
+  const par = (x, y, o = 1.87) => paresDoJogo([nba('99play', h(`-${x}`, `+${x}`, o, 1.8)), nba('br365', h(`-${y}`, `+${y}`, 1.8, o))], casas, 'basquete').filter(p => p.tipo === 'intervalo');
+  assert.deepEqual(par('4,5', '5'), []); assert.deepEqual(par('4,5', '5,5'), []); assert.deepEqual(par('13,5', '14'), []);
+  assert.equal(par('3,5', '6,5', 1.9).length, 1);
+  assert.deepEqual(paresDoJogo([ev('99play', fut('Total de gols', mais(2.5, 1.95, 1.85))), ev('jogada7', fut('Total de gols', mais(3, 2.1, 1.95)))], casas), [], 'com 3 gols, uma só devolve');
+  // Um gol de meio vale: 2,5 com 3,5 só precisa de 3 gols exatos
+  assert.equal(paresDoJogo([ev('99play', fut('Total de gols', mais(2.5, 1.9, 1.85))), ev('jogada7', fut('Total de gols', mais(3.5, 2.1, 1.9)))], casas).filter(p => p.tipo === 'intervalo').length, 1);
+});
+
+test('escanteios e cartões: entende o jeito de cada fornecedor e não confunde com mercado parecido', () => {
+  const e = n => { const r = entenderNome(n, 'futebol', ['Brighton', 'Manchester United']); return r && `${r.conta}|${r.alvo}|${r.periodo}|${r.forma}`; };
+  for (const [nome, certo] of Object.entries({
+    'Escanteios: Team 1 (Total)': 'escanteios|casa|jogo|total', 'Escanteios: Team 2 (Total)': 'escanteios|fora|jogo|total', '1 - Total de escanteios': 'escanteios|casa|jogo|total', '2 - Total de Gols': 'gols|fora|jogo|total',
+    'Brighton - Total de escanteios': 'escanteios|casa|jogo|total', 'Escanteios 1x2': 'escanteios|saldo|jogo|vencedor', 'Resultado de Escanteios': 'escanteios|saldo|jogo|vencedor', '1º tempo - escanteios1x2': 'escanteios|saldo|1t|vencedor',
+    'Cartões 1x2': 'cartoes|saldo|jogo|vencedor', 'Total de cartões no 1º tempo': 'cartoes|jogo|1t|total', 'Cartões Amarelos: Total': 'amarelos|jogo|jogo|total', 'Cartões Amarelos: 2º tempo Total': 'amarelos|jogo|2t|total',
+    'Cartões Amarelos: Total da Brighton': 'amarelos|casa|jogo|total', 'Total de Cartões Amarelo da Manchester United': 'amarelos|fora|jogo|total', 'Cartões Amarelos: Total do Manchester United no 2° tempo': 'amarelos|fora|2t|total',
+    'Cartões Amarelos: Handicap': 'amarelos|saldo|jogo|handicap', 'Cartões Amarelos: Resultado': 'amarelos|saldo|jogo|vencedor', 'Totais chutes a Gol': 'chutes_gol|jogo|jogo|total', 'Total (mais/menos) Chutes 1': 'chutes|casa|jogo|total',
+    'Total (mais/menos) Chutes a Gol 2': 'chutes_gol|fora|jogo|total', '1º tempo - 1 total': null, '1º tempo - Brighton total': 'gols|casa|1t|total', '2º tempo - Manchester United total': 'gols|fora|2t|total'
+  })) if (certo) assert.equal(e(nome), certo, nome);
+  for (const n of ['Primeiros 10 minutos (00:00 – 09:59) - Cartões amarelos', 'Cartões: Pontos Resultado', 'Total de Pontos de Cartões na 2º Parte de Team 2', 'Mais/Menos Total de escanteios até 15:00?', 'Total de Escanteios (3-Opções)', 'Escanteios: Total (Faixas)',
+    'Escanteios: Ímpar/Par', 'Escanteios: Primeiro a chegar a', '1 cartões exatos', 'Brighton total', '1-75 Min. Total de gols da equipe 1', 'Handicap Europeu 1x2', '1º tempo - handicap 1X2', 'Resultado final (Pagamento antecipado)', 'Ambas equipes 3+ escanteios cada uma', 'Um cartão em ambas partes']) assert.equal(e(n), null, n);
+});
+
+test('surebet de escanteio do time e de quem tem mais escanteios, entre os dois fornecedores', () => {
+  const v2 = [...fut('1 - Total de escanteios', mais(5.5, 2.15, 1.7)), ...fut('Escanteios 1x2', [s('1', 1.9), s('Empate', 7.5), s('2', 2.9)])], outra = [...fut('Escanteios: Team 1 (Total)', [s('Mais de', 1.75, 5.5), s('Menos de', 2.05, 5.5)]), ...fut('Resultado de Escanteios', [s('Hull', 1.6), s('X', 7.9), s('Leeds', 3.9)])];
+  const r = paresDoJogo([ev('99play', v2), ev('jogada7', outra)], casas).filter(p => p.tipo === 'surebet');
+  assert.deepEqual(r.map(p => [p.mercado, p.pernas.length, p.conferir]).sort(), [['Escanteios · Hull', 2, null], ['Quem tem mais escanteios', 3, null]]);
+});
+
+test('leitor: casas do mesmo fornecedor se revezam, e o jogo que está nos dois vem antes', async () => {
+  let agora = t0; const pedidos = [], estante = criarEstante({ agora: () => agora }), j = (casa, n, h) => ({ id: `${casa}:${n}`, casa, chave: `k${n}`, mandante: 'Hull', visitante: 'Leeds', inicio: new Date(t0 + h * H).toISOString() });
+  // 1 e 2 estão nos dois fornecedores; 3 só na 99play e na BR365, mas começa antes
+  const jogos = [...['99play', 'br365'].flatMap(c => [j(c, 1, 4), j(c, 2, 5), j(c, 3, 2)]), ...[1, 2].map(n => j('jogada7', n, 3 + n))], m = { mercados: { porMinuto: 1 } };
+  const l = criarLeitor({ casas: () => [{ id: '99play', coleta: 'v2', base: 'https://a', ...m }, { id: 'br365', coleta: 'v2', base: 'https://b', ...m }, { id: 'jogada7', coleta: 'matches', base: 'https://c' }], estante, eventos: () => jogos, agora: () => agora, buscar: async u => { pedidos.push(u); return { data: { event: { markets: [] } } }; } });
+  await l.volta(); assert.deepEqual(pedidos, ['https://a/events/1', 'https://b/events/2']);
+  agora += 61e3; await l.volta(); assert.deepEqual(pedidos.slice(2), ['https://a/events/2', 'https://b/events/1'].sort((x, y) => x.localeCompare(y)));
+});
+
+test('a casa paga dois preços pela mesma aposta: vai para conferir, com o aviso', () => {
+  const t = ['Como', 'Lecce'], cartoes = (h, v) => [...fut('Handicap cartões', [s('Como (+0,5)', h), s('Lecce (-0,5)', v)], t), ...fut('Cartões 1x2', [s('Como', 3.6667), s('Empate', 2.8), s('Lecce', 1.96)], t)];
+  const jogo = (h, v) => montarPares([{ esporte: 'futebol', eventos: ['99play', 'br365'].map(c => ev(c, cartoes(h, v), { mandante: 'Como', visitante: 'Lecce' })) }], casas);
+  const r = jogo(2.2, 1.5); assert.equal(r.surebets.length, 0); assert.equal(r.conferir.length, 1); assert.match(r.conferir[0].conferir, /1,96 e 1,50 pela mesma aposta/);
+  assert.equal(jogo(2.1, 1.8).surebets.length, 1, 'diferença pequena é normal');
+});
+
+test('dois preços para a mesma aposta também avisa na entrada de três resultados', () => {
+  const t = ['Como', 'Lecce'], casa = (c, [a, x, b], lecce) => ev(c, [...fut('Cartões 1x2', [s('Como', a), s('Empate', x), s('Lecce', b)], t), ...fut('Handicap cartões', [s('Como (+0,5)', 2.2), s('Lecce (-0,5)', lecce)], t)], { mandante: 'Como', visitante: 'Lecce' });
+  const tres = lecce => { const r = montarPares([{ esporte: 'futebol', eventos: [casa('99play', [3.2, 4.4, 1.96], lecce), casa('br365', [3.9, 4.4, 1.7], 1.6)] }], casas), so = l => l.filter(p => p.pernas.length === 3); return [so(r.surebets).length, so(r.conferir)]; };
+  const [certas, conferir] = tres(1.5); assert.equal(certas, 0); assert.match(conferir[0].conferir, /1,96 e 1,50 pela mesma aposta/);
+  assert.equal(tres(1.8)[0], 1, 'preços parecidos seguem como surebet');
+});

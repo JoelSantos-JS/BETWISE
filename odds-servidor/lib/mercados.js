@@ -17,7 +17,7 @@ const numero = v => { if (v === null || v === undefined || v === '') return null
 const CONTAS = {
   futebol: [
     ['gols', 'gols?'], ['escanteios', 'escanteios?|cantos'], ['faltas', 'faltas(?: cometidas)?'],
-    ['amarelos', 'cartoes amarelos'], ['pontos_cartao', 'pontos (?:de|por|em) cartoes'], ['cartoes', 'cartoes'],
+    ['amarelos', 'cartoes amarelos?'], ['pontos_cartao', 'pontos (?:de|por|em) cartoes'], ['cartoes', 'cartoes'],
     ['chutes_gol', '(?:chutes|finalizacoes|remates) (?:a|ao|no) (?:gol|alvo)'], ['chutes', 'chutes|finalizacoes|remates'], ['impedimentos', 'impedimentos']
   ],
   basquete: [['pontos', 'pontos']]
@@ -47,22 +47,28 @@ function entenderNome(nome, esporte, times) {
   n = n.replace(/\(?\b(?:incluindo|inclui|inc\.?|com)(?: a)? prorrogacao\)?/, () => { prorrogacao = 'com'; return ''; })
     .replace(/\(?\b(?:sem|excluindo|exclui)(?: a)? prorrogacao\)?|\(?\btempo regulamentar\)?/, () => { prorrogacao = 'sem'; return ''; });
   if (/prorrogac/.test(n)) return null;
-  n = n.replace(/\(?\b([12])o? (?:tempo|metade)\)?|\(?\b(primeiro|segundo) tempo\)?/, (_, a, b) => { periodo = `${a || (b === 'primeiro' ? 1 : 2)}t`; return ''; })
+  // SuperScore e irmãs escrevem "Team 1" e "Team 2" no lugar do time
+  if (!/@(casa|fora)/.test(n)) n = n.replace(/\bteam ([12])\b/, (_, x) => (x === '1' ? '@casa' : '@fora'));
+  n = n.replace(/(?:\bno )?\(?\b([12])o? (?:tempo|metade)\)?|(?:\bno )?\(?\b(primeiro|segundo) tempo\)?/, (_, a, b) => { periodo = `${a || (b === 'primeiro' ? 1 : 2)}t`; return ''; })
     .replace(/\(?\b([1-4])o? quarto\)?/, (_, q) => { if (periodo !== 'jogo') return 'dois periodos'; periodo = `${q}q`; return ''; });
   if (esporte === 'futebol' && /q$/.test(periodo)) return null;
   n = n.replace(/\(?\b(?:mais|acima)(?: de)? ?\/ ?(?:menos|abaixo)(?: de)?\)?/, '').replace(/\basiatic[oa]s?\b/, '')
     .replace(/\b(?:no|do|na|da) (?:jogo|partida|encontro)\b/, '').replace(/\s+/g, ' ').replace(/^[\s\-:]+|[\s\-:]+$/g, '').trim();
   const base = { periodo, prorrogacao };
   // A Betaro e as irmãs escrevem "1" e "2" no lugar do time
-  const t = n.replace(/^([12]) (?=pontos|total|gols|escanteios|cartoes|faltas|chutes)/, (_, x) => (x === '1' ? '@casa ' : '@fora '));
+  const t = n.replace(/^([12])(?: - | )(?=pontos|total|gols|escanteios|cartoes|faltas|chutes)/, (_, x) => (x === '1' ? '@casa ' : '@fora '));
   for (const [conta, re] of CONTAS[esporte]) {
-    const c = `(?:${re})`, total = `(?:total(?: de)? )?${c}(?: totais)?`;
+    const c = `(?:${re})`, total = `(?:(?:total(?: de)?|totais) )?${c}(?: totais|: total)?`;
     if (new RegExp(`^${total}$`).test(t)) return { ...base, conta, alvo: 'jogo', forma: 'total' };
     const m = t.match(new RegExp(`^@(casa|fora)(?: ?[-:])? ${total}$`)) || t.match(new RegExp(`^${total}(?: ?[-:])?(?: d[aeo])? @(casa|fora)$`));
     if (m) return { ...base, conta, alvo: m[1], forma: 'total' };
     const padrao = conta === 'gols' || conta === 'pontos';
-    if (new RegExp(`^handicap (?:de |em |- )?${c}$|^${c} ?-? handicap$`).test(t) || (padrao && /^handicap$/.test(t))) return { ...base, conta, alvo: 'saldo', forma: 'handicap' };
-    if (new RegExp(`^1x2 (?:de |- |totais )?${c}$`).test(t) || (padrao && /^(?:vencedor|resultado(?: final)?|1x2|ganhador)$/.test(t))) return { ...base, conta, alvo: 'saldo', forma: 'vencedor' };
+    const time = t.match(new RegExp(`^${c}: @(casa|fora) \\(total\\)$`)) || (conta === 'gols' && periodo !== 'jogo' && t.match(/^@(casa|fora) total$/));
+    if (time) return { ...base, conta, alvo: time[1], forma: 'total' };
+    const numerado = t.match(new RegExp(`^total ${c} ([12])$`));
+    if (numerado) return { ...base, conta, alvo: numerado[1] === '1' ? 'casa' : 'fora', forma: 'total' };
+    if (new RegExp(`^handicap (?:de |em |- )?${c}$|^${c}:? ?-? handicap$`).test(t) || (padrao && /^handicap$/.test(t))) return { ...base, conta, alvo: 'saldo', forma: 'handicap' };
+    if (new RegExp(`^1x2 (?:de |- |totais )?${c}$|^${c} ?1x2$|^resultado de ${c}$|^${c}: resultado$`).test(t) || (padrao && /^(?:vencedor|resultado(?: final)?|1x2|ganhador)$/.test(t))) return { ...base, conta, alvo: 'saldo', forma: 'vencedor' };
   }
   if (esporte === 'futebol') {
     if (/^dupla (?:chance|hipotese)$/.test(t)) return { ...base, conta: 'gols', alvo: 'saldo', forma: 'dupla' };

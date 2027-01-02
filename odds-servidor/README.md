@@ -58,12 +58,12 @@ Confira sempre a odd no site da casa antes de apostar. PA (pagamento antecipado)
 - **Fora:** mercado de jogador, placar exato, combinados e qualquer nome que o código não conheça inteiro.
 - Só cruza o mesmo jogo, mercado, time, período e regra, em casas diferentes. Cartão amarelo, cartão e ponto de cartão nunca se misturam.
 - A conta é feita resultado por resultado. Linha inteira pode devolver a aposta, e as de ,25 e ,75 devolvem metade: o lucro mostrado é o do pior caso, e a tela avisa quando um número exato devolve tudo.
-- **Intervalo:** mais de 220 numa casa e menos de 227 na outra. Perde um pouco fora do meio (até 8%) e ganha as duas dentro dele. Não é lucro garantido.
+- **Intervalo:** mais de 220 numa casa e menos de 227 na outra. Perde um pouco fora do meio (até 8%) e ganha as duas dentro dele. Não é lucro garantido. Só aparece se algum resultado pagar as duas apostas inteiras e se, na média, o meio compensar a perda: -4,5 com +5 fica de fora.
 - **Conferir:** quando não dá para saber se as duas casas seguem a mesma regra (prorrogação no basquete; cartões, faltas, chutes e impedimentos entre fornecedores diferentes). Depois de conferir na casa, anote em `casas.json`, por exemplo `"regras": { "prorrogacao": "com", "cartoes": "vermelho vale 1" }`. Textos iguais cruzam como surebet; diferentes nunca cruzam.
 - Os dois lados de uma linha na mesma casa precisam somar entre 99% e 135%. Fora disso a linha cai, porque o mercado foi entendido errado.
 
-Os mercados vêm das respostas que já eram lidas: a lista de jogos de cada casa e as páginas que as Super Odds e o valor justo abrem. Nenhum pedido a mais.
-Para ler a página dos outros jogos, ponha na casa `"mercados": { "porMinuto": 4, "basquete": true }`. É o teto de pedidos desse leitor por minuto, um por vez, só para jogos das próximas 24 horas. **Aumenta os pedidos à casa: só com o ok do Joel.** Sem esse campo, o leitor não faz nada.
+Os mercados vêm da lista de jogos de cada casa, das páginas que as Super Odds e o valor justo abrem e, desde 01/01/2027 (ok do Joel), da página dos jogos em sete casas. VelvetSpin e Bettou ficam sem essa leitura: já pedem para ir mais devagar.
+Para ler a página dos outros jogos, ponha na casa `"mercados": { "porMinuto": 4, "basquete": true }`. É o teto de pedidos desse leitor por minuto, um por vez, só para jogos das próximas 24 horas. **Aumenta os pedidos à casa: só com o ok do Joel.** Sem esse campo, o leitor não faz nada. Casas do mesmo fornecedor mandam a mesma odd: elas se revezam nos jogos, e os que estão nos dois fornecedores vêm antes.
 
 Para ver como cada casa escreve os mercados, na VPS: `ODDS_CONFERIR=vps node vps/amostras.js todas`. Grava `amostras/resumo.txt`.
 
