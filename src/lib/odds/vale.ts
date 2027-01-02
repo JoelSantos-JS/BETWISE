@@ -4,7 +4,7 @@ import { evaluateBet, FORM_GAMES, playedGames, recentHits, type EvalData, type R
 import { parseMarket } from '../results/market';
 import type { SuperOdd } from './tipos';
 
-export type Pedido = { event: string; betType: string; sport: 'Futebol' | 'Basquete'; kickoff: string; day: string };
+export type Pedido = { event: string; betType: string; sport: 'Futebol' | 'Basquete'; kickoff: string; day: string; /** Quantos jogos de cada time (sem isto, 10). */ jogos?: 20 };
 export type Vale = 'vale' | 'limite' | 'nao';
 export type Resposta = { jogos: RecentHits[]; chance: number | null; pede: number | null; vale: Vale | null };
 

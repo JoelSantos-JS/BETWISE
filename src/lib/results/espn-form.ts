@@ -85,11 +85,11 @@ export function fromEspnGameSummary(body: any, teamId: string): GameDetail {
 }
 
 /** Últimos jogos para a conta: sem amistoso quando sobram jogos valendo. */
-export function recentGames(list: ScheduleGame[]): ScheduleGame[] {
+export function recentGames(list: ScheduleGame[], max = FORM_GAMES): ScheduleGame[] {
   const seen = new Set<string>();
   const all = list.filter(g => !seen.has(g.eventId) && !!seen.add(g.eventId)).sort((a, b) => b.date.localeCompare(a.date));
   const real = all.filter(g => !g.friendly);
-  return (real.length >= 5 ? real : all).slice(0, FORM_GAMES);
+  return (real.length >= 5 ? real : all).slice(0, max);
 }
 
 /** Lista de desfalques da liga: os do time, [] quando a lista veio e o time não tem nenhum, null quando a liga não traz a lista. */
@@ -144,12 +144,18 @@ export function fromHeadToHead(body: any, id1: string, id2: string): { date: str
 
 const cache = new Map<string, { at: number; body: unknown }>();
 const TTL = 30 * 60_000;
-async function get(url: string, ttl = TTL) {
+// A ESPN nega tudo por um tempo quando recebe pedidos demais: insistir só aumenta a espera
+const DENIED_PAUSE = 60_000;
+let deniedUntil = 0;
+async function get(url: string, ttl = TTL, keep = true) {
   const hit = cache.get(url);
   if (hit && Date.now() - hit.at < ttl) return hit.body as any;
+  if (Date.now() < deniedUntil) throw new Error('ESPN negou os pedidos há pouco');
   const res = await fetch(url, { cache: 'no-store', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+  if (res.status === 403 || res.status === 429) deniedUntil = Date.now() + DENIED_PAUSE;
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const body = await res.json();
+  if (!keep) return body;
   cache.set(url, { at: Date.now(), body });
   if (cache.size > 400) cache.delete(cache.keys().next().value!);
   return body;
@@ -158,7 +164,7 @@ async function get(url: string, ttl = TTL) {
 export type FormSport = 'football' | 'basketball';
 
 /** Jogos encerrados do time: a temporada atual e, quando pedido ou quando faltam jogos, a passada. null se nada respondeu. */
-async function schedule(sport: FormSport, league: string, teamId: string, before: Date, past: boolean): Promise<ScheduleGame[] | null> {
+async function schedule(sport: FormSport, league: string, teamId: string, before: Date, past: boolean, max: number): Promise<ScheduleGame[] | null> {
   const base = (l: string) => `${SITE}/${sport === 'football' ? `soccer/${l}` : 'basketball/nba'}/teams/${encodeURIComponent(teamId)}/schedule`;
   // Futebol: "all" traz todas as competições; a liga do jogo entra junto para o caso de faltar algum.
   const urls = sport === 'football' ? [...new Set(['all', league])].map(base) : [`${base(league)}?seasontype=2`, base(league)];
@@ -167,26 +173,58 @@ async function schedule(sport: FormSport, league: string, teamId: string, before
   let games = bodies.flatMap(b => b ? fromEspnSchedule(b, teamId, before) : []);
   const last = bodies.find((b, i) => b && (sport !== 'football' || i === urls.length - 1)) ?? bodies.find(Boolean);
   const year = Number(last?.requestedSeason?.year ?? last?.season?.year);
-  if ((past || recentGames(games).length < FORM_GAMES) && Number.isInteger(year)) {
+  if ((past || recentGames(games, max).length < max) && Number.isInteger(year)) {
     const url = sport === 'football' ? `${base(league)}?season=${year - 1}` : `${base(league)}?season=${year - 1}&seasontype=2`;
     try { games = [...games, ...fromEspnSchedule(await get(url), teamId, before)]; } catch { /* segue com a atual */ }
   }
   return games;
 }
 
-async function summary(sport: FormSport, leagues: string[], eventId: string, ttl = TTL): Promise<any | null> {
+async function summary(sport: FormSport, leagues: string[], eventId: string, ttl = TTL, keep = true): Promise<any | null> {
   if (!/^\d{3,12}$/.test(eventId)) return null;
   for (const l of [...new Set(leagues)]) {
-    try { return await get(`${SITE}/${sport === 'football' ? `soccer/${l}` : 'basketball/nba'}/summary?event=${eventId}`, ttl); } catch { /* tenta a próxima liga */ }
+    try { return await get(`${SITE}/${sport === 'football' ? `soccer/${l}` : 'basketball/nba'}/summary?event=${eventId}`, ttl, keep); } catch { /* tenta a próxima liga */ }
   }
   return null;
+}
+
+/** O que a conta usa de um jogo mais antigo que os 10 últimos. */
+export type OldDetail = Pick<GameDetail, 'stats' | 'ht'>;
+
+/** Abre um jogo antigo de futebol. Falha quando a ESPN não responde, para quem guarda o resultado não guardar o vazio. */
+export async function oldDetail(leagues: string[], eventId: string, teamId: string): Promise<OldDetail> {
+  const body = await summary('football', leagues, eventId, 0, false);
+  if (!body) throw new Error('sem resposta da ESPN');
+  const { stats, ht } = fromEspnGameSummary(body, teamId);
+  return { stats, ht };
+}
+
+const OLD_AT_ONCE = 6;
+/**
+ * Os jogos do 11º em diante, poucos por vez. Os que passam de 20 são sobra: só abre se faltou escanteio em algum dos 20.
+ * O calendário já dá o placar final; aqui vêm o escanteio e o placar do intervalo.
+ */
+export async function oldDetails(games: ScheduleGame[], recent: (GameDetail | null)[], open: (g: ScheduleGame) => Promise<OldDetail>): Promise<(GameDetail | null)[]> {
+  const out: (GameDetail | null)[] = games.map(() => null);
+  const load = async (from: number, to: number) => {
+    let next = from;
+    await Promise.all(Array.from({ length: OLD_AT_ONCE }, async () => {
+      while (next < to) { const i = next++; out[i] = await open(games[i]).then(d => ({ ...d, players: null }), () => null); }
+    }));
+  };
+  const main = Math.min(games.length, FORM_GAMES);
+  await load(0, main);
+  const missing = [...recent, ...out.slice(0, main)].filter(d => d?.stats?.for.corners == null).length;
+  await load(main, Math.min(games.length, main + missing));
+  return out;
 }
 
 /**
  * Acha o jogo da aposta num dos dias (de Brasília) e devolve os últimos jogos, os jogadores importantes e os desfalques dos dois times.
  * players = manda também os números de cada jogador em cada jogo (aposta de jogador do futebol).
+ * max = quantos jogos de cada time. Passando de 10, os mais antigos vêm sem jogadores, abertos por `old` (a rota passa a versão que guarda).
  */
-export async function gameForm(sport: FormSport, event: string, days: string[], players: boolean, near?: Date): Promise<GameForm | { error: string }> {
+export async function gameForm(sport: FormSport, event: string, days: string[], players: boolean, near?: Date, max = FORM_GAMES, old: typeof oldDetail = oldDetail): Promise<GameForm | { error: string }> {
   let found: { fixture: Fixture; swapped: boolean } | null = null;
   let answered = false;
   for (const day of days) {
@@ -208,17 +246,19 @@ export async function gameForm(sport: FormSport, event: string, days: string[], 
   const kickoff = new Date(f.kickoff);
   const eventId = f.id.split(':').at(-1)!;
   const [lists, injuryBody, game] = await Promise.all([
-    Promise.all(ids.map((id, i) => schedule(sport, league, id, kickoff, i === 0))),
+    Promise.all(ids.map((id, i) => schedule(sport, league, id, kickoff, i === 0, max))),
     soccer && league === 'all' ? null : get(`${SITE}/${soccer ? `soccer/${league}` : 'basketball/nba'}/injuries`, 10 * 60_000).catch(() => null),
     summary(sport, [league], eventId, 60_000),
   ]);
   if (lists.every(l => l === null)) return { error: 'Não consegui buscar os jogos anteriores na ESPN agora.' };
-  const recent = lists.map(l => recentGames(l ?? []));
-  const bodies = await Promise.all(recent.map(games => Promise.all(games.map(g => summary(sport, [g.league ?? league, league, 'all'], g.eventId)))));
+  const recent = lists.map(l => recentGames(l ?? [], max));
+  const bodies = await Promise.all(recent.map(games => Promise.all(games.slice(0, FORM_GAMES).map(g => summary(sport, [g.league ?? league, league, 'all'], g.eventId)))));
   if (recent.flat().length && bodies.flat().every(b => !b)) notes.push('Não consegui abrir os detalhes dos jogos anteriores na ESPN.');
 
   const lineups = soccer && game ? fromEspnRosters(game) : null;
   const sideOf = (i: number): 'home' | 'away' => (i === 0) !== swapped ? 'home' : 'away';
+  const recentDetails = soccer ? bodies.map((list, i) => list.map(b => b ? fromEspnGameSummary(b, ids[i]) : null)) : [];
+  const older = await Promise.all(recentDetails.map((list, i) => oldDetails(recent[i].slice(FORM_GAMES), list, g => old([g.league ?? league, league, 'all'], g.eventId, ids[i]))));
   const built = recent.map((games, i) => {
     const id = ids[i], injuries = injuryBody ? fromEspnInjuries(injuryBody, id, names[i]) : null;
     if (!soccer) {
@@ -226,8 +266,8 @@ export async function gameForm(sport: FormSport, event: string, days: string[], 
       const squad = nbaSquad(details.map(d => d?.players ?? null), injuries, kickoff);
       return { squad, games: games.map((g, k): TeamGame => ({ date: g.date, opponent: g.opponent, home: g.home, gf: g.gf, ga: g.ga, ...(details[k] ? { stats: details[k]!.stats } : {}) })) };
     }
-    const details = bodies[i].map(b => b ? fromEspnGameSummary(b, id) : null);
-    const squad = soccerSquad(games.map((g, k) => ({ players: details[k]?.players ?? null, gf: g.gf })), injuries, lineups ? lineups[sideOf(i)] : null, kickoff);
+    const details = [...recentDetails[i], ...older[i]];
+    const squad = soccerSquad(games.slice(0, FORM_GAMES).map((g, k) => ({ players: details[k]?.players ?? null, gf: g.gf })), injuries, lineups ? lineups[sideOf(i)] : null, kickoff);
     return { squad, games: games.map((g, k): TeamGame => {
       const d = details[k];
       return { date: g.date, opponent: g.opponent, home: g.home, gf: g.gf, ga: g.ga, ...(d ? { stats: d.stats, ht: d.ht, ...(players ? { players: d.players } : {}) } : {}) };

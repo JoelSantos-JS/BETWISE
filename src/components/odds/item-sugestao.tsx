@@ -1,5 +1,5 @@
 import { RostosSuperOdd } from "@/components/odds/vale-superodd";
-import { formaDe, textoDaEntrada, APOSTAS_PARA_PESAR, type NoMes, type Sugestao } from "@/lib/odds/sugestoes";
+import { formaDe, textoDaEntrada, APOSTAS_PARA_PESAR, JANELAS, type Janelas, type NoMes, type Sugestao } from "@/lib/odds/sugestoes";
 import type { EvalData } from "@/lib/bets/evaluate";
 import { cn } from "@/lib/utils";
 import type { Rosto } from "@/lib/odds/vale";
@@ -8,7 +8,19 @@ import { IconeCasa } from "./icone-casa";
 import { LinkCasa } from "./leitura-odds";
 
 const inteiro = (chance: number) => `${Math.round(chance * 100)}%`;
-const conta = ([bateu, jogos]: [number, number]) => (jogos ? `${bateu}/${jogos}` : "—");
+const COR_FORCA = { "Muito forte": "border-ganho/50 bg-ganho/10 text-ganho", Forte: "border-primary/50 bg-primary/10 text-foreground", Boa: "border-border text-foreground" };
+
+/** Uma linha da tabela: quantas vezes bateu em 5, 10, 15 e 20 jogos. */
+function LinhaJogos({ nome, janelas, total = false }: { nome: string; janelas: Janelas; total?: boolean }) {
+  return (
+    <tr className={cn(total && "border-t border-border/60")}>
+      <th scope="row" className={cn("min-w-0 pr-2 text-left [overflow-wrap:anywhere]", total ? "font-semibold" : "font-normal")}>{nome}</th>
+      {janelas.map(([bateu, jogos], i) => (
+        <td key={JANELAS[i]} className={cn("whitespace-nowrap text-right", i === JANELAS.length - 1 ? "font-semibold" : "text-muted-foreground")}>{bateu}/{jogos}</td>
+      ))}
+    </tr>
+  );
+}
 
 function rostosDe({ entrada: e, jogo }: Sugestao, dados: EvalData | null | undefined): Rosto[] {
   if (e.jogador) return [{ nome: e.jogador, imagem: dados?.kind === "nba" ? dados.form.prop.headshot ?? null : null, foto: true }];
@@ -24,6 +36,7 @@ export const acertos = (t: NoMes) => `${t.greens} de ${t.apostas} (${inteiro(t.g
 export function ItemSugestao({ item, dados, mes }: { item: Sugestao; dados: EvalData | null | undefined; mes?: string }) {
   const { entrada: e, jogo, historico } = item;
   const casas = [e.casaNome, ...e.iguais];
+  const [bateu, jogos] = item.total[JANELAS.length - 1];
 
   return (
     <article className="superficie flex min-w-0 flex-col gap-3 rounded-2xl border border-border/70 p-4">
@@ -43,7 +56,23 @@ export function ItemSugestao({ item, dados, mes }: { item: Sugestao; dados: Eval
         <span className="numero text-2xl font-semibold leading-none text-odds">{odd(e.odd)}</span>
       </div>
 
-      <div className="min-w-0 space-y-1 border-t border-border/60 pt-2 text-[13px] leading-5">
+      <div className="min-w-0 space-y-1.5 border-t border-border/60 pt-2.5 text-[13px] leading-5">
+        <p className="numero flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className={cn("rounded-full border px-2 text-xs font-semibold leading-5", COR_FORCA[item.forca])}>{item.forca}</span>
+          <span><span className="font-semibold">{inteiro(bateu / jogos)}</span> de acerto em 20 jogos</span>
+        </p>
+        <table className="w-full tabular-nums">
+          <thead className="text-xs text-muted-foreground">
+            <tr>
+              <th scope="col" className="text-left font-normal">Bateu nos últimos</th>
+              {JANELAS.map((n) => <th key={n} scope="col" className="w-11 text-right font-normal">{n}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {item.jogos.map((linha) => <LinhaJogos key={linha.name} nome={linha.name} janelas={linha.janelas} />)}
+            {item.jogos.length > 1 && <LinhaJogos nome="Total" janelas={item.total} total />}
+          </tbody>
+        </table>
         <p className="numero flex flex-wrap items-baseline gap-x-2">
           <span className={cn("font-semibold", item.vale ? "text-ganho" : "text-aviso")}>{item.vale ? "Vale" : "Odd baixa"}</span>
           <span className="text-muted-foreground">chance {inteiro(item.chance)}, a odd pede {inteiro(item.pede)}</span>
@@ -53,24 +82,6 @@ export function ItemSugestao({ item, dados, mes }: { item: Sugestao; dados: Eval
             Odd justa {odd(e.justa.odd)} ({porcentagem((e.odd / e.justa.odd - 1) * 100)}) · {e.justa.fonte}
           </p>
         )}
-        <table className="w-full tabular-nums">
-          <thead className="text-xs text-muted-foreground">
-            <tr>
-              <th scope="col" className="text-left font-normal">Bateu nos últimos</th>
-              <th scope="col" className="w-14 text-right font-normal">10 jogos</th>
-              <th scope="col" className="w-14 text-right font-normal">5 jogos</th>
-            </tr>
-          </thead>
-          <tbody>
-            {item.jogos.map((linha) => (
-              <tr key={linha.name}>
-                <td className="min-w-0 pr-2 [overflow-wrap:anywhere]">{linha.name}</td>
-                <td className="text-right font-semibold">{conta(linha.last10)}</td>
-                <td className="text-right font-semibold">{conta(linha.last5)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
         {historico && (
           <p className="numero text-muted-foreground">
             Você em {mes}, {historico.nome}: <span className="text-foreground">{acertos(historico)}</span>

@@ -111,7 +111,7 @@ function Sugestoes({ dados }: { dados: RespostaSugestoes }) {
 
       <Secao
         titulo={<span className="flex items-baseline gap-2.5">Sugestões <span className="numero text-sm font-medium text-ganho">{boas.length}</span></span>}
-        descricao="Bateram em 7 de 10 ou 5 de 5 e a odd ainda paga a chance. É estimativa, não certeza."
+        descricao="Só entra o que tem 20 jogos conferidos, bateu em pelo menos 7 de cada 10 e está com a odd boa. A chance junta os 20 jogos com a odd justa do mercado. É estimativa, não certeza."
         acoes={
           <p role="status" className="numero text-xs text-muted-foreground">
             {buscando > 0 ? `Conferindo ${vistos.length - buscando} de ${vistos.length} jogos…` : `${vistos.length - semDados} de ${jogos.length} jogos conferidos`}
@@ -138,7 +138,7 @@ function Sugestoes({ dados }: { dados: RespostaSugestoes }) {
       {caras.length > 0 && (
         <Secao
           titulo={<span className="flex items-baseline gap-2.5">Bate bastante, mas a odd é baixa <span className="numero text-sm font-medium text-muted-foreground">{caras.length}</span></span>}
-          descricao="Só valem se a odd subir."
+          descricao="As que mais bateram em 20 jogos vêm primeiro. Só valem se a odd subir."
         >
           <Grupo itens={caras.slice(0, 9)} dadosDe={dadosDe} mes={historico?.mes} />
         </Secao>

@@ -130,7 +130,7 @@ function scoreOf(m: Market, a: number, b: number, extra: Partial<BetScore> = {})
 }
 
 /** Chance pelo modelo de Poisson nas médias de gols (ou da estatística) dos dois times. */
-function modelOutcome(m: Market, l1: number, l2: number): Outcome | null {
+export function modelOutcome(m: Market, l1: number, l2: number): Outcome | null {
   const top = Math.ceil(Math.max(l1, l2) * 2 + 10);
   const acc: Outcome = { win: 0, push: 0, lose: 0 };
   for (let a = 0; a <= top; a++) for (let b = 0; b <= top; b++) {
@@ -383,16 +383,27 @@ export type RecentHits = { name: string; last5: Hits; last10: Hits };
 
 /** Quantas vezes a aposta teria batido nos últimos 5 e 10 jogos do jogador ou de cada time. Vazio quando não dá para conferir. */
 export function recentHits(input: Pick<EvalInput, 'event' | 'betType'>, data: EvalData): RecentHits[] {
-  const row = (name: string, games: (Outcome | null)[]): RecentHits | null => {
+  return pastResults(input, data).flatMap(({ name, results }) => {
     const hits = (n: number): Hits => {
-      const valid = games.slice(0, n).filter((o): o is Outcome => !!o && o.win + o.lose > 0);
-      return [valid.filter(o => o.win > 0.5).length, valid.length];
+      const valid = results.slice(0, n).filter(r => r !== null);
+      return [valid.filter(Boolean).length, valid.length];
     };
-    return hits(10)[1] ? { name, last5: hits(5), last10: hits(10) } : null;
+    return hits(10)[1] ? [{ name, last5: hits(5), last10: hits(10) }] : [];
+  });
+}
+
+/** Jogo a jogo, do mais novo para o mais antigo: bateu, não bateu, ou null quando não deu para conferir (ou a aposta seria devolvida). */
+export type PastResults = { name: string; results: (boolean | null)[] };
+
+/** A aposta conferida em cada um dos últimos jogos do jogador ou de cada time. Vazio quando não dá para conferir. */
+export function pastResults(input: Pick<EvalInput, 'event' | 'betType'>, data: EvalData, max = FORM_GAMES): PastResults[] {
+  const row = (name: string, games: (Outcome | null)[]): PastResults | null => {
+    const results = games.map(o => (o && o.win + o.lose > 0 ? o.win > 0.5 : null));
+    return results.some(r => r !== null) ? { name, results } : null;
   };
   const side = (v: number, line: number, dir: 'over' | 'under'): Outcome =>
     v === line ? { win: 0, push: 1, lose: 0 } : (v > line) === (dir === 'over') ? { win: 1, push: 0, lose: 0 } : { win: 0, push: 0, lose: 1 };
-  const some = (rows: (RecentHits | null)[]) => rows.filter((r): r is RecentHits => r !== null);
+  const some = (rows: (PastResults | null)[]) => rows.filter((r): r is PastResults => r !== null);
 
   if (data.kind === 'error') return [];
   if (data.kind === 'nba') {
@@ -403,7 +414,7 @@ export function recentHits(input: Pick<EvalInput, 'event' | 'betType'>, data: Ev
   const parsed = parseMarket(input.betType, input.event);
   if (!parsed || parsed.lay || (data.kind === 'nbaGame' ? parsed.market.period !== 'ft' : unsupported(parsed.market))) return [];
   const m = parsed.market, { team1, team2 } = data.form;
-  const g1 = team1.games.slice(0, FORM_GAMES), g2 = team2.games.slice(0, FORM_GAMES);
+  const g1 = team1.games.slice(0, max), g2 = team2.games.slice(0, max);
   if (m.kind === 'player') {
     const { played, both } = playedGames(m, g1, g2);
     if (both) return []; // não dá para saber de quem é a aposta

@@ -143,7 +143,8 @@ export async function teamRoster(team: NbaTeam) {
   return fromRoster(await get(`${NBA}/teams/${encodeURIComponent(team.id)}/roster`, 3600), team);
 }
 
-export async function playerInsight(athleteId: string, teamId: string): Promise<PlayerInsight> {
+/** min = quantos jogos buscar antes de parar na temporada atual. */
+export async function playerInsight(athleteId: string, teamId: string, min = 10): Promise<PlayerInsight> {
   const [log, roster, team] = await Promise.allSettled([
     get(`${WEB}/sports/basketball/nba/athletes/${athleteId}/gamelog`, 1800),
     get(`${NBA}/teams/${teamId}/roster`, 900),
@@ -153,8 +154,8 @@ export async function playerInsight(athleteId: string, teamId: string): Promise<
   let games = fromGamelog(log.value, 'current');
   const season = gamelogSeason(log.value);
   // Começo de temporada: completa com o fim da passada, que pesa menos na projeção.
-  if (games.length < 10 && season) {
-    try { games = [...games, ...fromGamelog(await get(`${WEB}/sports/basketball/nba/athletes/${athleteId}/gamelog?season=${season - 1}`, 86400), 'previous').slice(0, 15 - games.length)]; } catch { /* segue só com a atual */ }
+  if (games.length < min && season) {
+    try { games = [...games, ...fromGamelog(await get(`${WEB}/sports/basketball/nba/athletes/${athleteId}/gamelog?season=${season - 1}`, 86400), 'previous').slice(0, Math.max(15, min) - games.length)]; } catch { /* segue só com a atual */ }
   }
   return {
     games,

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { evaluateBet, type GameForm, type TeamGame } from '../src/lib/bets/evaluate';
 import { buildMatchup } from '../src/lib/bets/matchup';
 import { injuryState, nbaSquad, soccerSquad, type NbaLine } from '../src/lib/bets/squad';
-import { fromEspnInjuries, fromEspnSchedule, fromHeadToHead, fromNbaGameSummary, gameForm, recentGames, type ScheduleGame } from '../src/lib/results/espn-form';
+import { fromEspnInjuries, fromEspnSchedule, fromHeadToHead, fromNbaGameSummary, gameForm, recentGames, type ScheduleGame, oldDetails, type OldDetail } from '../src/lib/results/espn-form';
 import type { PlayerLine } from '../src/lib/results/player-market';
 
 const kickoff = new Date('2026-12-26T00:00:00Z');
@@ -133,4 +133,22 @@ test('busca inteira de um jogo da NBA com respostas montadas', async () => {
     assert.deepEqual(f.squads!.team2.absences, []);
     assert.ok(buildMatchup({ kind: 'nbaGame', form: f })!.sides);
   } finally { globalThis.fetch = real; }
+});
+
+test('jogos antigos: seis por vez, falha vira vazio e a sobra só abre se faltou escanteio', async () => {
+  const jogos = Array.from({ length: 14 }, (_, i) => ({ eventId: String(i), date: '2026-10-01', home: true, opponent: 'X', gf: 1, ga: 0 }));
+  const cheio = { stats: { for: { corners: 5 }, against: { corners: 4 } }, ht: null } as unknown as OldDetail;
+  let abertos: string[] = [], agora = 0, maximo = 0;
+  const abrir = (ruins: string[]) => async (g: { eventId: string }) => {
+    abertos.push(g.eventId); maximo = Math.max(maximo, ++agora); await new Promise(r => setTimeout(r, 2)); agora--;
+    if (ruins.includes(g.eventId)) throw new Error('fora do ar');
+    return cheio;
+  };
+  const dez = Array(10).fill({ ...cheio, players: null });
+  const tudo = await oldDetails(jogos, dez, abrir([]));
+  assert.equal(abertos.length, 10); assert.ok(maximo <= 6); assert.equal(tudo.length, 14); assert.equal(tudo[10], null);
+  abertos = [];
+  const falhou = await oldDetails(jogos, [...dez.slice(1), { stats: null, ht: null, players: null }], abrir(['3']));
+  assert.equal(abertos.length, 12, 'faltaram dois: abre dois da sobra'); assert.equal(falhou[3], null); assert.ok(falhou[11]?.stats); assert.equal(falhou[12], null);
+  assert.deepEqual(await oldDetails([], dez, abrir([])), []);
 });

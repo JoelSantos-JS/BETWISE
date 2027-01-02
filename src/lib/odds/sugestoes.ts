@@ -4,12 +4,13 @@
 //
 // PARA INCLUIR OUTRO ESPORTE: acrescente a linha em ESPORTES (como escrever a aposta para o avaliador) e em NOME_ESPORTE.
 // O esporte que não estiver aqui não aparece, mesmo que o servidor mande.
-import { evaluateBet, marketFamily, recentHits, type EvalData, type GameForm, type RecentHits } from '../bets/evaluate';
-import { PROP_MARKETS, isPropMarket, type PropMarket } from '../props/model';
+import { marketFamily, pastResults, type EvalData, type GameForm } from '../bets/evaluate';
+import { PROP_MARKETS, isPropMarket, statusTone, type PropMarket } from '../props/model';
 import { parsePropText } from '../props/parse';
 import { nameTokens, parseMarket, type Market, type Period } from '../results/market';
 import { sportKind } from '../results/settle';
 import type { Bet } from '../types';
+import { chanceFutebol, chanceJogador, chanceNba, jogosDoJogador, JOGOS } from './chance20';
 import type { Pedido } from './vale';
 
 export type EsporteSugestao = 'futebol' | 'basquete';
@@ -39,7 +40,7 @@ const comSinal = (n: number) => `${n > 0 ? '+' : n < 0 ? '-' : ''}${numero(n)}`;
 const PERIODO: Record<string, { period: Period; texto: string }> = { jogo: { period: 'ft', texto: '' }, '1t': { period: 'ht', texto: ' 1º tempo' }, '2t': { period: '2h', texto: ' 2º tempo' } };
 
 type Traducao = { texto: string; mercado: Market };
-type Regra = { /** Nome do esporte em /api/avaliar. */ pedido: Pedido['sport']; traduzir: (e: EntradaOdd) => Traducao | null; dados: (form: GameForm) => EvalData };
+type Regra = { /** Nome do esporte em /api/avaliar. */ pedido: Pedido['sport']; traduzir: (e: EntradaOdd) => Traducao | null; dados: (form: GameForm) => EvalData; chance: (m: Market, form: GameForm, linhas: boolean[][]) => number | null };
 
 const lados = (e: EntradaOdd) => ({ dir: e.lado === 'acima' ? 'over' as const : 'under' as const, mais: e.lado === 'acima' ? 'Mais de' : 'Menos de' });
 const timeDe = (alvo: string) => alvo === 'casa' ? { team: 'team1' as const, nome: ' Mandante' } : alvo === 'fora' ? { team: 'team2' as const, nome: ' Visitante' } : { team: null, nome: '' };
@@ -54,6 +55,7 @@ const ESPORTES: Record<EsporteSugestao, Regra> = {
   futebol: {
     pedido: 'Futebol',
     dados: form => ({ kind: 'soccer', form }),
+    chance: chanceFutebol,
     traduzir: e => {
       const p = PERIODO[e.periodo], { dir, mais } = lados(e), { team, nome } = timeDe(e.alvo);
       if (!p) return null;
@@ -68,6 +70,7 @@ const ESPORTES: Record<EsporteSugestao, Regra> = {
   basquete: {
     pedido: 'Basquete',
     dados: form => ({ kind: 'nbaGame', form }),
+    chance: chanceNba,
     traduzir: e => {
       const { dir, mais } = lados(e), { team, nome } = timeDe(e.alvo);
       if (e.conta !== 'pontos' || e.periodo !== 'jogo') return null;
@@ -108,7 +111,7 @@ export function textoDaEntrada(j: Pick<JogoSugestao, 'esporte' | 'mandante' | 'v
 export function pedidoDoJogo(j: JogoSugestao): Pedido | null {
   if (!ehEsporte(j.esporte)) return null;
   const kickoff = new Date(Date.parse(j.inicio) - 3 * 3600e3).toISOString().slice(0, 16); // Brasília
-  return { event: `${j.mandante} x ${j.visitante}`, betType: '', sport: ESPORTES[j.esporte].pedido, kickoff, day: kickoff.slice(0, 10) };
+  return { event: `${j.mandante} x ${j.visitante}`, betType: '', sport: ESPORTES[j.esporte].pedido, kickoff, day: kickoff.slice(0, 10), jogos: JOGOS };
 }
 export const JOGADORES_POR_JOGO = 3;
 /** Um pedido por jogador serve para todas as linhas dele. Vão os que têm mais linhas abertas: a ordem não muda com a odd, e o pedido não se repete. */
@@ -127,21 +130,33 @@ export const formaDe = (d: EvalData | null | undefined): GameForm | null =>
 
 /** Lucro esperado mínimo para virar sugestão. */
 export const VALOR_MINIMO = 0.03;
-/** Bateu em 7 de cada 10... */
+/** Bateu em 7 de cada 10, somando os dois times (ou o jogador)... */
 const TAXA = 0.7;
-/** ...sem nenhum dos times abaixo da metade. */
-const TAXA_PIOR = 0.5;
-/** Jogos conferidos de cada time (ou do jogador) para o "7 de 10" valer. */
-const JOGOS_MINIMOS = 8;
-/** Com 20 jogos conferidos, a estatística e o mercado pesam igual. Com 10 jogos de um jogador, o mercado pesa o dobro. */
-const PESO_MERCADO = 20;
+/** ...sem nenhum dos times abaixo de 6 de cada 10. */
+const TAXA_PIOR = 0.6;
+/**
+ * Quanto a conta dos jogos pesa contra a odd justa. Em 17.719 jogos com odd de mais/menos de 2,5, a odd sozinha errou menos
+ * que qualquer mistura; até 20% a diferença é pequena. Meio a meio prometia 63% e batia 53%.
+ */
+const PESO_JOGOS = 0.2;
 /** Margem média da casa, quando nenhuma tem os dois lados para calcular. */
 const MARGEM = 1.06;
+/** Odd mais de 2% abaixo da justa não vale, por melhor que sejam os jogos: o mercado erra menos que eles. */
+const FOLGA_JUSTA = 0.98;
 /** Odd muito acima da justa quase sempre é notícia que eu não vi ou linha trocada. */
 const ALTA_DEMAIS = 1.12;
 
+export const JANELAS = [5, 10, 15, 20] as const;
+/** [vezes que bateu, jogos] em cada uma das JANELAS. */
+export type Janelas = [number, number][];
+export type Linha = { name: string; janelas: Janelas };
+
+/** A avaliação dos 20 jogos. Nos jogos seguintes bate sempre um pouco menos: 88%, 80% e 73% (docs/SUGESTOES_20_JOGOS.md). */
+const FORCAS = [{ de: 0.9, nome: 'Muito forte' }, { de: 0.8, nome: 'Forte' }, { de: TAXA, nome: 'Boa' }] as const;
+export type Forca = (typeof FORCAS)[number]['nome'];
+
 export type Conferida = {
-  entrada: EntradaOdd; familia: Familia; jogos: RecentHits[]; bateu: [number, number];
+  entrada: EntradaOdd; familia: Familia; jogos: Linha[]; /** As linhas somadas. */ total: Janelas; forca: Forca;
   /** Só pelos jogos. */ chanceJogos: number;
   /** Pelos jogos e pela odd justa juntas: é a que decide. */ chance: number;
   /** O que a odd pede para empatar. */ pede: number;
@@ -149,44 +164,48 @@ export type Conferida = {
   vale: boolean; avisos: string[];
 };
 
-/** Os últimos jogos batem com a aposta? 7 de 10 (somando os dois times) ou 5 de 5. */
-export function bateBem(jogos: RecentHits[]): boolean {
-  if (!jogos.length) return false;
-  const soma = (k: 'last5' | 'last10') => jogos.reduce(([a, b], j) => [a + j[k][0], b + j[k][1]], [0, 0]);
-  const taxa = ([a, b]: number[]) => (b ? a / b : 0);
-  const cinco = jogos.every(j => j.last5[1] === 5 && j.last5[0] === 5) && taxa(soma('last10')) >= 0.6;
-  return cinco || (jogos.every(j => j.last10[1] >= JOGOS_MINIMOS && taxa(j.last10) >= TAXA_PIOR) && taxa(soma('last10')) >= TAXA);
+const contar = (bateu: boolean[]): Janelas => JANELAS.map(n => [bateu.slice(0, n).filter(Boolean).length, Math.min(n, bateu.length)]);
+const taxa = ([a, b]: [number, number]) => (b ? a / b : 0);
+
+/** A avaliação dos últimos 20 jogos, ou null quando faltam jogos ou não bateu o bastante. Menos de 20 conferidos nunca entra. */
+export function avaliarJogos(linhas: boolean[][]): { total: Janelas; forca: Forca } | null {
+  if (!linhas.length || linhas.some(l => l.length < JOGOS)) return null;
+  const cada = linhas.map(contar), total: Janelas = JANELAS.map((_, i) => cada.reduce<[number, number]>(([a, b], j) => [a + j[i][0], b + j[i][1]], [0, 0]));
+  const nos20 = taxa(total[3]), forca = FORCAS.find(f => nos20 >= f.de);
+  return forca && cada.every(j => taxa(j[3]) >= TAXA_PIOR) ? { total, forca: forca.nome } : null;
 }
 
 const mesmoJogador = (casa: string, espn: string) => { const a = nameTokens(casa), b = new Set(nameTokens(espn)); return a.length >= 2 && a.every(x => b.has(x)); };
 
-/** Confere uma entrada com os dados da ESPN. null quando não dá para conferir ou quando não bateu o bastante. */
+/** Confere uma entrada com os dados da ESPN. null quando não dá para conferir 20 jogos ou quando não bateu o bastante. */
 export function conferir(j: JogoSugestao, e: EntradaOdd, dados: EvalData | null | undefined): Conferida | null {
   if (!dados || !ehEsporte(j.esporte)) return null;
   const avisos: string[] = [];
-  let hits: RecentHits[], chanceJogos: number | null, familia: Familia;
+  let nomes: string[], linhas: boolean[][], calcular: () => number | null, familia: Familia;
   if (e.alvo === 'jogador') {
     if (dados.kind !== 'nba' || !isPropMarket(e.conta) || !mesmoJogador(e.jogador ?? '', dados.form.prop.athleteName)) return null;
-    const d: EvalData = { ...dados, form: { ...dados.form, prop: { ...dados.form.prop, market: e.conta, dir: e.lado === 'acima' ? 'over' : 'under', line: e.linha } } };
-    const a = evaluateBet({ event: EVENTO, betType: '', odds: e.odd }, d);
-    if (a.verdict === 'fora') return null;
-    if (a.thin.some(t => /status:/.test(t))) avisos.push('Jogador em dúvida: confira se ele joga.');
-    hits = recentHits({ event: EVENTO, betType: '' }, d); chanceJogos = a.chance; familia = familiaDoJogador(e.conta);
+    const conta = e.conta, dir = e.lado === 'acima' ? 'over' as const : 'under' as const, situacao = statusTone(dados.form.status);
+    if (situacao === 'out') return null;
+    if (situacao === 'risk') avisos.push('Jogador em dúvida: confira se ele joga.');
+    const valores = jogosDoJogador(dados.form.games, conta);
+    nomes = [dados.form.prop.athleteName]; linhas = [valores.map(v => (v > e.linha) === (dir === 'over'))]; familia = familiaDoJogador(conta);
+    calcular = () => chanceJogador(valores, dir, e.linha, conta);
   } else {
-    const t = traduzir(j.esporte, e), form = formaDe(dados);
+    const regra = ESPORTES[j.esporte], t = traduzir(j.esporte, e), form = formaDe(dados);
     if (!t || !form) return null;
-    const d = ESPORTES[j.esporte].dados(form), aposta = { event: EVENTO, betType: t.texto };
-    hits = recentHits(aposta, d); familia = familiaDoMercado(j.esporte, t.mercado);
-    if (e.alvo !== 'casa' && e.alvo !== 'fora' && hits.length < 2) return null; // faltou um dos times
-    chanceJogos = evaluateBet(aposta, d).chance;
+    const lidas = pastResults({ event: EVENTO, betType: t.texto }, regra.dados(form), Infinity);
+    if (lidas.length < 2) return null; // faltou um dos times
+    nomes = lidas.map(l => l.name); linhas = lidas.map(l => l.results.filter(r => r !== null).slice(0, JOGOS)); familia = familiaDoMercado(j.esporte, t.mercado);
+    calcular = () => regra.chance(t.mercado, form, linhas);
   }
-  if (chanceJogos === null || !bateBem(hits)) return null;
-  const bateu = hits.reduce<[number, number]>(([a, b], h) => [a + h.last10[0], b + h.last10[1]], [0, 0]);
-  const mercado = 1 / (e.justa?.odd ?? e.odd * MARGEM), peso = bateu[1] / (bateu[1] + PESO_MERCADO);
-  const chance = peso * chanceJogos + (1 - peso) * mercado, valor = chance * e.odd - 1;
+  const avaliada = avaliarJogos(linhas), chanceJogos = avaliada && calcular();
+  if (!avaliada || chanceJogos === null) return null;
+  const mercado = 1 / (e.justa?.odd ?? e.odd * MARGEM);
+  const chance = PESO_JOGOS * chanceJogos + (1 - PESO_JOGOS) * mercado, valor = chance * e.odd - 1;
   if (e.justa && e.odd / e.justa.odd > ALTA_DEMAIS) avisos.push('Odd alta demais perto das outras: confira a linha e as notícias.');
+  if (!e.justa) avisos.push('Não achei outra casa para comparar a odd.');
   if (e.semProrrogacaoDita) avisos.push('Confira se a prorrogação conta nesta casa.');
-  return { entrada: e, familia, jogos: hits, bateu, chanceJogos, chance, pede: 1 / e.odd, valor, vale: valor >= VALOR_MINIMO, avisos };
+  return { entrada: e, familia, jogos: nomes.map((name, i) => ({ name, janelas: contar(linhas[i]) })), ...avaliada, chanceJogos, chance, pede: 1 / e.odd, valor, vale: valor >= VALOR_MINIMO && (!e.justa || e.odd >= e.justa.odd * FOLGA_JUSTA), avisos };
 }
 
 // ---- O histórico do mês passado ----
@@ -248,11 +267,13 @@ export type Sugestao = Conferida & { jogo: JogoSugestao; historico: NoMes | null
 const POR_JOGO = 3;
 
 /**
- * boas: bateram bastante e a odd paga. caras: bateram bastante, mas a odd é baixa para a chance.
+ * boas: bateram bastante e a odd paga. caras: bateram bastante, mas a odd é baixa para a chance (a que mais bateu primeiro).
  * Linhas vizinhas da mesma aposta são quase a mesma aposta: fica só a melhor, e no máximo 3 por jogo.
  */
 export function montarLista(jogos: JogoSugestao[], dadosDe: (j: JogoSugestao, jogador?: string) => EvalData | null | undefined, historico: Historico | null): { boas: Sugestao[]; caras: Sugestao[] } {
   const ordem = (s: Sugestao) => s.valor + pesoDoHistorico(s.historico ?? undefined);
+  // Sem valor na odd, interessa o que mais bate: 20 de 20 antes de 15 de 20
+  const bateMais = (a: Sugestao, b: Sugestao) => taxa(b.total[3]) - taxa(a.total[3]) || ordem(b) - ordem(a);
   const todas = jogos.flatMap(jogo => {
     const melhor = new Map<string, Sugestao>();
     for (const e of jogo.entradas) {
@@ -263,9 +284,9 @@ export function montarLista(jogos: JogoSugestao[], dadosDe: (j: JogoSugestao, jo
       if (!ja || s.valor > ja.valor) melhor.set(k, s);
     }
     const lista = [...melhor.values()].sort((a, b) => ordem(b) - ordem(a));
-    return [...lista.filter(s => s.vale).slice(0, POR_JOGO), ...lista.filter(s => !s.vale).slice(0, POR_JOGO)];
+    return [...lista.filter(s => s.vale).slice(0, POR_JOGO), ...lista.filter(s => !s.vale).sort(bateMais).slice(0, POR_JOGO)];
   });
   const suspeita = (s: Sugestao) => Number(s.avisos.some(a => a.startsWith('Odd alta')));
   todas.sort((a, b) => suspeita(a) - suspeita(b) || ordem(b) - ordem(a));
-  return { boas: todas.filter(s => s.vale), caras: todas.filter(s => !s.vale) };
+  return { boas: todas.filter(s => s.vale), caras: todas.filter(s => !s.vale).sort(bateMais) };
 }

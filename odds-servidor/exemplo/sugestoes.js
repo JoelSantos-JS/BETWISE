@@ -36,7 +36,7 @@ const dia = (agora, n) => new Date(agora - n * 86400e3).toISOString();
 
 function timeDeExemplo(nome, esporte, agora) {
   const r = sorteio(nome), ataque = esporte === 'basquete' ? 111 + r() * 12 : 1 + r() * 1.5, defesa = esporte === 'basquete' ? 110 + r() * 10 : 0.6 + r() * 1.2, cantos = 4 + r() * 3.5;
-  return { name: nome, logo: null, games: Array.from({ length: 10 }, (_, n) => {
+  return { name: nome, logo: null, games: Array.from({ length: 24 }, (_, n) => {
     const gf = perto(r, ataque, esporte === 'basquete' ? 16 : 2), ga = perto(r, defesa, esporte === 'basquete' ? 16 : 1.8);
     const jogo = { date: dia(agora, 4 + n * 4), opponent: 'Inventado', home: n % 2 === 0, gf, ga };
     if (esporte === 'basquete') return jogo;
@@ -51,7 +51,7 @@ function ultimosJogos(jogos, agora) {
     dados[j.id] = j.esporte === 'basquete' ? { kind: 'nbaGame', form } : { kind: 'soccer', form };
     if (j.esporte !== 'basquete') continue;
     for (const [nome, sigla, pts, reb, ast] of jogadoresDe(j.mandante)) {
-      const r = sorteio(nome), games = Array.from({ length: 12 }, (_, n) => ({ eventId: String(n), date: dia(agora, 2 + n * 2), home: n % 2 === 0, opponent: 'INV', min: 34, pts: perto(r, pts, 11), reb: perto(r, reb, 5), ast: perto(r, ast, 5), season: 'current' }));
+      const r = sorteio(nome), games = Array.from({ length: 24 }, (_, n) => ({ eventId: String(n), date: dia(agora, 2 + n * 2), home: n % 2 === 0, opponent: 'INV', min: 34, pts: perto(r, pts, 11), reb: perto(r, reb, 5), ast: perto(r, ast, 5), season: 'current' }));
       dados[`${j.id}|${nome}`] = { kind: 'nba', form: { prop: { league: 'nba', athleteId: '1', athleteName: nome, teamId: '1', teamAbbr: sigla, teamName: j.mandante, opponentName: j.visitante, home: true, eventId: '1', gameDate: j.inicio, market: 'points', dir: 'over', line: 0.5 }, games, status: null } };
     }
   }

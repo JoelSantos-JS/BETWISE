@@ -1,14 +1,18 @@
+import { unstable_cache } from 'next/cache';
 import { NextRequest } from 'next/server';
 import { parseMarket } from '@/lib/results/market';
 import { sportKind } from '@/lib/results/settle';
-import { gameForm } from '@/lib/results/espn-form';
-import { formNeeds, type EvalData } from '@/lib/bets/evaluate';
+import { gameForm, oldDetail } from '@/lib/results/espn-form';
+import { FORM_GAMES, formNeeds, type EvalData } from '@/lib/bets/evaluate';
 import { linkPropBet } from '@/lib/props/link';
 import { playerInsight } from '@/lib/props/espn-nba';
 
 // Dados para avaliar uma aposta antes de salvar: últimos jogos, desfalques e jogadores importantes dos dois times
 // (futebol e NBA, ESPN) e os jogos do jogador (prop da NBA). Sem mercado, vem só a comparação dos times. O cálculo do veredito fica no navegador (src/lib/bets/evaluate.ts).
 export const maxDuration = 30;
+
+// Jogo encerrado não muda: cada um é aberto na ESPN uma vez e fica guardado para todo mundo. Falha não é guardada.
+const oldDetailSaved = unstable_cache(oldDetail, ['espn-jogo-antigo'], { revalidate: 30 * 86_400 });
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const KICKOFF = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
@@ -22,6 +26,8 @@ export async function POST(req: NextRequest) {
   const day = kickoff ? kickoff.slice(0, 10) : String(body?.day ?? '');
   if (!event || event.length > 200 || betType.length > 300 || !DAY.test(day)) return json({ kind: 'error', error: 'Preencha o evento e a data antes de avaliar.' }, 400);
   const odds = Number(body?.odds);
+  // A aba Sugestões confere 20 jogos: vêm 4 de sobra, porque às vezes falta o escanteio de um deles
+  const jogos = body?.jogos === 20 ? 24 : FORM_GAMES;
   const sport = sportKind(typeof body?.sport === 'string' ? body.sport : null);
 
   if (sport !== 'football' && sport !== 'basketball') return json({ kind: 'error', error: 'Por enquanto avalio futebol e NBA.' });
@@ -33,7 +39,7 @@ export async function POST(req: NextRequest) {
   const NO_MARKET = 'Escolha o mercado e a odd para eu dizer se a aposta vale.';
   try {
     if (sport === 'football') {
-      const form = await gameForm('football', event, days, parsed ? formNeeds(parsed.market).players : false, near);
+      const form = await gameForm('football', event, days, parsed ? formNeeds(parsed.market).players : false, near, jogos, oldDetailSaved);
       if (!('error' in form)) {
         return parsed ? json({ kind: 'soccer', form }) : json({ kind: 'error', compare: { sport, form },
           error: betType ? 'Não entendi o mercado da aposta para avaliar. Confira se o evento está como "Time A x Time B".' : NO_MARKET });
@@ -49,12 +55,12 @@ export async function POST(req: NextRequest) {
 
   async function basketball(): Promise<EvalData> {
     const [form, link] = await Promise.all([
-      gameForm('basketball', event, days, false, near).catch(() => ({ error: 'Não consegui consultar a ESPN agora.' })),
+      gameForm('basketball', event, days, false, near, jogos, oldDetailSaved).catch(() => ({ error: 'Não consegui consultar a ESPN agora.' })),
       betType ? linkPropBet({ strict: sport === 'football', text: betType, event, day, odds: Number.isFinite(odds) && odds > 1 ? odds : null }).catch(() => null) : null,
     ]);
     const compare = 'error' in form ? null : { sport: 'basketball' as const, form };
     if (link?.ok) {
-      const insight = await playerInsight(link.prop.athleteId, link.prop.teamId).catch(() => null);
+      const insight = await playerInsight(link.prop.athleteId, link.prop.teamId, jogos).catch(() => null);
       if (insight) return { kind: 'nba', form: { prop: link.prop, games: insight.games, status: insight.status }, compare };
       return { kind: 'error', error: 'Não consegui buscar os jogos do jogador na ESPN agora.', compare };
     }
