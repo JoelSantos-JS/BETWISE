@@ -1,8 +1,8 @@
-// Leitura de print num lugar só, para a caixa de cima, a fila e o formulário.
+// Leitura de print, texto e fala num lugar só, para a caixa de cima, a fila e o formulário.
 // Primeiro lê o aparelho da pessoa, de graça. A IA (com a chave dela) só entra quando falta algo ou algo ficou em dúvida,
 // e só completa: o que o aparelho leu com certeza não é trocado sem aviso.
 import { fromAi, fromSlip, vagueMarket, type AiBet } from './entry-draft';
-import type { ReadEntry, ReadLeg } from './entry-text';
+import { readEntries, type ReadEntry, type ReadLeg } from './entry-text';
 import { fold } from './entry-numbers';
 import { sameEvent } from './slip-text';
 
@@ -12,7 +12,8 @@ export type PrintReading = { entries: ReadEntry[]; ai: 'fora' | 'ajudou' | 'falh
 /** O que falta ou ficou em dúvida numa leitura. Vazio = lida inteira. */
 export function unsureOf(e: ReadEntry): string[] {
   const out: string[] = [], many = e.legs.length > 1;
-  if (!e.event || e.doubts?.includes('jogo')) out.push('jogo');
+  // Só um time ("Flamengo vence"): quem completa é a lista de jogos do dia, sem IA.
+  if ((!e.event && !e.team) || e.doubts?.includes('jogo')) out.push('jogo');
   e.legs.forEach((l, i) => {
     const of = many ? ` da perna ${i + 1}` : '';
     if (!l.betType || vagueMarket(l.betType) || l.doubts?.includes('mercado')) out.push(`mercado${of}`);
@@ -103,6 +104,18 @@ export async function askGemini(key: AiKey, input: { text?: string; image?: stri
   const res = await fetch('/api/genkit/extractEntriesFlow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...input, ...key, bookmakers: houses, today }) });
   if (!res.ok) throw new Error(await res.text());
   return fromAi(((await res.json())?.bets ?? []) as AiBet[]);
+}
+
+const TOLD_DOUBT = /^Confira o jogo|só achei uma perna/;
+/** Lê o que foi digitado ou falado. Igual ao print: a IA só é chamada se o aparelho não achou a aposta inteira. */
+export async function readTyped(said: string, houses: string[], key: AiKey | null, today: string, onAi?: () => void): Promise<Omit<PrintReading, 'stopAi'>> {
+  const own = readEntries(said, houses);
+  if (!key || (own.length && !own.some(e => unsureOf(e).length || e.notes.some(n => TOLD_DOUBT.test(n))))) return { entries: own, ai: 'fora' };
+  onAi?.();
+  try {
+    const ai = await askGemini(key, { text: said }, houses, today);
+    return ai.length ? { entries: ai.map(e => ({ ...e, said: ai.length === 1 ? said : '' })), ai: 'ajudou' } : { entries: own, ai: 'fora' };
+  } catch (e) { console.error('Gemini não leu o texto', e); return { entries: own, ai: 'falhou' }; }
 }
 
 /** Lê um print. `onAi` avisa quando a IA entra. Lança erro só se nem o leitor do aparelho abriu e não há IA que responda. */

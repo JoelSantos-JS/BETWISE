@@ -140,7 +140,7 @@ export default function ConfiguracoesPage() {
                 Chave da API do Gemini
               </h2>
               <p className="max-w-prose text-sm leading-6 text-muted-foreground">
-                Opcional. Sem chave, o print é lido de graça no seu próprio aparelho. Com a chave, quem lê é o Gemini, que entende melhor prints difíceis.
+                Opcional. O print, o texto e a fala são lidos de graça no seu aparelho. Com a chave, o Gemini confere só quando falta algo ou ficou dúvida.
               </p>
             </div>
             <div className="min-w-0 space-y-5">
@@ -192,7 +192,7 @@ export default function ConfiguracoesPage() {
                 <ul className="mt-2 list-disc space-y-2.5 pl-5 text-sm leading-6 text-muted-foreground marker:text-muted-foreground">
                   <li>Na aba &quot;Adicionar Nova Aposta&quot;, envie um print do comprovante.</li>
                   <li>Sem chave: a leitura é feita no seu aparelho e a imagem não é enviada. O que não der para confirmar fica em branco para você preencher.</li>
-                  <li>Com chave: a imagem vai para o Gemini, do Google. Se ele falhar ou a cota acabar, a leitura do aparelho assume.</li>
+                  <li>Com chave: se o aparelho leu tudo, o Gemini não é chamado. Se faltou algo ou ficou dúvida, a imagem ou o texto vai para o Gemini, do Google. Se ele falhar ou a cota acabar, fica a leitura do aparelho.</li>
                   <li>A chave fica armazenada apenas na sua conta (Firestore) e só atende você.</li>
                 </ul>
               </details>

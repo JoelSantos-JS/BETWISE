@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { doubtsOf, fromAi, fromSlip, missingOf, toDraft, withGame } from '../src/lib/bets/entry-draft';
 import { brandKey, matchHouse } from '../src/lib/bets/known-houses';
-import { mergeReadings, unsureOf } from '../src/lib/bets/print-reading';
+import { mergeReadings, readTyped, unsureOf } from '../src/lib/bets/print-reading';
 import { houseMarks, readSlip, withMarks, type SlipBet, type SlipWord } from '../src/lib/bets/slip-text';
 import type { Fixture } from '../src/lib/results/fixtures';
 import type { Bookmaker } from '../src/lib/types';
@@ -105,4 +105,26 @@ test('a team name with swapped letters is fixed by the real game, and only by on
   assert.equal(withGame(d, [f('2', 'River Plate', 'Boca Juniors')], now), d);
   const same = toDraft(own(bet())[0], cadastro, 'print');
   assert.equal(withGame(same, [f('3', 'Grêmio', 'Bahia')], now).event, 'Grêmio x Bahia');
+});
+
+test('typed and spoken bets call the AI only when the device did not get everything', async t => {
+  let calls = 0, fail = false;
+  const real = globalThis.fetch, log = t.mock.method(console, 'error', () => {});
+  globalThis.fetch = (async () => { calls++; return fail ? new Response('quota', { status: 429 }) : Response.json({ bets: [{ type: 'single', event: 'Lens x Lille', betType: 'Empate', bookmaker: 'Betano', stake: 10, odds: 3, status: 'pending', subBets: [] }] }); }) as typeof fetch;
+  try {
+    const key = { apiKey: 'x', model: '' }, read = (said: string, k: typeof key | null = key) => readTyped(said, HOUSES, k, '2027-01-02');
+    for (const said of ['Flamengo x Palmeiras, mais de 2,5 gols, odd 1,85, 50 reais na Betano', 'Santos vence odd 1,75 20 reais Betano', 'Flamengo vence odd 1,80, Santos vence odd 2, 50 reais em cada, tudo na Betano',
+      'surebet Arsenal x Chelsea, Betano mais de 2,5 gols odd 2,10 100 reais, bet365 menos de 2,5 gols odd 2,05 102 reais']) {
+      const r = await read(said);
+      assert.deepEqual([calls, r.ai], [0, 'fora'], said); assert.ok(r.entries.length);
+    }
+    const noHouse = 'Flamengo x Palmeiras, mais de 2,5 gols, odd 1,85, 50 reais';
+    assert.equal((await read(noHouse, null)).entries[0].event, 'Flamengo x Palmeiras'); assert.equal(calls, 0, 'sem chave nunca chama');
+    const asked = await read(noHouse);
+    assert.deepEqual([calls, asked.ai, asked.entries[0].event, asked.entries[0].said], [1, 'ajudou', 'Lens x Lille', noHouse]);
+    await read('o jogo do mengão lá que eu te falei'); assert.equal(calls, 2, 'não achou nada: pergunta');
+    fail = true;
+    const kept = await read(noHouse);
+    assert.deepEqual([kept.ai, kept.entries[0].event, log.mock.callCount()], ['falhou', 'Flamengo x Palmeiras', 1]);
+  } finally { globalThis.fetch = real; }
 });

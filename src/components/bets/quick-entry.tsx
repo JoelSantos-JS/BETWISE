@@ -15,9 +15,9 @@ import { cn, formatBRL } from '@/lib/utils';
 import { doubtsOf, joinDrafts, missingOf, needsForm, numberOf, repeatedIds, splitDraft, SPORTS, surebetGroups, toBet, toDraft, vagueMarket, wantsGame, withGame,
   type DraftLeg, type EntryDraft } from '@/lib/bets/entry-draft';
 import { savedAiKey } from '@/lib/bets/ai-key';
-import { askGemini, readPrint } from '@/lib/bets/print-reading';
+import { readPrint, readTyped } from '@/lib/bets/print-reading';
 import { takeShared } from '@/lib/bets/entry-shared';
-import { readEntries, type ReadEntry } from '@/lib/bets/entry-text';
+import type { ReadEntry } from '@/lib/bets/entry-text';
 import { splitEvent } from '@/lib/results/market';
 import type { Fixture } from '@/lib/results/fixtures';
 import { calculateSurebet } from '@/lib/surebet-calculator';
@@ -142,16 +142,11 @@ export function QuickEntry({ uid, houses: given, loadHouses, onSave, onOpenForm,
     setBusy('Lendo a entrada…');
     try {
       const list = await needHouses(), key = await savedAiKey(uid);
-      let entries: ReadEntry[] = [], note: string | null = null;
-      if (key) {
-        try { entries = (await askGemini(key, { text: said }, list.map(h => h.name), brDay(new Date()))).map((e, _, all) => ({ ...e, said: all.length === 1 ? said : '' })); }
-        catch (e) { console.error('Gemini não leu o texto', e); note = 'O Gemini não respondeu, então li no seu aparelho. Confira os campos.'; }
-      }
-      if (!entries.length) entries = readEntries(said, list.map(h => h.name));
+      const { entries, ai } = await readTyped(said, list.map(h => h.name), key, brDay(new Date()), () => setBusy('Faltou algo. Conferindo com o Gemini…'));
       if (!entries.length) { setText(said); setMessage('Não achei uma aposta nesse texto. Diga o jogo, o mercado, a odd e o valor.'); return; }
       enqueue(entries, list, from);
       setText('');
-      if (note) setMessage(note);
+      if (ai === 'falhou') setMessage('O Gemini não respondeu, então li no seu aparelho. Confira os campos.');
     } catch (e) {
       console.error('Falha ao ler a entrada', e);
       setText(said);
