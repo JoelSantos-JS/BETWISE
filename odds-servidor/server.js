@@ -12,6 +12,7 @@ const { chaveEvento } = require('./lib/util');
 
 const { criarVigia, juntarOfertas, lerJSON } = require('./lib/superodds');
 const { criarJusto } = require('./lib/justo');
+const { criarGolden } = require('./lib/golden');
 const { responder, autorizado } = require('./lib/api');
 const { criarEstante, criarLeitor } = require('./lib/estante');
 
@@ -19,7 +20,7 @@ const { criarEstante, criarLeitor } = require('./lib/estante');
 const estante = criarEstante();
 let respostaSuper = null;
 const vigia = criarVigia({
-  aoLancar: () => { respostaSuper = null; logoDepois(); }, // lançamento não espera a resposta guardada vencer
+  aoLancar: novas => { respostaSuper = null; golden.lancou(novas).catch(() => {}); logoDepois(); }, // lançamento não espera a resposta guardada vencer
   aoLerJogo: (casa, id, evento, oferta) => estante.doV2(casa, id, evento, oferta),
   pausaDaCasa,
   negouAcesso,
@@ -29,6 +30,9 @@ const vigia = criarVigia({
     return eventosValidos().map(e => ({ ...e, casaNome: (casas[e.casa] || {}).nome, casaSite: (casas[e.casa] || {}).site }));
   }
 });
+
+// Golden de 1,50 a 2,00 no celular: quem manda o aviso é o site (BETWISE_URL), com a mesma senha
+const golden = criarGolden({ url: process.env.BETWISE_URL, senha: process.env.ODDS_API_TOKEN, casas: vigia.casas, linkNaCasa: vigia.linkNaCasa, espelhos: vigia.espelhos });
 
 // Entra depois do aviso, um jogo por vez: nunca atrasa o lançamento
 const justo = criarJusto({
@@ -282,6 +286,7 @@ function iniciarServidor() {
   });
   server.listen(PORT, HOST, () => {
     console.log(`Servidor de odds em http://${HOST}:${PORT}`);
+    console.log(`Golden no celular: ${golden.ligado ? 'ligado' : 'desligado (sem BETWISE_URL)'}`);
     console.log('Telas: / (comparador) · /surebets (painel) · /casas (configuração)');
     console.log('Para buscar odds agora: node server.js --cache');
     // Só lê as casas depois de conseguir atender

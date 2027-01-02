@@ -95,6 +95,10 @@ O que já estava no ar ao ligar não conta como lançamento. O servidor não gra
 O valor justo (`justo`) entra depois do aviso: a mesma linha com os dois lados abertos, na Jogada7 e na casa parceira, sem a margem. Com as duas, vale a mais exigente. Lê um jogo por vez, a cada 15 s, e relê cada jogo depois de 30 min. Aposta só de um lado (marcar gol, por exemplo) fica sem.
 A surebet só aparece se a Golden Boost estiver confirmada no jogo e o lado contrário cobrir todos os resultados.
 
+## Golden no celular
+
+Com `BETWISE_URL` no ambiente, cada Golden nova de 1,50 a 2,00 (pontas incluídas) é enviada ao site, que avisa os celulares cadastrados. A mesma Golden na Betaro e na VelvetSpin é um aviso só. O que já estava à venda ao ligar não avisa, e nenhuma casa recebe pedido a mais. A faixa está em `lib/golden.js`.
+
 ## Ícones
 
 Cada casa tem um selo com as iniciais, em `src/components/odds/icone-casa.tsx`. Para usar o ícone de verdade, coloque o arquivo em `public/casas/` e escreva o caminho em `arquivo`. O site não busca ícone nas casas.

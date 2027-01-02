@@ -10,7 +10,8 @@ self.addEventListener('push', event => {
   event.waitUntil(self.registration.showNotification(title, {
     body: data.body || '',
     tag: data.tag || undefined,
-    renotify: Boolean(data.tag),
+    // A Golden não toca de novo se a página aberta já avisou da mesma
+    renotify: Boolean(data.tag) && data.renotify !== false,
     icon: '/icons/icon-192.png',
     badge: '/icons/badge-96.png',
     data: { url: data.url || '/dashboard/operacao' },

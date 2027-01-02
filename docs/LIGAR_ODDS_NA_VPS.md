@@ -101,6 +101,18 @@ Nunca use `NEXT_PUBLIC_` nesses nomes. Faça um novo deploy: variável nova não
 
 O deploy de Preview da branch usa o **Firebase real** do Joel. Para olhar, tudo bem; não crie nem apague apostas nele. Sem as duas variáveis, a área Odds mostra "As odds ainda não estão ligadas" e o resto do site funciona.
 
+### Golden no celular
+
+Golden nova com odd de 1,50 a 2,00 vira aviso no celular, mesmo com o site fechado. O servidor de odds chama `/api/golden/lancou` no site com a mesma `ODDS_API_TOKEN`; o site manda o aviso só aos celulares cadastrados em Super Odds.
+
+Na VPS, acrescente em `/etc/betwise-odds.env` o endereço do site, sem barra no fim e sem redirecionamento, e reinicie:
+
+```bash
+BETWISE_URL=https://ENDERECO-DO-SITE
+```
+
+`sudo node /opt/betwise-odds/vps/testar-golden.js` confere a ligação sem mandar aviso. Sem `BETWISE_URL`, fica desligado. A Vercel não precisa de variável nova: usa `ODDS_API_TOKEN` e `FIREBASE_SERVICE_ACCOUNT`, que o aviso de resultado já usa.
+
 ## 4. Conferir antes de avisar que está pronto
 
 - [ ] Situação das casas: leitura recente, e nenhum aviso "Dados de exemplo".

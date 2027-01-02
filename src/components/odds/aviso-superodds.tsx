@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { atrasoDoAviso, mediana, naCasa } from "@/lib/odds/superodds";
 import type { RespostaSuperOdds, SuperOdd } from "@/lib/odds/tipos";
 import { enderecoSeguro, odd, porcentagem } from "./formatacao";
+import { GoldenCelular, useGoldenCelular } from "./golden-celular";
 import { confirmada, guardar, interessa, ler, recente, temSurebet } from "./filtros-superodds";
 
 const CHAVE_AVISO = "so_aviso";
@@ -103,6 +104,8 @@ export function AvisoSuperOdds({ dados, minimo, casa, prontas, semLeitura }: Avi
   const [esperaToque, definirEsperaToque] = useState(false);
   // Só na memória: some ao fechar a página
   const [atrasos, definirAtrasos] = useState<number[]>([]);
+
+  const golden = useGoldenCelular();
 
   const som = useRef<AudioContext | null>(null);
   const botao = useRef<HTMLButtonElement>(null);
@@ -249,6 +252,7 @@ export function AvisoSuperOdds({ dados, minimo, casa, prontas, semLeitura }: Avi
       definirLigado(false);
       definirMensagem("");
       guardar(CHAVE_AVISO, "0");
+      golden.acompanhar(false);
 
       if (som.current?.state === "running") {
         void som.current.suspend().catch(() => undefined);
@@ -281,6 +285,7 @@ export function AvisoSuperOdds({ dados, minimo, casa, prontas, semLeitura }: Avi
       definirEsperaToque(false);
       definirLigado(true);
       guardar(CHAVE_AVISO, "1");
+      golden.acompanhar(true);
 
       const resultado = await permissao;
 
@@ -353,6 +358,8 @@ export function AvisoSuperOdds({ dados, minimo, casa, prontas, semLeitura }: Avi
           {mensagem}
         </p>
       )}
+
+      <GoldenCelular golden={golden} ligado={ligado} />
     </div>
   );
 }
