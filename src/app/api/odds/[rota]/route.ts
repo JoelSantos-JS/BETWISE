@@ -5,7 +5,7 @@ import { uidDoLogin } from '@/lib/odds/login';
 // Ponte para o servidor de odds na VPS. O navegador nunca vê o endereço nem a senha dela.
 export const dynamic = 'force-dynamic';
 
-const PARAMETROS: Record<string, string[]> = { estado: [], superodds: [], surebets: ['fora'], jogos: ['liga'], jogo: ['id'] };
+const PARAMETROS: Record<string, string[]> = { estado: [], superodds: [], surebets: ['fora'], sugestoes: [], jogos: ['liga'], jogo: ['id'] };
 const falha = (erro: string, status: number) => Response.json({ erro }, { status, headers: { 'Cache-Control': 'no-store' } });
 
 // Cada pessoa pode fazer 240 leituras por minuto; leituras iguais em 1,5 s viram um pedido só à VPS.

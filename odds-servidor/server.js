@@ -15,9 +15,10 @@ const { criarJusto } = require('./lib/justo');
 const { criarGolden } = require('./lib/golden');
 const { responder, autorizado } = require('./lib/api');
 const { criarEstante, criarLeitor } = require('./lib/estante');
+const { comJogadores } = require('./lib/jogadores');
 
 // Todos os mercados dos jogos cujas páginas as Super Odds e o valor justo já leem
-const estante = criarEstante();
+const estante = comJogadores(criarEstante());
 let respostaSuper = null;
 const vigia = criarVigia({
   aoLancar: novas => { respostaSuper = null; golden.lancou(novas).catch(() => {}); logoDepois(); }, // lançamento não espera a resposta guardada vencer
@@ -66,6 +67,7 @@ const fonte = {
   casas: () => lerConfig().casas,
   superodds: () => superoddsAgora(),
   grupos: (eventos, opcoes) => estante.grupos(eventos, opcoes),
+  jogadores: id => estante.jogadores(id),
   leitor: () => leitor.situacao()
 };
 function superoddsAgora() {

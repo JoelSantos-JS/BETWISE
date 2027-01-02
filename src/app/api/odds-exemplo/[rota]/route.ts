@@ -3,7 +3,7 @@ import { responderExemplo } from '../../../../../odds-servidor/exemplo/fonte';
 
 // Odds salvas, para experimentar as telas sem login, sem VPS e sem pedido às casas. Não existe na produção.
 export const dynamic = 'force-dynamic';
-const ROTAS = ['estado', 'superodds', 'surebets', 'jogos', 'jogo'];
+const ROTAS = ['estado', 'superodds', 'surebets', 'sugestoes', 'jogos', 'jogo'];
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ rota: string }> }) {
   const { rota } = await params;

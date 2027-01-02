@@ -73,6 +73,6 @@ export type RespostaSurebets = {
   casas?: { id: string; nome: string; jogos: number }[];
 };
 
-export type RotaOdds = 'estado' | 'superodds' | 'surebets' | 'jogos' | 'jogo';
+export type RotaOdds = 'estado' | 'superodds' | 'surebets' | 'sugestoes' | 'jogos' | 'jogo';
 /** Por que as odds não vieram. A tela mostra um aviso diferente para cada um. */
 export type FalhaOdds = 'nao_configurado' | 'sem_login' | 'fora_do_ar' | 'nao_encontrado';

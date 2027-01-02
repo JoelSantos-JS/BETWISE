@@ -12,6 +12,7 @@ const { ligaBasquete } = require('../lib/ligas');
 // No exemplo, toda casa que tem leitor aparece ligada: nada aqui faz pedido a elas
 const casas = require('../casas.json').casas.map(c => (c.formato ? { ...c, coleta: c.formato, motivo: null } : c));
 const dados = require('./dados.json');
+const { jogadoresDeExemplo, completarExemplo } = require('./sugestoes');
 
 const VOLTA_MS = 30 * 60e3;    // de meia em meia hora os jogos salvos andam no tempo e continuam "no futuro"
 const LANCAMENTO_MS = 60e3;    // um lançamento inventado por minuto, para ver e ouvir o aviso
@@ -109,6 +110,7 @@ function fonteDeExemplo(agora = Date.now()) {
       const idade = e => ({ ...e, lido: agora - idadeDe(e.casa) });
       return [...[...jogos.values()].map(l => ({ esporte: 'futebol', eventos: l })), ...basquete.map(g => ({ ...g, eventos: g.eventos.filter(e => !fora.has(e.casa)).map(idade) })).filter(g => g.eventos.length)];
     },
+    jogadores: jogadoresDeExemplo(basquete.flatMap(g => g.eventos), agora),
     relatorio: () => ({ atualizado: new Date(agora - 45e3).toISOString(), relatorio, desde }),
     superodds: () => ({
       // A odd justa é INVENTADA no exemplo: metade das ofertas fica sem, como acontece de verdade
@@ -128,6 +130,7 @@ function responderExemplo(rota, q) {
     if (e) p.set('id', e.chave);
   }
   const r = responder(rota, p, fonte);
+  if (rota === '/api/v1/sugestoes') r.corpo = completarExemplo(r.corpo);
   return { status: r.status, corpo: { ...r.corpo, exemplo: true } };
 }
 

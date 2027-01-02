@@ -6,7 +6,7 @@ Futebol pré-jogo (resultado final e os outros mercados) e NBA (pontos e handica
 
 Passo a passo completo em [docs/LIGAR_ODDS_NA_VPS.md](../docs/LIGAR_ODDS_NA_VPS.md). Em resumo: `sudo bash vps/instalar.sh`, https na frente, e `ODDS_API_URL` e `ODDS_API_TOKEN` na Vercel.
 
-Com a senha ligada, só `/api/v1/*` responde: `estado`, `superodds`, `surebets`, `jogos?liga=` e `jogo?id=`.
+Com a senha ligada, só `/api/v1/*` responde: `estado`, `superodds`, `surebets`, `sugestoes`, `jogos?liga=` e `jogo?id=`.
 `surebets?fora=id,id` refaz a conta sem essas casas.
 Sem as duas variáveis na Vercel, a área Odds mostra "As odds ainda não estão ligadas" e o resto do BetWise funciona igual.
 
@@ -110,3 +110,11 @@ O comparador e as surebets usam só as ligas de `lib/ligas.js`. Super Odds mostr
 ## Testes
 
 `node --test testes/*.test.js`
+
+## Sugestões
+
+`sugestoes` devolve, por jogo das próximas 36 horas, a melhor odd de cada aposta simples e a odd justa das outras casas (`lib/sugestoes.js`). As linhas de jogador da NBA saem das mesmas páginas (`lib/jogadores.js`) e não entram nas surebets. Nenhum pedido a mais às casas.
+
+Aqui não há estatística: os últimos jogos, a chance e o histórico da pessoa são contados no navegador (`src/lib/odds/sugestoes.ts`).
+
+Para incluir outro esporte: os nomes dos mercados em `lib/mercados.js`, uma linha em `ESPORTES` de `lib/sugestoes.js` e outra em `ESPORTES` de `src/lib/odds/sugestoes.ts`, e os últimos jogos dele em `/api/avaliar`.
