@@ -9,6 +9,7 @@ const { LIGAS, nomeDaLiga } = require('./ligas');
 const { VALIDADE_MS } = require('./datasource');
 const { montarPares } = require('./pares');
 const { NOMES } = require('./mercados');
+const { montarSugestoes } = require('./sugestoes');
 
 const hash = s => createHash('sha256').update(String(s)).digest();
 function autorizado(cabecalho, token) {
@@ -98,6 +99,13 @@ function responder(rota, q, fonte) {
       casas: fonte.casas().filter(c => c.coleta).map(c => ({ id: c.id, nome: c.nome, jogos: jogos[c.id] || 0 })),
       surebets: montarSurebets(usados).map(completa),
       duplos: montarDuplos(usados).slice(0, 40).map(completa)
+    });
+  }
+  if (rota === '/api/v1/sugestoes') {
+    const jogos = lembrar(fonte, 'sugestoes', () => montarSugestoes(fonte.grupos ? fonte.grupos(eventos(), {}) : [], { jogadores: fonte.jogadores, ligaDe: e => nomeDaLiga(e.ligaId) || e.liga || '' }));
+    return ok({
+      atualizado: atualizado(), parada: parada(),
+      jogos: jogos.map(j => ({ ...j, entradas: j.entradas.map(({ eventoId, ...x }) => ({ ...x, casaNome: nome(x.casa), iguais: x.iguais.map(nome), emPausa: emPausa(x.casa), justa: x.justa && { odd: x.justa.odd, fonte: nome(x.justa.casa) }, ...linkDaCasa(casaPor[x.casa], fonte.semJogo ? null : eventoId, j.esporte) })) }))
     });
   }
   if (rota === '/api/v1/jogos') {

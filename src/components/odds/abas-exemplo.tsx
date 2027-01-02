@@ -11,6 +11,7 @@ const abas = [
   { href: BASE_EXEMPLO, nome: "Super Odds" },
   { href: `${BASE_EXEMPLO}/surebets`, nome: "Surebets" },
   { href: `${BASE_EXEMPLO}/comparador`, nome: "Comparador" },
+  { href: `${BASE_EXEMPLO}/sugestoes`, nome: "Sugestões" },
   { href: `${BASE_EXEMPLO}/casas`, nome: "Casas" },
 ];
 

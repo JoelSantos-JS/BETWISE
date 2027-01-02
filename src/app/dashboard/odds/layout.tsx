@@ -11,6 +11,7 @@ const abas = [
   { href: "/dashboard/odds", nome: "Super Odds" },
   { href: "/dashboard/odds/surebets", nome: "Surebets" },
   { href: "/dashboard/odds/comparador", nome: "Comparador" },
+  { href: "/dashboard/odds/sugestoes", nome: "Sugestões" },
   { href: "/dashboard/odds/casas", nome: "Situação das casas" },
 ];
 

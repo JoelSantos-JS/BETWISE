@@ -35,6 +35,7 @@ const odds = [
   { href: "/dashboard/odds", label: "Super Odds" },
   { href: "/dashboard/odds/surebets", label: "Surebets" },
   { href: "/dashboard/odds/comparador", label: "Comparador" },
+  { href: "/dashboard/odds/sugestoes", label: "Sugestões" },
   { href: "/dashboard/odds/casas", label: "Situação das casas", curto: "Casas" },
 ];
 
