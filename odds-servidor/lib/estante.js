@@ -111,10 +111,20 @@ function criarEstante({ agora = Date.now } = {}) {
 }
 
 // ---------- leitor das páginas (desligado até o Joel autorizar) ----------
-const RELER_MS = 5 * 60e3;       // a mesma página, no máximo a cada 5 min: a odd não chega a vencer
+const RELER_MS = 5 * 60e3;       // a mesma página na mesma casa, no máximo a cada 5 min: a odd não chega a vencer
+const RELER_PERTO_MS = 2 * 60e3; // jogo que começa logo pode voltar antes, dentro do mesmo teto por minuto
+const PERTO_MS = 2 * 3600e3;
 const ADIANTE_MS = 24 * 3600e3;  // só jogos das próximas 24 horas
 const LISTA_MS = 5 * 60e3;       // lista de jogos de basquete
 const MENU_MS = 30 * 60e3;       // campeonatos de basquete
+
+// O dia do apostador vira às 5h de Brasília: o jogo da NBA da madrugada ainda é de hoje
+const diaDoJogo = t => Math.floor((t - 8 * 3600e3) / 86400e3);
+/** De quanto em quanto tempo este jogo merece uma leitura nova. Não aumenta os pedidos: só decide quem vai na frente. */
+function alvoDeLeitura(inicio, t) {
+  if (inicio - t <= PERTO_MS) return 2 * 60e3;
+  return diaDoJogo(inicio) === diaDoJogo(t) ? 4 * 60e3 : 15 * 60e3;
+}
 
 /**
  * casas.json, por casa: "mercados": { "porMinuto": 4, "basquete": true }. Sem isso, nenhum pedido.
@@ -140,12 +150,18 @@ function criarLeitor({ casas, estante, eventos = () => [], buscar, parada = () =
     for (const x of todos) fornecedores.set(x.chave, (fornecedores.get(x.chave) || new Set()).add(coleta[x.casa]));
     for (const x of todos) grupos.set(x.chave, (grupos.get(x.chave) || new Set()).add(x.casa));
     const jogos = [...todos.filter(x => x.casa === c.id && grupos.get(x.chave).size > 1), ...e.jogos].filter(x => {
-      const falta = Date.parse(x.inicio) - t; return falta > 0 && falta <= ADIANTE_MS && /:\d+$/.test(x.id) && t - (lidas.get(x.id) || 0) >= RELER_MS;
+      const falta = Date.parse(x.inicio) - t; return falta > 0 && falta <= ADIANTE_MS && /:\d+$/.test(x.id) && t - (lidas.get(x.id) || 0) >= (falta <= PERTO_MS ? RELER_PERTO_MS : RELER_MS);
     });
-    // Primeiro o jogo que está nos dois fornecedores com página (é deles que sai surebet de escanteio e cartão). Depois, o que o grupo leu há mais tempo
-    const soUm = x => (x.chave && !(fornecedores.get(x.chave).has('v2') && fornecedores.get(x.chave).has('matches')) ? 1 : 0), vez = x => lidasNoGrupo.get(noGrupo(c, x.id)) || 0;
-    jogos.sort((a, b) => soUm(a) - soUm(b) || vez(a) - vez(b) || (lidas.get(a.id) || 0) - (lidas.get(b.id) || 0) || Date.parse(a.inicio) - Date.parse(b.inicio));
-    return jogos.length ? { tipo: 'jogo', jogo: jogos[0], url: pagina(c, jogos[0].id.split(':').pop()) } : null;
+    // Vai na frente o jogo mais atrasado para o que ele merece: os de hoje antes dos de amanhã, e os que começam logo mais vezes.
+    // Jogo que só um fornecedor com página tem espera o dobro: surebet de escanteio e cartão sai dos dois.
+    const soUm = x => x.chave && !(fornecedores.get(x.chave).has('v2') && fornecedores.get(x.chave).has('matches'));
+    const fila = jogos.map(x => {
+      const inicio = Date.parse(x.inicio), vez = lidasNoGrupo.get(noGrupo(c, x.id)), alvo = alvoDeLeitura(inicio, t) * (soUm(x) ? 2 : 1);
+      // Nunca lido conta como uma hora de atraso
+      return { x, inicio, so: Number(soUm(x)), atraso: Math.min(t - (vez || 0), 3600e3) / alvo, naCasa: lidas.get(x.id) || 0 };
+    });
+    fila.sort((a, b) => b.atraso - a.atraso || a.so - b.so || a.naCasa - b.naCasa || a.inicio - b.inicio);
+    return fila.length ? { tipo: 'jogo', jogo: fila[0].x, url: pagina(c, fila[0].x.id.split(':').pop()) } : null;
   }
 
   function interpretar(c, e, p, j, t) {

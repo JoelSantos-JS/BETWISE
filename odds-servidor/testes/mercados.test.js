@@ -168,7 +168,7 @@ test('páginas de NBA: junta "LA Lakers" com "Los Angeles Lakers", vira quem man
 
 test('leitor: desligado não pede nada; ligado respeita o teto, não repete em 5 min e para na recusa', async () => {
   let agora = t0; const pedidos = [], estante = criarEstante({ agora: () => agora });
-  const jogos = [1, 2, 3].flatMap(n => ['99play', 'jogada7'].map(casa => ({ id: `${casa}:${n}`, casa, chave: `k${n}`, mandante: 'Hull', visitante: 'Leeds', inicio: new Date(t0 + n * H).toISOString() })));
+  const jogos = [1, 2, 3].flatMap(n => ['99play', 'jogada7'].map(casa => ({ id: `${casa}:${n}`, casa, chave: `k${n}`, mandante: 'Hull', visitante: 'Leeds', inicio: new Date(t0 + (n + 3) * H).toISOString() })));
   let conf = {}, falha = null, parada = false;
   const l = criarLeitor({ casas: () => [{ id: '99play', coleta: 'v2', base: 'https://a/api/v2', ...conf }, { id: 'jogada7', coleta: 'matches', base: 'https://b', ...conf }], estante, eventos: () => jogos, agora: () => agora, parada: () => parada, integracao: { '99play': 'x1' },
     buscar: async u => { pedidos.push(u); if (falha) throw new Error(falha); return { data: { event: { markets: [] } } }; } });
@@ -299,7 +299,8 @@ test('leitor: casas do mesmo fornecedor se revezam, e o jogo que está nos dois 
   const jogos = [...['99play', 'br365'].flatMap(c => [j(c, 1, 4), j(c, 2, 5), j(c, 3, 2)]), ...[1, 2].map(n => j('jogada7', n, 3 + n))], m = { mercados: { porMinuto: 1 } };
   const l = criarLeitor({ casas: () => [{ id: '99play', coleta: 'v2', base: 'https://a', ...m }, { id: 'br365', coleta: 'v2', base: 'https://b', ...m }, { id: 'jogada7', coleta: 'matches', base: 'https://c' }], estante, eventos: () => jogos, agora: () => agora, buscar: async u => { pedidos.push(u); return { data: { event: { markets: [] } } }; } });
   await l.volta(); assert.deepEqual(pedidos, ['https://a/events/1', 'https://b/events/2']);
-  agora += 61e3; await l.volta(); assert.deepEqual(pedidos.slice(2), ['https://a/events/2', 'https://b/events/1'].sort((x, y) => x.localeCompare(y)));
+  agora += 61e3; await l.volta(); assert.deepEqual(pedidos.slice(2), ['https://a/events/3', 'https://b/events/1'], 'o que só um fornecedor tem também entra na roda');
+  agora += 61e3; await l.volta(); assert.equal(pedidos[4], 'https://a/events/2');
 });
 
 test('a casa paga dois preços pela mesma aposta: vai para conferir, com o aviso', () => {

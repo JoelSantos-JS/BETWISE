@@ -118,3 +118,7 @@ O comparador e as surebets usam só as ligas de `lib/ligas.js`. Super Odds mostr
 Aqui não há estatística: os últimos jogos, a chance e o histórico da pessoa são contados no navegador (`src/lib/odds/sugestoes.ts`).
 
 Para incluir outro esporte: os nomes dos mercados em `lib/mercados.js`, uma linha em `ESPORTES` de `lib/sugestoes.js` e outra em `ESPORTES` de `src/lib/odds/sugestoes.ts`, e os últimos jogos dele em `/api/avaliar`.
+
+### Ordem da varredura
+
+O leitor das páginas de jogo nunca passa de `porMinuto` em cada casa. Dentro desse teto, o jogo que começa em até 2 horas volta antes, os de hoje vêm depois e os de amanhã ficam com o que sobrar (`alvoDeLeitura` em `lib/estante.js`). O dia vira às 5h de Brasília.
